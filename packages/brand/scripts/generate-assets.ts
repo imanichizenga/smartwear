@@ -1,6 +1,6 @@
 /**
  * Generates app icon, adaptive icon, splash and favicons from the Atelier A mark.
- * Output: packages/brand/assets/*  (consumed by apps/mobile/app.config.ts and apps/admin/public).
+ * Output: packages/brand/assets/atelier/*  (consumed by apps/mobile/app.config.ts and apps/admin/public).
  */
 import sharp from 'sharp';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { atelierMarkSvg } from '../src/wordmark';
 import { colors } from '@smartwear/design-tokens';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, '..', 'assets');
+const out = join(here, '..', 'assets', 'atelier');
 mkdirSync(out, { recursive: true });
 
 async function png(svg: string, file: string, size: number) {
