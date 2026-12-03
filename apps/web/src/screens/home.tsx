@@ -50,8 +50,10 @@ function HomeHeader() {
   const nav = useAppNav();
   const count = useWishlist().data?.size ?? 0;
   const [wishPending, runWish] = usePending();
+  // `contents`: the wrapper adds no box, so the sticky AppBar pins to the page (as the app's pinned header does)
+  // instead of scrolling away with a 56 px wrapper.
   return (
-    <div className="md:hidden">
+    <div className="contents md:hidden">
       <AppBar
         title={<BrandWordmark className="t-wordmark block text-center" />}
         titleClass=""

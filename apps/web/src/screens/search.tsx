@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { CategoryTile } from '@/components/product/product-card';
 import { ProductGridView } from '@/components/product/product-grid-view';
@@ -28,7 +28,6 @@ const COLOURS: [string, string][] = [['Ivory', '#F3EDE2'], ['Black', '#141414'],
 /** Instant, typo-tolerant search (Postgres FTS + trigram on the API), 250 ms debounce. The query lives in the URL. */
 export function SearchScreen() {
   const t = useT();
-  const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const [text, setText] = useState(sp.get('q') ?? '');
@@ -44,7 +43,12 @@ export function SearchScreen() {
     if (q) p.set('q', q);
     if (sort) p.set('sort', sort);
     const next = p.toString() ? `${pathname}?${p}` : pathname;
-    router.replace(next, { scroll: false });
+    // Keep the query in the URL without a navigation: a router.replace here is a server round trip that, when it
+    // lands after a tab tap (e.g. Search → Home right after opening Search), pulls the shopper back to Search.
+    // Native replaceState is synced into useSearchParams by Next. Skip it once the shopper has left this page.
+    if (window.location.pathname === pathname && `${window.location.pathname}${window.location.search}` !== next) {
+      window.history.replaceState(window.history.state, '', next);
+    }
     if (q.length >= 2) {
       const list2 = [q, ...readRecent().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
       try {

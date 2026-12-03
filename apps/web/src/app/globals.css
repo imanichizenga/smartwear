@@ -260,6 +260,8 @@ html { overscroll-behavior-y: none; }
 ::view-transition-new(root) { animation: sw-vt-in 240ms var(--sw-ease-atelier) 60ms both; }
 @keyframes sw-vt-out { to { opacity: 0; } }
 @keyframes sw-vt-in { from { opacity: 0; } to { opacity: 1; } }
+/* Tab switch (components/shell/tab-fade.tsx): the new tab fades in, the way the app's tabs cross-fade. */
+.sw-tab-fade { animation: sw-vt-in 220ms var(--sw-ease-atelier) backwards; }
 ::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -269,4 +271,5 @@ html { overscroll-behavior-y: none; }
   .sw-swap > * { transition: none; }
   #sw-boot { transition: none; }
   ::view-transition-old(root), ::view-transition-new(root), ::view-transition-group(*) { animation: none !important; }
+  .sw-tab-fade { animation: none; }
 }

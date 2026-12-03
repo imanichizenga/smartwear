@@ -47,6 +47,8 @@ const themeScript = `try{var t=localStorage.getItem('sw.theme');if(t==='light'||
 /** Crawlers and link-preview fetchers get the page without the boot splash. */
 const BOT = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegram|twitterbot|linkedin|embedly|preview|lighthouse|pagespeed|headless/i;
 
+const noWebkitViewTransitions = `try{var u=navigator.userAgent;if(/iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(u)||(/AppleWebKit/.test(u)&&!/Chrome|Chromium|Edg|OPR|Android/.test(u))){delete Document.prototype.startViewTransition;document.startViewTransition=undefined}}catch(e){}`;
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const theme = (await cookies()).get('sw_theme')?.value;
   const brand = await getServerBrand();
@@ -61,6 +63,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" data-theme={theme === 'light' || theme === 'dark' ? theme : undefined} className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* WebKit (Safari, and every iOS browser) crashes the tab when View Transitions are interrupted by quick
+            navigations (reproduced with Playwright WebKit). Turn them off there before React loads: pages then
+            switch without the product-photo morph; tab switches keep their CSS fade (TabFade). */}
+        <script dangerouslySetInnerHTML={{ __html: noWebkitViewTransitions }} />
       </head>
       <body>
         {splash && <BootSplash introSrc={brand.media.intro ?? undefined} />}
