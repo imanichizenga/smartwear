@@ -109,7 +109,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   void _startTracking() {
     if (_loc != null) return;
     final s = S(ref.read(localeProvider));
-    _loc = ref.read(locationServiceProvider).track(notificationTitle: 'SmartWear Rider', notificationText: s('rider.backgroundNotice')).listen(_onFix);
+    _loc = ref.read(locationServiceProvider).track(notificationTitle: '${S.brand} Rider', notificationText: s('rider.backgroundNotice')).listen(_onFix);
     _flush = Timer.periodic(const Duration(seconds: 5), (_) => _flushBatch());
   }
 

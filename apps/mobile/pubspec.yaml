@@ -47,6 +47,7 @@ flutter:
   generate: false
   assets:
     - assets/brand/
+    - assets/brand/roomofjeans/
   fonts:
     - family: Lucide300
       fonts:

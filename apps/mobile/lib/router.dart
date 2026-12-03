@@ -40,10 +40,14 @@ final routerProvider = Provider<GoRouter>((ref) {
   final session = ValueNotifier(ref.read(sessionProvider));
   ref.listen(sessionProvider, (_, n) => session.value = n);
   ref.onDispose(session.dispose);
+  // The splash also waits for the brand intro to finish (features/shell/splash.dart).
+  final splashDone = ValueNotifier(ref.read(splashDoneProvider));
+  ref.listen(splashDoneProvider, (_, n) => splashDone.value = n);
+  ref.onDispose(splashDone.dispose);
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
-    refreshListenable: session,
+    refreshListenable: Listenable.merge([session, splashDone]),
     redirect: (context, state) {
       final s = session.value;
       final loc = state.matchedLocation;
@@ -54,6 +58,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return '/splash?next=${Uri.encodeComponent(state.uri.toString())}';
       }
       if (loc == '/splash') {
+        if (!splashDone.value) return null;
         final next = state.uri.queryParameters['next'];
         if (next != null && next.startsWith('/') && !next.startsWith('/splash')) return next;
         return s.signedIn || ref.read(prefsProvider).getBool('sw.welcomed') == true ? '/' : '/welcome';

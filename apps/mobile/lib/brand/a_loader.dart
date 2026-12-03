@@ -4,22 +4,24 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../design/theme.dart';
+import 'animated_webp.dart';
+import 'brand.dart';
 import 'geometry.g.dart';
 
 export 'geometry.g.dart' show ALoaderSize;
 
-/// The Atelier A — the SmartWear loader.
+/// The app's one loader. Same API and box sizes as always; what it draws follows the brand version
+/// (Admin → Settings → Brand version, via [BrandScope]):
 ///
-/// One 1.6 s loop, phase-for-phase identical to the admin's CSS loader (both read packages/brand):
-/// legs draw base → apex with a champagne sheen, the crossbar is sewn as a dashed stitch led by a
-/// needle dot, a sparkle twinkles at the apex, then the mark breathes and fades to restart.
-/// With Reduce Motion on it is a static A with a gentle opacity pulse.
-class ALoader extends StatefulWidget {
+/// * Room Of Jeans — the gold animated loader (bundled WebP or the uploaded override), decoded once per size and
+///   shared by every loader on screen; Reduce Motion shows the still gold mark.
+/// * Atelier (classic) — the Atelier A below, unchanged.
+class ALoader extends StatelessWidget {
   const ALoader({super.key, this.size = ALoaderSize.md, this.color, this.backdrop = false, this.semanticLabel});
 
   final ALoaderSize size;
 
-  /// Ink colour; defaults to the theme's ink (adapts to light/dark).
+  /// Ink colour for the classic loader; defaults to the theme's ink. (The gold loader keeps its own colour.)
   final Color? color;
 
   /// Frosted circular backdrop, for use over photography.
@@ -27,10 +29,57 @@ class ALoader extends StatefulWidget {
   final String? semanticLabel;
 
   @override
-  State<ALoader> createState() => _ALoaderState();
+  Widget build(BuildContext context) {
+    final brand = BrandScope.of(context);
+    final px = size.px;
+    Widget mark;
+    if (brand.isRoj) {
+      // The gold mark carries less weight than the A at tiny sizes: draw it a touch larger in the same box.
+      final draw = px <= ALoaderSize.sm.px ? px * 1.25 : px;
+      final Widget gold = context.reduceMotion
+          ? Image.asset(RojAssets.mark, width: draw, height: draw, cacheWidth: (draw * MediaQuery.devicePixelRatioOf(context)).round(), filterQuality: FilterQuality.medium)
+          : AnimatedWebp(
+              source: brand.loaderUrl != null
+                  ? WebpSource.network(brand.loaderUrl!, asset: Brand.loaderAsset(draw, MediaQuery.devicePixelRatioOf(context)))
+                  : WebpSource.asset(Brand.loaderAsset(draw, MediaQuery.devicePixelRatioOf(context))),
+              size: draw,
+            );
+      mark = SizedBox.square(dimension: px, child: OverflowBox(maxWidth: draw, maxHeight: draw, child: gold));
+    } else {
+      mark = _AtelierLoader(size: size, color: color);
+    }
+    if (backdrop) {
+      mark = ClipOval(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            padding: EdgeInsets.all(px * 0.28),
+            color: context.sw.scrim,
+            child: mark,
+          ),
+        ),
+      );
+    }
+    return Semantics(label: semanticLabel, liveRegion: semanticLabel != null, child: mark);
+  }
 }
 
-class _ALoaderState extends State<ALoader> with SingleTickerProviderStateMixin {
+/// The Atelier A — the classic (SmartWear) loader.
+///
+/// One 1.6 s loop, phase-for-phase identical to the admin's CSS loader (both read packages/brand):
+/// legs draw base → apex with a champagne sheen, the crossbar is sewn as a dashed stitch led by a
+/// needle dot, a sparkle twinkles at the apex, then the mark breathes and fades to restart.
+/// With Reduce Motion on it is a static A with a gentle opacity pulse.
+class _AtelierLoader extends StatefulWidget {
+  const _AtelierLoader({required this.size, this.color});
+  final ALoaderSize size;
+  final Color? color;
+
+  @override
+  State<_AtelierLoader> createState() => _AtelierLoaderState();
+}
+
+class _AtelierLoaderState extends State<_AtelierLoader> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: ALoaderTiming.loop);
 
   @override
@@ -51,26 +100,12 @@ class _ALoaderState extends State<ALoader> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final ink = widget.color ?? context.sw.ink;
     final accent = context.sw.accent;
-    final px = widget.size.px;
-    Widget mark = RepaintBoundary(
+    return RepaintBoundary(
       child: CustomPaint(
-        size: Size.square(px),
+        size: Size.square(widget.size.px),
         painter: _APainter(_c, ink: ink, accent: accent, size: widget.size, reduceMotion: context.reduceMotion),
       ),
     );
-    if (widget.backdrop) {
-      mark = ClipOval(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Container(
-            padding: EdgeInsets.all(px * 0.28),
-            color: context.sw.scrim,
-            child: mark,
-          ),
-        ),
-      );
-    }
-    return Semantics(label: widget.semanticLabel, liveRegion: widget.semanticLabel != null, child: mark);
   }
 }
 

@@ -13,6 +13,7 @@ import '../../core/providers.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
+import '../../brand/wordmark.dart';
 
 /// Welcome: an editorial image, the wordmark and two ways in — never more than two steps.
 class WelcomeScreen extends ConsumerWidget {
@@ -66,7 +67,7 @@ class WelcomeScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(SwSpace.s6, SwSpace.s4, SwSpace.s6, SwSpace.s6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Text('SMARTWEAR', style: context.type.titleS.copyWith(color: on.ink, letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700)),
+                Flexible(child: BrandWordmark(onPhoto: hero != null, style: context.type.titleS.copyWith(color: on.ink, letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700))),
                 const Spacer(),
                 if (returning || from != null)
                   SwIconButton(icon: Ic.x, color: on.ink, semanticLabel: s('common.close'), onPressed: () => context.canPop() ? context.pop() : context.go('/')),

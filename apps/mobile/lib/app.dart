@@ -10,6 +10,7 @@ import 'design/theme.dart';
 import 'l10n/strings.dart';
 import 'router.dart';
 import 'ui/kit.dart';
+import 'brand/brand.dart';
 
 class SmartWearApp extends ConsumerWidget {
   const SmartWearApp({super.key});
@@ -18,6 +19,8 @@ class SmartWearApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final locale = ref.watch(localeProvider);
+    final brand = ref.watch(brandProvider);
+    S.brand = brand.name;
     ref.watch(sessionKeeperProvider);
     ref.watch(pushRouterProvider);
     // The server ended the session (admin block / revoke / account deleted): go to Welcome and say why.
@@ -32,7 +35,7 @@ class SmartWearApp extends ConsumerWidget {
       });
     });
     return MaterialApp.router(
-      title: 'SmartWear',
+      title: brand.name,
       debugShowCheckedModeBanner: false,
       routerConfig: router,
       theme: buildTheme(Brightness.light),
@@ -47,7 +50,7 @@ class SmartWearApp extends ConsumerWidget {
         // One shared shimmer clock for every skeleton on screen.
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(maxScaleFactor: 1.3)),
-          child: SkeletonScope(child: Stack(fit: StackFit.expand, children: [child!, const _OfflineBanner()])),
+          child: BrandScope(brand: brand, child: SkeletonScope(child: Stack(fit: StackFit.expand, children: [child!, const _OfflineBanner()]))),
         );
       },
     );

@@ -18,6 +18,20 @@ Everything is edited in **Admin → Settings** and stored encrypted in the datab
 
 Transactions: [snippe.sh/dashboard/payments/transactions](https://snippe.sh/dashboard/payments/transactions) — mirrored in Admin → Payments (collections) and Admin → Rider payouts (disbursements). Collections are TZS only, minimum 500, expire after 4 h.
 
+## Brand (Settings → Business & branding → Brand version)
+
+| Setting | What it does |
+|---|---|
+| Brand version | **Room Of Jeans** (default): gold intro, gold loader and moving-gold wordmark. **SmartWear Atelier (classic)**: the original Atelier A loader and SMARTWEAR wordmark. Applies to the website, this admin and the app (the app picks it up on its next config refresh and uses the cached value on cold start). |
+| Store name | Leave it as the default to have the name follow the version (Room Of Jeans / SmartWear). A name you type yourself is used in both versions. |
+| Intro / Loader / Logo uploads | Optional, Room Of Jeans only. Upload a square **animated WebP** for the intro (plays once) and loader (loops, transparent, ideally ≤140 KB), and a square PNG/WebP logo. **Use bundled default** removes an upload. |
+
+Not switchable, because they are built into the app and site: the app icon, the app name under the icon, the phone's launch screen and the favicon. These are Room Of Jeans.
+
+To regenerate the bundled files after changing the sources in `packages/brand/assets/roomofjeans/source/`, run `pnpm --filter @smartwear/brand gen:roomofjeans`, then `cd apps/mobile && npx tsx tool/gen_from_packages.ts`. The first command fails if a file goes over its size budget.
+
+To skip the intro (for example, for screenshots), add `?nosplash=1` to any website or admin URL.
+
 ## Native build-time values
 
 - Google Maps **native** SDK key (display only; restrict it to the Android package + SHA-1 and the iOS bundle ID, Maps SDK only). All Places/Geocoding/Routes calls go through the API with the DB-stored server key.

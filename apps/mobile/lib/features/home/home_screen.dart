@@ -12,6 +12,7 @@ import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
+import '../../brand/wordmark.dart';
 
 /// Home is whatever the admin's Home Layout builder says, in order.
 class HomeScreen extends ConsumerWidget {
@@ -58,7 +59,7 @@ class _HomeHeader extends ConsumerWidget {
       toolbarHeight: 56,
       backgroundColor: context.sw.canvas.withValues(alpha: 0.94),
       centerTitle: true,
-      title: Text('SMARTWEAR', style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700)),
+      title: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700)),
       // Search lives in the tab bar; the top-left opens the wishlist (with a count when there's something saved).
       leading: const _WishlistButton(),
       actions: [

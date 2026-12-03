@@ -17,12 +17,16 @@ class S {
   const S(this.locale);
   final String locale;
 
+  /// The resolved store name for `{{brand}}` (Room Of Jeans, or the brand chosen in Admin → Settings).
+  /// Kept current by the app root from brandProvider.
+  static String brand = 'Room Of Jeans';
+
   String call(String key, [Map<String, Object?> vars = const {}]) {
     // `key.one` is the singular form when count == 1 (English needs it; Swahili rarely does).
     final k = (vars['count'] == 1 && (messagesEn.containsKey('$key.one') || messagesSw.containsKey('$key.one'))) ? '$key.one' : key;
     final raw = (locale == 'sw' ? (messagesSw[k] ?? messagesSw[key]) : null) ?? messagesEn[k] ?? key;
-    if (vars.isEmpty) return raw;
-    return raw.replaceAllMapped(RegExp(r'\{\{(\w+)\}\}'), (m) => '${vars[m[1]] ?? ''}');
+    if (!raw.contains('{{')) return raw;
+    return raw.replaceAllMapped(RegExp(r'\{\{(\w+)\}\}'), (m) => m[1] == 'brand' && !vars.containsKey('brand') ? brand : '${vars[m[1]] ?? ''}');
   }
 }
 
