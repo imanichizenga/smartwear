@@ -24,6 +24,7 @@ from delivery import state
 from .models import Order, OrderItem, PromoCode, ReturnRequest, Review, WholesaleApplication
 from .services import payments as pay_svc
 from .services.orders import STATUS_LABELS, add_event, order_out, order_queryset, sla, transition
+from core.brand import brand_name
 
 
 def _order(oid) -> Order:
@@ -154,7 +155,7 @@ class AdminOrderActionView(APIView):
 
                     notify(o.user, "order.ready_pickup", {"orderNumber": o.number, "storeName": o.store.name}, data={"orderId": str(o.id)})
         elif a == "cancel":
-            transition(o, "CANCELLED", actor="admin", actor_id=str(admin.id), reason=d.get("reason") or "Cancelled by SmartWear")
+            transition(o, "CANCELLED", actor="admin", actor_id=str(admin.id), reason=d.get("reason") or f"Cancelled by {brand_name()}")
         elif a == "refund":
             require_perm(request, "orders.refund")
             pay_svc.refund(o, int(d.get("amount") or o.total), admin=admin, reason=d.get("reason") or "")

@@ -10,7 +10,8 @@
     "dev": "next dev --port 3040",
     "build": "next build",
     "start": "next start --port 3040",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@smartwear/brand": "workspace:*",
@@ -33,6 +34,8 @@
     "@types/node": "^24.6.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3"

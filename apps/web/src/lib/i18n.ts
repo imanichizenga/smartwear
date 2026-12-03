@@ -12,11 +12,17 @@ const SW = sw as Record<string, string>;
 export type Vars = Record<string, string | number | null | undefined>;
 export type Translate = (key: string, vars?: Vars) => string;
 
+/** Brand name for `{{brand}}` in messages; BrandProvider keeps it current (the store is one brand at a time). */
+let brandName = 'Room Of Jeans';
+export const setBrandName = (n: string) => {
+  brandName = n;
+};
+
 /** Message lookup with {{var}} interpolation; `key.one` when count == 1; missing Swahili falls back to English. */
 export function translate(locale: Locale, key: string, vars?: Vars): string {
   const oneKey = `${key}.one`;
   const k = vars?.count === 1 && (oneKey in EN || oneKey in SW) ? oneKey : key;
   const raw = (locale === 'sw' ? SW[k] ?? SW[key] : undefined) ?? EN[k] ?? EN[key] ?? key;
-  if (!vars) return raw;
-  return raw.replace(/\{\{(\w+)\}\}/g, (_, n: string) => (vars[n] == null ? '' : String(vars[n])));
+  if (!vars && !raw.includes('{{')) return raw;
+  return raw.replace(/\{\{(\w+)\}\}/g, (_, n: string) => (n === 'brand' && vars?.brand == null ? brandName : vars?.[n] == null ? '' : String(vars[n])));
 }

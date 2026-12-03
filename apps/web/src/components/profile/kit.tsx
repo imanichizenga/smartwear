@@ -10,6 +10,8 @@ import { Hairline, LoadError, SkeletonLine, Skeleton } from '../ui/kit';
 import { SwImage } from '../ui/sw-image';
 import { useBack } from '@/lib/nav';
 import { obj, str, type Json } from '@/lib/json';
+import { usePending } from '@/lib/hooks';
+import { PendingSwap } from '../ui/button';
 
 /** Shared chrome for every Profile sub-page: back button + serif title, optional actions and a bottom bar. */
 export function SubPage({ title, children, actions, bottom, back = '/profile', narrow = true }: { title: string; children: ReactNode; actions?: ReactNode; bottom?: ReactNode; back?: string; narrow?: boolean }) {
@@ -60,9 +62,13 @@ export function RowGroup({ children, className }: { children: ReactNode; classNa
 
 /** The one row style used on Profile and every sub-page: icon, label (+ subtitle), trailing, chevron. */
 export function ProfileRow({ icon, label, subtitle, onPress, href, trailing, chevron = true, danger = false }: { icon: LucideIcon; label: string; subtitle?: string | null; onPress?: () => unknown; href?: string; trailing?: ReactNode; chevron?: boolean; danger?: boolean }) {
+  // While onPress runs (a navigation that renders, a sheet that loads…) the row's icon becomes the loader.
+  const [pending, run] = usePending();
   const inner = (
     <span className="flex min-h-14 items-center gap-4 px-4 py-3">
-      <Icon icon={icon} size={20} className={danger ? 'text-danger' : 'text-ink'} />
+      <PendingSwap pending={pending} color={danger ? 'var(--sw-danger)' : undefined}>
+        <Icon icon={icon} size={20} className={danger ? 'text-danger' : 'text-ink'} />
+      </PendingSwap>
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className={cn('t-body-m', danger ? 'text-danger' : 'text-ink')}>{label}</span>
         {subtitle && <span className="t-caption line-clamp-2 text-muted">{subtitle}</span>}
@@ -74,13 +80,13 @@ export function ProfileRow({ icon, label, subtitle, onPress, href, trailing, che
   const cls = 'block w-full transition-colors hover:bg-[color-mix(in_srgb,var(--sw-ink)_3%,transparent)] active:bg-[color-mix(in_srgb,var(--sw-ink)_5%,transparent)]';
   if (href)
     return (
-      <a href={href} className={cls} onClick={(e) => { if (onPress && !e.metaKey && !e.ctrlKey) { e.preventDefault(); void onPress(); } }}>
+      <a href={href} className={cls} aria-busy={pending || undefined} onClick={(e) => { if (onPress && !e.metaKey && !e.ctrlKey) { e.preventDefault(); void run(onPress); } }}>
         {inner}
       </a>
     );
   if (onPress)
     return (
-      <button type="button" onClick={() => void onPress()} className={cls}>
+      <button type="button" onClick={() => void run(onPress)} disabled={pending} aria-busy={pending || undefined} className={cls}>
         {inner}
       </button>
     );

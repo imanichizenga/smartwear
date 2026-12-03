@@ -1,8 +1,9 @@
 'use client';
 
-import Link from 'next/link';
+import { NavLink } from '@/components/ui/nav-link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { markCompleting } from '@/app/providers';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
@@ -17,6 +18,7 @@ import { feature, useConfig, useHome, useT } from '@/lib/hooks';
 import { int, list, obj, str } from '@/lib/json';
 import { useBack } from '@/lib/nav';
 import { googleSignIn, queryClient, requestOtp, verifyOtp } from '@/lib/session';
+import { BrandWordmark } from '@/components/brand/wordmark';
 
 /** Carries the sign-in context through Welcome → Phone → OTP (`from`, and `return=1` when started by a gated action). */
 function useAuthFlow() {
@@ -29,7 +31,7 @@ function useAuthFlow() {
 
 /** After a successful sign-in, navigate explicitly: back to where the shopper was, the quiz for new shoppers, or Home. */
 function useFinishSignIn() {
-  const router = useRouter();
+  const router = useTransitionRouter();
   const { from } = useAuthFlow();
   const cfg = useConfig().data;
   return useCallback(
@@ -48,7 +50,7 @@ function useFinishSignIn() {
 
 export function WelcomeScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const cfg = useConfig().data;
   const home = useHome().data;
   const { from, returning, qs } = useAuthFlow();
@@ -64,9 +66,9 @@ export function WelcomeScreen() {
       </div>
       <div className="relative flex min-h-dvh flex-col px-6 pb-6 pt-[calc(env(safe-area-inset-top)+16px)] md:mx-auto md:max-w-[520px] md:px-10 md:pb-12 lg:max-w-none lg:justify-center lg:px-16">
         <div className="flex items-center lg:absolute lg:inset-x-16 lg:top-10">
-          <Link href="/" className="t-wordmark text-ink">
-            SmartWear
-          </Link>
+          <NavLink href="/" className="t-wordmark text-ink">
+            <BrandWordmark onPhoto />
+          </NavLink>
           <span className="flex-1" />
           {(returning || from) && <SwIconButton icon={Ic.x} color="var(--sw-ink)" label={t('common.close')} onPress={back} />}
         </div>
@@ -183,7 +185,7 @@ const formatTz = (d: string) => d.replace(/\D/g, '').slice(0, 9).replace(/^(\d{3
 
 export function PhoneScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const sp = useSearchParams();
   const { qs } = useAuthFlow();
   const cfg = useConfig().data;
@@ -255,9 +257,9 @@ function AuthFrame({ onBack, children, actions }: { onBack?: () => void; childre
         </div>
         <div className="flex flex-1 flex-col px-6 pb-6 pt-4 md:px-0 md:pb-0 md:pt-2">{children}</div>
       </div>
-      <Link href="/" className="t-wordmark mt-8 hidden text-muted md:block">
-        SmartWear
-      </Link>
+      <NavLink href="/" className="t-wordmark mt-8 hidden text-muted md:block">
+        <BrandWordmark />
+      </NavLink>
     </main>
   );
 }
@@ -266,7 +268,7 @@ function AuthFrame({ onBack, children, actions }: { onBack?: () => void; childre
 
 export function OtpScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const sp = useSearchParams();
   const phone = sp.get('phone') ?? '';
   const { qs } = useAuthFlow();
@@ -371,7 +373,7 @@ const STYLES = ['Minimal', 'Classic', 'Bold prints', 'Streetwear', 'Modest', 'Oc
 
 export function QuizScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const [i, setI] = useState(0);
   const [deps, setDeps] = useState<string[]>([]);
   const [styles, setStyles] = useState<string[]>([]);

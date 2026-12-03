@@ -21,7 +21,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
     <html lang="en">
       <body className="bg-canvas text-ink">
         <main className="flex min-h-screen flex-col items-center justify-center px-6 text-center font-sans">
-          <p className="font-display text-2xl">SmartWear Admin couldn’t load</p>
+          <p className="font-display text-2xl">Admin couldn’t load</p>
           <p className="mt-2 max-w-sm text-sm text-muted">Please reload the page. If it keeps happening, the API may be restarting — give it a minute.</p>
           <button type="button" onClick={() => window.location.reload()} className="mt-6 h-10 rounded-sm bg-ink px-5 text-sm font-semibold text-on-ink">
             Reload

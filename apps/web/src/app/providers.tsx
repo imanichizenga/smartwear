@@ -4,6 +4,8 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StoriesHost } from '@/components/home/stories';
+import { RouteProgress } from '@/components/ui/nav-progress';
+import { BrandProvider, type BrandSeed } from '@/lib/brand';
 import { Ic, Icon } from '@/components/ui/icons';
 import { SheetHost, toast, ToastHost } from '@/components/ui/overlay';
 import { apiHooks, refreshIfExpiring, refreshSession } from '@/lib/api';
@@ -163,11 +165,22 @@ function OfflineBanner() {
   );
 }
 
-export function Providers({ children }: { children: ReactNode }) {
+/** Tells the boot splash (components/brand/boot-splash.tsx) that the app is interactive. */
+function Hydrated() {
+  useEffect(() => {
+    (window as unknown as { __swHydrated?: boolean }).__swHydrated = true;
+    window.dispatchEvent(new Event('sw:hydrated'));
+  }, []);
+  return null;
+}
+
+export function Providers({ children, brand }: { children: ReactNode; brand: BrandSeed }) {
   // Server: a fresh cache per request (server-rendered public data must never leak between visitors).
   const [client] = useState(() => (typeof window === 'undefined' ? new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } }) : queryClient));
   return (
     <QueryClientProvider client={client}>
+      <BrandProvider seed={brand}>
+      <RouteProgress />
       {children}
       <SessionKeeper />
       <Suspense fallback={null}>
@@ -178,6 +191,8 @@ export function Providers({ children }: { children: ReactNode }) {
       <StoriesHost />
       <SheetHost />
       <ToastHost />
+      <Hydrated />
+      </BrandProvider>
     </QueryClientProvider>
   );
 }

@@ -25,6 +25,7 @@ from inventory.models import InventoryLevel, StockMovement, StockTransfer, Store
 from . import state
 from .models import DeliveryJob, DeliveryOffer, DeliveryZone, Rider, RiderDocument, RiderLocationPing, RiderPayout, Vehicle
 from .services import dispatch, payouts
+from core.brand import brand_name
 
 
 def _rider(request) -> Rider:
@@ -333,7 +334,7 @@ def _send_invite(r: Rider) -> dict:
     from core.integrations.beem import BeemClient, render_template
 
     cfg = settings_service.get("sms.beem")
-    link = settings_service.get("branding").appDownloadLink or settings_service.get("branding").playStoreUrl or "the SmartWear app"
+    link = settings_service.get("branding").appDownloadLink or settings_service.get("branding").playStoreUrl or f"the {brand_name()} app"
     text = render_template(cfg.riderInviteTemplate, name=r.user.name.split(" ")[0], appLink=link)
     client = BeemClient(cfg)
     if not client.configured:

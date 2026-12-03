@@ -18,6 +18,7 @@ import { fmtAgo, fmtDate, fmtMoney } from '@/lib/format';
 import { orderTone } from '@/lib/ops';
 import { useRealtime, type RealtimeEmit } from '@/lib/realtime';
 import type { MediaOut } from '@/lib/types';
+import { BrandName } from '@/components/brand/BrandMark';
 
 interface Msg { id: number | null; clientId?: string | null; sender: 'customer' | 'rider' | 'staff' | 'system'; name: string; body: string; media: MediaOut | null; at: string; state?: 'pending' | 'failed' }
 interface OrderCtx {
@@ -116,7 +117,7 @@ export function SupportInbox({ initialThread = null }: { initialThread?: string 
             <div className="flex h-full flex-col items-center justify-center text-center">
               <span className="mb-4 flex size-14 items-center justify-center rounded-full bg-accent-soft"><MessageCircle className="size-6" strokeWidth={1.5} /></span>
               <p className="font-display text-2xl">Pick a conversation</p>
-              <p className="mt-1 text-sm text-muted">Replies are sent as SmartWear with your first name.</p>
+              <p className="mt-1 text-sm text-muted">Replies are sent as <BrandName /> with your first name.</p>
             </div>
           )}
         </div>

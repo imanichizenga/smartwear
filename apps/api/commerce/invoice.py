@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from core import settings_service
+from core.brand import resolve_brand_name
 
 INK, MUTED, HAIR, ACCENT, CANVAS = HexColor("#0B0B0C"), HexColor("#6E6A64"), HexColor("#E9E4DC"), HexColor("#B8955A"), HexColor("#FAF8F4")
 
@@ -54,7 +55,7 @@ def render_invoice_pdf(order) -> bytes:
     _mark(c, 20 * mm, H - 38 * mm, 18 * mm)
     c.setFillColor(INK)
     c.setFont("Times-Roman", 22)
-    c.drawString(42 * mm, H - 28 * mm, brand.storeName)
+    c.drawString(42 * mm, H - 28 * mm, resolve_brand_name(brand.brandVersion, brand.storeName))
     c.setFont("Helvetica", 8.5)
     c.setFillColor(MUTED)
     c.drawString(42 * mm, H - 33 * mm, brand.tagline)

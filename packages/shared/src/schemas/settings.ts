@@ -43,11 +43,11 @@ export const SmsBeemSchema = z.object({
   otpMode: z.enum(OTP_MODES).default('beem_sms'),
   otpAppId: z.string().default(''),
   /** {{code}}, {{minutes}}, {{appHash}} are substituted. */
-  otpTemplate: z.string().default('{{code}} is your SmartWear code. It expires in {{minutes}} minutes.\n{{appHash}}'),
+  otpTemplate: z.string().default('{{code}} is your Room Of Jeans code. It expires in {{minutes}} minutes.\n{{appHash}}'),
   /** Android SMS Retriever hash — appended to the template for OTP auto-fill. */
   androidAppHash: z.string().default(''),
   useStaging: z.boolean().default(false),
-  riderInviteTemplate: z.string().default('Karibu SmartWear, {{name}}! You are registered as a rider. Download the app: {{appLink}} and sign in with this number.'),
+  riderInviteTemplate: z.string().default('Karibu Room Of Jeans, {{name}}! You are registered as a rider. Download the app: {{appLink}} and sign in with this number.'),
 });
 
 export const AuthSchema = z.object({
@@ -133,13 +133,19 @@ export const CheckoutSchema = z.object({
 });
 
 export const BrandingSchema = z.object({
-  storeName: z.string().default('SmartWear'),
+  /** Which brand every surface shows: Room Of Jeans (default) or the classic SmartWear Atelier A. */
+  brandVersion: z.enum(['roomofjeans', 'atelier']).default('roomofjeans'),
+  storeName: z.string().default('Room Of Jeans'),
   tagline: z.string().default('Fashion & beauty, delivered.'),
   taglineSw: z.string().default('Mitindo na urembo, hadi mlangoni.'),
   supportPhone: z.string().default(''),
   supportEmail: z.string().default(''),
   supportWhatsApp: z.string().default(''),
   logoMediaId: z.string().nullable().default(null),
+  /** Optional uploads that replace the bundled Room Of Jeans intro / loader / logo (bundled files are the fallback). */
+  brandIntroMediaId: z.string().nullable().default(null),
+  brandLoaderMediaId: z.string().nullable().default(null),
+  brandLogoMediaId: z.string().nullable().default(null),
   welcomeVideoMediaId: z.string().nullable().default(null),
   welcomeImageMediaId: z.string().nullable().default(null),
   /** Accent may be tuned within brand constraints; ink/canvas are fixed by the design system. */
@@ -212,7 +218,7 @@ export const NotificationTemplatesSchema = z.object({
     { key: 'order.delivered', channel: 'push', title: 'Delivered', body: 'Enjoy! Tap to rate your experience.', bodySw: 'Furahia! Gusa kutoa maoni.', enabled: true },
     { key: 'order.no_rider', channel: 'push', title: 'Looking for a rider', body: 'Riders are busy right now. We are still searching for you.', bodySw: 'Madereva wana shughuli sasa. Bado tunatafuta.', enabled: true },
     { key: 'order.cancelled', channel: 'push', title: 'Order cancelled', body: 'Order {{orderNumber}} was cancelled.', bodySw: 'Oda {{orderNumber}} imeghairiwa.', enabled: true },
-    { key: 'order.confirmed', channel: 'sms', title: '', body: 'SmartWear: order {{orderNumber}} confirmed. Track it in the app.', enabled: false },
+    { key: 'order.confirmed', channel: 'sms', title: '', body: 'Room Of Jeans: order {{orderNumber}} confirmed. Track it in the app.', enabled: false },
     { key: 'drop.live', channel: 'push', title: '{{dropName}} is live', body: 'The drop you were waiting for just launched.', enabled: true },
     { key: 'wishlist.price_drop', channel: 'push', title: 'Price drop', body: '{{productTitle}} is now {{price}}.', enabled: true },
     { key: 'rider.new_job', channel: 'push', title: 'New delivery request', body: 'Pickup at {{storeName}} · {{distance}} · {{earning}}', enabled: true },
@@ -232,7 +238,7 @@ export const LoyaltySchema = z.object({
   enabled: z.boolean().default(true),
   pointsPerCurrencyUnit: z.number().min(0).default(0.001), // 1 point per 1,000 TZS
   tiers: z.array(z.object({ name: z.string(), minPoints: z.number().int().min(0), perk: z.string().default('') })).default([
-    { name: 'Atelier', minPoints: 0, perk: 'Welcome to SmartWear' },
+    { name: 'Atelier', minPoints: 0, perk: 'Welcome to Room Of Jeans' },
     { name: 'Maison', minPoints: 500, perk: 'Early access to drops' },
     { name: 'Couture', minPoints: 2000, perk: 'Free express delivery' },
   ]),

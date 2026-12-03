@@ -295,5 +295,10 @@ def public_config() -> dict[str, Any]:
         else:
             section = {k: data.get(k) for k in pick}
         out[group.replace(".", "_")] = section
+    from .brand import brand_media_urls, resolve_brand_name
+
+    b = out["branding"]
+    b["brandName"] = resolve_brand_name(b["brandVersion"], b.get("storeName"))
+    b["brandMedia"] = brand_media_urls(b)
     out["versions"] = {g: version_of(g) for g in PUBLIC_CONFIG_PICK}
     return out

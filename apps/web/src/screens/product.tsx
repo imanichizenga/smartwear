@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, ViewTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { ProductRail } from '@/components/product/product-card';
 import { RailWithArrows } from './home';
-import { SwButton, SwIconButton } from '@/components/ui/button';
+import { PendingSwap, SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
 import { EmptyState, Hairline, OptionLabel, PriceTag, RatingStars, SectionHeader, SizePicker, Skeleton, SwatchPicker, SwChip, TierTable, toneOf } from '@/components/ui/kit';
@@ -12,7 +12,7 @@ import { openSheet, toast } from '@/components/ui/overlay';
 import { ALoader } from '@/components/ui/aloader';
 import { SwImage } from '@/components/ui/sw-image';
 import { ApiException, errorMessage } from '@/lib/api';
-import { cartApi, useProduct, useT, useWishlist } from '@/lib/hooks';
+import { cartApi, usePending, useProduct, useT, useWishlist } from '@/lib/hooks';
 import { flag, int, intN, list, num, obj, str, strN, type Json } from '@/lib/json';
 import { pickUrl } from '@/lib/media';
 import { useAppNav, useBack } from '@/lib/nav';
@@ -61,6 +61,7 @@ function ProductView({ p }: { p: Json }) {
   const t = useT();
   const nav = useAppNav();
   const back = useBack('/');
+  const [backPending, runBack] = usePending();
   const { locale } = usePrefs();
   const types = list(p, 'optionTypes');
   const colourType = types.find((x) => ['color', 'shade'].includes(str(x, 'kind')));
@@ -185,7 +186,7 @@ function ProductView({ p }: { p: Json }) {
       <div className="md:sw-container md:grid md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-10 md:pt-8 lg:gap-16">
         {/* gallery */}
         <div ref={gallery} className="relative md:sticky md:top-24 md:self-start">
-          <Gallery media={media} title={str(p, 'title')} />
+          <Gallery media={media} title={str(p, 'title')} morph={`p-${str(p, 'slug')}`} />
           <div className="absolute inset-x-3 top-[calc(env(safe-area-inset-top)+8px)] z-10 flex md:hidden">
             <SwIconButton icon={Ic.arrowLeft} filled label={t('common.back')} onPress={back} />
             <span className="flex-1" />
@@ -197,8 +198,10 @@ function ProductView({ p }: { p: Json }) {
         {/* details */}
         <div className="px-5 pt-6 md:px-0 md:pt-0">
           <div className="mb-6 hidden items-center gap-1 md:flex">
-            <button type="button" onClick={back} className="t-caption -ml-1 flex items-center gap-1 text-muted hover:text-ink">
-              <Icon icon={Ic.arrowLeft} size={16} />
+            <button type="button" onClick={() => void runBack(back)} disabled={backPending} aria-busy={backPending || undefined} className="t-caption -ml-1 flex items-center gap-1 text-muted hover:text-ink">
+              <PendingSwap pending={backPending} size="xs">
+                <Icon icon={Ic.arrowLeft} size={16} />
+              </PendingSwap>
               {t('common.back')}
             </button>
             <span className="flex-1" />
@@ -319,7 +322,7 @@ function ProductView({ p }: { p: Json }) {
 
 /* ------------------------------------------------------------------ gallery + zoom */
 
-function Gallery({ media, title }: { media: Json[]; title: string }) {
+function Gallery({ media, title, morph }: { media: Json[]; title: string; morph?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
@@ -342,7 +345,14 @@ function Gallery({ media, title }: { media: Json[]; title: string }) {
         <div ref={ref} className="flex snap-x snap-mandatory overflow-x-auto scrollbar-none md:rounded-xs">
           {items.map((m, k) => (
             <button key={k} type="button" className="w-full shrink-0 snap-start cursor-zoom-in" onClick={() => m && setZoom(k)} aria-label={`${title}, image ${k + 1}`}>
-              <SwImage media={m} rounded="" sizes="(min-width:768px) 55vw, 100vw" priority={k === 0} alt={title} />
+              {k === 0 ? (
+                // The tapped card's photo morphs into this one (React <ViewTransition>, shared name).
+                <ViewTransition name={morph} share="auto" default="none">
+                  <SwImage media={m} rounded="" sizes="(min-width:768px) 55vw, 100vw" priority alt={title} />
+                </ViewTransition>
+              ) : (
+                <SwImage media={m} rounded="" sizes="(min-width:768px) 55vw, 100vw" alt={title} />
+              )}
             </button>
           ))}
         </div>

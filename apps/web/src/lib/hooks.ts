@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { BrandNameCtx } from './brand-name';
 import { translate, type Translate, type Vars } from './i18n';
 import { flag, list, obj, str, type Json } from './json';
 import { queryClient, useOnline, usePrefs, useSession } from './session';
@@ -11,7 +12,8 @@ import { queryClient, useOnline, usePrefs, useSession } from './session';
 
 export function useT(): Translate {
   const { locale } = usePrefs();
-  return useCallback((k: string, v?: Vars) => translate(locale, k, v), [locale]);
+  const brand = useContext(BrandNameCtx);
+  return useCallback((k: string, v?: Vars) => translate(locale, k, v?.brand == null ? { ...v, brand } : v), [locale, brand]);
 }
 
 /* ------------------------------------------------------------------ public runtime config (cached copy first) */

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useTransitionRouter, type TransitionRouter } from '@/lib/use-pending';
 import { useQuery } from '@tanstack/react-query';
 import { SubPage } from '@/components/profile/kit';
 import { ALoader } from '@/components/ui/aloader';
@@ -22,7 +23,7 @@ import { usePrefs } from '@/lib/session';
 import { OrderCardSkeletonList, orderTone } from './orders';
 
 type T = (k: string, v?: Record<string, string | number>) => string;
-type Router = ReturnType<typeof useRouter>;
+type Router = TransitionRouter;
 
 /** Opens (or creates) the support conversation of an order, then shows it. */
 export async function openSupportChat(router: Router, orderId: string, t: T) {
@@ -67,7 +68,7 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 export function SupportScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const hub = useQuery({ queryKey: ['me', 'support'], queryFn: () => api.get<Json>('/chat/support') });
   const branding = obj(useConfig().data, 'branding');
   const wa = str(branding, 'supportWhatsApp').replace(/\D/g, '');

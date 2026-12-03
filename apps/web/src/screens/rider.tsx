@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery } from '@tanstack/react-query';
 import { SwMap, type MapMarker, type MapRoute } from '@/components/map/sw-map';
 import { SubPage } from '@/components/profile/kit';
@@ -24,7 +24,7 @@ import { openOrderChat } from './chat';
 /** Rider Mode for the browser: presence, live offers, job steps, PIN. Location streams while this tab is open. */
 export function RiderHomeScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const me = useQuery({ queryKey: ['rider', 'me'], queryFn: () => api.get<Json>('/rider/me') });
   const [offer, setOffer] = useState<Json | null>(null);
   const [job, setJob] = useState<Json | null>(null);
@@ -239,7 +239,7 @@ const STEPS = ['ACCEPTED', 'AT_STORE', 'PICKED_UP', 'ARRIVED'];
 
 function JobScreen({ job: j, here, step, release }: { job: Json; here: LatLng | null; step: (s: string, pin?: string) => Promise<void>; release: (r: string) => Promise<void> }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const status = str(j, 'status');
   const toStore = status === 'ACCEPTED' || status === 'AT_STORE';
   const store = toLatLng(obj(j, 'store')?.location);

@@ -25,6 +25,7 @@ import { cn } from '@/lib/cn';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
 import type { MediaOut } from '@/lib/types';
+import { BrandName } from '@/components/brand/BrandMark';
 
 interface Section { id: string; type: string; title: string; titleSw: string | null; subtitle: string | null; config: Record<string, unknown>; sortOrder: number; isActive: boolean; startsAt: string | null; endsAt: string | null; segment: { customerTypes?: string[]; departments?: string[]; signedIn?: boolean } }
 interface BannerLite { id: string; title: string; media: MediaOut; isActive: boolean }
@@ -247,7 +248,7 @@ function HomePreview({ seg }: { seg: { customerType: string; signedIn: boolean; 
       <div className="absolute left-1/2 top-2 z-20 h-5 w-24 -translate-x-1/2 rounded-full bg-black" />
       {q.isFetching && <div className="absolute inset-x-0 top-9 z-20 flex justify-center"><LoaderA size="sm" /></div>}
       <div className="scrollbar-none h-full overflow-y-auto pb-10 pt-10">
-        <div className="px-4 pb-2 font-display text-[26px] leading-8">SmartWear</div>
+        <div className="px-4 pb-2 font-display text-[26px] leading-8"><BrandName /></div>
         <AnimatePresence initial={false}>
           {(q.data?.sections ?? []).map((s) => (
             <motion.div key={s.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }} className="mb-5">

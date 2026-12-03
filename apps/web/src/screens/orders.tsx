@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SubPage } from '@/components/profile/kit';
 import { SwMap, type MapMarker, type MapRoute } from '@/components/map/sw-map';
@@ -34,7 +34,7 @@ const dmy = (iso: string) => {
 
 export function OrdersScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const q = useOrders();
   const items = list(q.data, 'items');
   const active = items.filter((o) => ACTIVE.has(str(o, 'status')));
@@ -69,7 +69,7 @@ export function OrdersScreen() {
 
 function OrderCard({ o, live = false }: { o: Json; live?: boolean }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const href = str(o, 'status') === 'PENDING_PAYMENT' ? `/orders/${str(o, 'id')}/pay` : `/orders/${str(o, 'id')}/track`;
   return (
     <div className="relative mb-3">
@@ -165,7 +165,7 @@ export function phaseOf(o: Json): Phase {
 export function TrackingScreen({ id }: { id: string }) {
   const t = useT();
   const back = useBack('/orders');
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const [rider, setRider] = useState<{ p: LatLng; h: number | null; at: number } | null>(null);
   const [eta, setEta] = useState<{ s: number; at: number } | null>(null);
@@ -302,7 +302,7 @@ function Block({ eyebrow, title, body, children }: { eyebrow?: string; title: Re
 
 function PhaseContent({ o, phase, eta, reload }: { o: Json; phase: Phase; eta: number | null; reload: () => void }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const id = str(o, 'id');
   const rider = obj(obj(o, 'delivery'), 'rider');
@@ -425,7 +425,7 @@ function Progress({ value }: { value: number | null }) {
 
 function RiderCard({ rider, orderId, compact, storePhone }: { rider: Json; orderId: string; compact?: boolean; storePhone?: string | null }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const v = obj(rider, 'vehicle');
   const phone = strN(rider, 'phone') ?? storePhone;
   return (
@@ -488,7 +488,7 @@ function BigPin({ pin }: { pin: string | null }) {
 
 function Delivered({ o, onRated }: { o: Json; onRated: () => void }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const [stars, setStars] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const [sent, setSent] = useState(false);
@@ -583,7 +583,7 @@ function TrackingSkeleton() {
 
 export function PaymentWaitScreen({ id }: { id: string }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const { user } = useSession();
   const order = useQuery({ queryKey: ['me', 'order', id], queryFn: () => api.get<Json>(`/me/orders/${id}`) }).data;

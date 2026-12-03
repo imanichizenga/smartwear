@@ -21,6 +21,7 @@ import { useCan } from '@/lib/admin-context';
 import { CATEGORY_ICON_MAP, CategoryIcon } from '@/lib/category-icons';
 import { cn } from '@/lib/cn';
 import { fmtNum } from '@/lib/format';
+import { useBrand } from '@/lib/brand';
 
 /* ------------------------------------------------------------------ types */
 export interface CatNode {
@@ -268,6 +269,7 @@ const pick = (n: CatNode): Draft => ({
 });
 
 function CategoryEditor({ id, node, all, onSelect, onAdd, canManageRoots, maxDepth }: { id: string; node: CatNode; all: CatNode[]; onSelect: (id: string | null) => void; onAdd: (p: CatNode) => void; canManageRoots: boolean; maxDepth: number }) {
+  const brand = useBrand();
   const qc = useQueryClient();
   const canEdit = useCan('catalog.manage') && (!node.isRoot || canManageRoots);
   const canEditBody = useCan('catalog.manage');
@@ -521,7 +523,7 @@ function CategoryEditor({ id, node, all, onSelect, onAdd, canManageRoots, maxDep
             </div>
             <div className="flex flex-col gap-4 p-5">
               <Field label="SEO title" optional aside={<span className="text-xs tabular text-subtle">{(draft.seoTitle ?? '').length}/70</span>}>
-                {(fid) => <Input id={fid} maxLength={70} value={draft.seoTitle ?? ''} onChange={(e) => set('seoTitle', e.target.value)} placeholder={`${node.name} · SmartWear`} />}
+                {(fid) => <Input id={fid} maxLength={70} value={draft.seoTitle ?? ''} onChange={(e) => set('seoTitle', e.target.value)} placeholder={`${node.name} · ${brand.name}`} />}
               </Field>
               <Field label="SEO description" optional aside={<span className="text-xs tabular text-subtle">{(draft.seoDescription ?? '').length}/160</span>}>
                 {(fid) => <Textarea id={fid} rows={2} maxLength={160} value={draft.seoDescription ?? ''} onChange={(e) => set('seoDescription', e.target.value)} />}
@@ -693,7 +695,7 @@ function DepartmentsDialog({ open, onOpenChange, roots, onChanged }: { open: boo
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="lg" title="Departments" description="SmartWear's top level is a controlled fashion & beauty list. Core departments are always on; optional ones can be switched on by a Super Admin — nothing outside fashion and beauty can become a department.">
+    <Dialog open={open} onOpenChange={onOpenChange} size="lg" title="Departments" description="The store's top level is a controlled fashion & beauty list. Core departments are always on; optional ones can be switched on by a Super Admin — nothing outside fashion and beauty can become a department.">
       <ul className="grid gap-2 sm:grid-cols-2">
         {roots.map((r) => (
           <li key={r.key} className="flex items-start gap-3 rounded-sm border border-hairline p-4">

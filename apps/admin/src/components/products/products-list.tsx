@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Download, FileUp, Package, Percent, Plus, Search, Sparkles, Star } from 'lucide-react';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -34,7 +34,7 @@ interface ListRes { items: ProductRow[]; nextCursor: string | null; counts: Reco
 
 export function ProductsList() {
   const qc = useQueryClient();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const canManage = useCan('products.manage');
   const canPublish = useCan('products.publish');
   const [status, setStatus] = useState<TabKey>('');
@@ -72,7 +72,7 @@ export function ProductsList() {
   const duplicate = async (p: ProductRow) => {
     const d = await api<{ id: string }>(`/admin/products/${p.id}/duplicate`, { method: 'POST' });
     toast.success('Duplicated as a draft');
-    router.push(`/products/${d.id}`);
+    await router.push(`/products/${d.id}`);
   };
   const toggleSel = (id: string, on: boolean) => setSelected((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
   const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));

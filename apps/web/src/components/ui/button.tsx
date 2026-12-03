@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { usePending } from '@/lib/hooks';
-import { ALoader } from './aloader';
+import { ALoader, type LoaderSurface } from './aloader';
 import { cn } from './cn';
 import { Icon } from './icons';
 
@@ -20,8 +20,8 @@ const fg: Record<ButtonVariant, string> = {
   primary: 'var(--sw-on-ink)', secondary: 'var(--sw-ink)', ghost: 'var(--sw-ink)', premium: 'var(--sw-on-accent)', danger: 'var(--sw-danger)',
 };
 
-/** Swaps its child for the A loader in place (same box, no layout shift), cross-fading 150 ms. */
-export function PendingSwap({ pending, children, color, size = 'sm' }: { pending: boolean; children: ReactNode; color?: string; size?: 'xs' | 'sm' | 'md' }) {
+/** Swaps its child for the brand loader in place (same box, no layout shift), cross-fading 150 ms. */
+export function PendingSwap({ pending, children, color, size = 'sm', surface }: { pending: boolean; children: ReactNode; color?: string; size?: 'xs' | 'sm' | 'md'; surface?: LoaderSurface }) {
   return (
     <span className="relative inline-grid place-items-center">
       <span className="col-start-1 row-start-1 inline-flex items-center transition-opacity duration-150" style={{ opacity: pending ? 0 : 1 }}>
@@ -29,7 +29,7 @@ export function PendingSwap({ pending, children, color, size = 'sm' }: { pending
       </span>
       {pending && (
         <span className="absolute inset-0 flex items-center justify-center">
-          <ALoader size={size} color={color} />
+          <ALoader size={size} color={color} surface={surface} />
         </span>
       )}
     </span>
@@ -76,13 +76,13 @@ export function SwButton({ label, onPress, icon, variant = 'primary', expand = f
     >
       {icon ? (
         <>
-          <PendingSwap pending={busy} color={color}>
+          <PendingSwap pending={busy} color={color} surface={variant === 'premium' ? 'gold' : undefined}>
             <Icon icon={icon} size={18} />
           </PendingSwap>
           {text}
         </>
       ) : (
-        <PendingSwap pending={busy} color={color}>
+        <PendingSwap pending={busy} color={color} surface={variant === 'premium' ? 'gold' : undefined}>
           {text}
         </PendingSwap>
       )}

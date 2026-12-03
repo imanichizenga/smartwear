@@ -1,12 +1,22 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Tooltip } from 'radix-ui';
 import { Toaster } from 'sonner';
 import { ApiError } from '@/lib/api';
+import { BrandProvider, type BrandSeed } from '@/lib/brand';
 
-export function Providers({ children }: { children: ReactNode }) {
+/** Tells the boot splash (components/brand/BootSplash.tsx) that the app is interactive. */
+function Hydrated() {
+  useEffect(() => {
+    (window as unknown as { __swHydrated?: boolean }).__swHydrated = true;
+    window.dispatchEvent(new Event('sw:hydrated'));
+  }, []);
+  return null;
+}
+
+export function Providers({ children, brand }: { children: ReactNode; brand: BrandSeed }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -18,7 +28,10 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <QueryClientProvider client={client}>
-      <Tooltip.Provider>{children}</Tooltip.Provider>
+      <BrandProvider seed={brand}>
+        <Tooltip.Provider>{children}</Tooltip.Provider>
+        <Hydrated />
+      </BrandProvider>
       <Toaster
         position="bottom-right"
         toastOptions={{

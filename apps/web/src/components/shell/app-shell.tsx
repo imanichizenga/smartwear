@@ -1,14 +1,17 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { useCart, useT, useWishlist } from '@/lib/hooks';
+import { useCart, usePending, useT, useWishlist } from '@/lib/hooks';
 import { int } from '@/lib/json';
 import { useSession } from '@/lib/session';
+import { useBrand } from '@/lib/brand';
+import { BrandWordmark } from '../brand/wordmark';
 import { cn } from '../ui/cn';
 import { Ic, Icon, type IconType } from '../ui/icons';
 import { Bump } from '../ui/kit';
+import { LinkPendingIcon, NavLink } from '../ui/nav-link';
+import { PendingSwap } from '../ui/button';
 
 const TABS: { href: string; icon: IconType; key: string }[] = [
   { href: '/', icon: Ic.house, key: 'tab.home' },
@@ -57,7 +60,7 @@ export function TabBar() {
           const sel = k === i;
           const fg = onDark ? (sel ? '#fff' : 'rgba(255,255,255,.6)') : sel ? 'var(--sw-ink)' : 'var(--sw-muted)';
           return (
-            <Link
+            <NavLink
               key={tab.href}
               href={tab.href}
               aria-current={sel ? 'page' : undefined}
@@ -66,11 +69,11 @@ export function TabBar() {
               className="relative z-10 flex flex-1 flex-col items-center justify-center"
             >
               <span className="relative transition-transform duration-[240ms] ease-[var(--sw-ease-atelier)]" style={{ transform: sel ? 'scale(1.08)' : 'none', color: fg }}>
-                <Icon icon={tab.icon} size={22} />
+                <LinkPendingIcon icon={<Icon icon={tab.icon} size={22} />} />
                 {k === 3 && <Badge n={bag} className="-right-2 -top-1" />}
               </span>
               <span className="mt-[5px] h-1 rounded-full bg-accent transition-[width] duration-[240ms]" style={{ width: sel ? 4 : 0 }} />
-            </Link>
+            </NavLink>
           );
         })}
       </div>
@@ -88,6 +91,7 @@ export function TopBar() {
   const bag = int(useCart().data, 'itemCount');
   const wish = useWishlist().data?.size ?? 0;
   const { signedIn } = useSession();
+  const brand = useBrand();
   const fg = dark ? '#F5F2EC' : 'var(--sw-ink)';
   return (
     <header
@@ -96,14 +100,14 @@ export function TopBar() {
       style={{ background: dark ? 'rgba(14,14,16,.72)' : 'color-mix(in srgb, var(--sw-canvas) 88%, transparent)', borderColor: dark ? 'rgba(255,255,255,.08)' : 'var(--sw-hairline)', WebkitBackdropFilter: 'blur(20px)' }}
     >
       <div className="sw-container flex h-16 items-center gap-6">
-        <Link href="/" className="t-wordmark shrink-0" style={{ color: fg }} aria-label="SmartWear home">
-          SmartWear
-        </Link>
+        <NavLink href="/" className="t-wordmark shrink-0" style={{ color: fg }} aria-label={`${brand.name} home`}>
+          <BrandWordmark />
+        </NavLink>
         <nav aria-label="Main" className="relative mx-auto flex items-center rounded-full p-1" style={{ background: dark ? 'rgba(255,255,255,.06)' : 'color-mix(in srgb, var(--sw-ink) 4%, transparent)' }}>
           {TABS.map((tab, k) => {
             const sel = k === i;
             return (
-              <Link
+              <NavLink
                 key={tab.href}
                 href={tab.href}
                 aria-current={sel ? 'page' : undefined}
@@ -111,22 +115,22 @@ export function TopBar() {
                 style={{ background: sel ? (dark ? 'rgba(255,255,255,.14)' : 'var(--sw-surface)') : 'transparent', color: sel ? fg : dark ? 'rgba(245,242,236,.65)' : 'var(--sw-muted)' }}
               >
                 <span className="relative">
-                  <Icon icon={tab.icon} size={18} />
+                  <LinkPendingIcon icon={<Icon icon={tab.icon} size={18} />} size="xs" />
                   {k === 3 && <Badge n={bag} className="-right-2.5 -top-1.5" />}
                 </span>
                 <span className="hidden lg:inline">{t(tab.key)}</span>
-              </Link>
+              </NavLink>
             );
           })}
         </nav>
         <div className="flex shrink-0 items-center gap-1" style={{ color: fg }}>
-          <Link href={signedIn ? '/wishlist' : `/welcome?return=1&from=${encodeURIComponent('/wishlist')}`} aria-label={t('profile.wishlist')} className="relative flex size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
-            <Icon icon={Ic.heart} size={20} />
+          <NavLink href={signedIn ? '/wishlist' : `/welcome?return=1&from=${encodeURIComponent('/wishlist')}`} aria-label={t('profile.wishlist')} className="relative flex size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
+            <LinkPendingIcon icon={<Icon icon={Ic.heart} size={20} />} />
             <Badge n={wish} className="right-0.5 top-0.5" />
-          </Link>
-          <Link href="/notifications" aria-label={t('notifications.title')} className="flex size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
-            <Icon icon={Ic.bell} size={20} />
-          </Link>
+          </NavLink>
+          <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
+            <LinkPendingIcon icon={<Icon icon={Ic.bell} size={20} />} />
+          </NavLink>
         </div>
       </div>
     </header>
@@ -134,13 +138,16 @@ export function TopBar() {
 }
 
 /** Mobile app bar for pushed pages: back button + serif title (+ actions). Hidden chrome on desktop is the TopBar. */
-export function AppBar({ title, onBack, actions, className, titleClass = 't-display-s', sticky = true }: { title?: ReactNode; onBack?: () => void; actions?: ReactNode; className?: string; titleClass?: string; sticky?: boolean }) {
+export function AppBar({ title, onBack, actions, className, titleClass = 't-display-s', sticky = true }: { title?: ReactNode; onBack?: () => unknown; actions?: ReactNode; className?: string; titleClass?: string; sticky?: boolean }) {
   const t = useT();
+  const [pending, run] = usePending();
   return (
     <div className={cn('z-30 flex h-14 items-center gap-1 bg-[color-mix(in_srgb,var(--sw-canvas)_94%,transparent)] px-1 backdrop-blur-md md:h-auto md:bg-transparent md:px-0 md:pt-8 md:backdrop-blur-none', sticky && 'sticky top-0 md:static', className)}>
       {onBack && (
-        <button type="button" onClick={onBack} aria-label={t('common.back')} className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)] md:-ml-3">
-          <Icon icon={Ic.arrowLeft} size={22} />
+        <button type="button" onClick={() => void run(onBack)} disabled={pending} aria-busy={pending || undefined} aria-label={t('common.back')} className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)] md:-ml-3">
+          <PendingSwap pending={pending}>
+            <Icon icon={Ic.arrowLeft} size={22} />
+          </PendingSwap>
         </button>
       )}
       <div className={cn('min-w-0 flex-1 truncate', titleClass, !onBack && 'pl-4 md:pl-0')}>{title}</div>

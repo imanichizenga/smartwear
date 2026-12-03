@@ -19,6 +19,7 @@ from core.pagination import keyset, page_params
 
 from .models import SECTION_TYPES, Banner, Campaign, CampaignDelivery, DropSubscription, HomeSection, Look, LookProductTag, LookReaction, Story, StoryItem, StoryView
 from .services import banner_out, look_out, render_home, story_out
+from core.brand import brand_name
 
 
 class HomeView(APIView):
@@ -507,7 +508,7 @@ class AdminCampaignView(APIView):
             tokens = list(PushToken.objects.filter(user=u, disabled_at__isnull=True))
             if not tokens:
                 raise ApiError.bad_request("That customer has no device registered for notifications (they need the app, signed in, notifications allowed)", field="phone")
-            res = send(tokens, c.title or "SmartWear", c.body_sw if u.locale == "sw" and c.body_sw else c.body, {"type": "campaign", "campaignId": str(c.id), "route": campaign_route(c), "test": "1"}, channel="marketing", image=campaign_image_url(c))
+            res = send(tokens, c.title or brand_name(), c.body_sw if u.locale == "sw" and c.body_sw else c.body, {"type": "campaign", "campaignId": str(c.id), "route": campaign_route(c), "test": "1"}, channel="marketing", image=campaign_image_url(c))
             return Response({"devices": len(tokens), "delivered": res["ok"], "errors": res["errors"]})
         if action == "send":
             if c.status not in ("DRAFT", "SCHEDULED"):
@@ -566,7 +567,7 @@ class CampaignPublicView(APIView):
         order = {pid: i for i, pid in enumerate(c.product_ids or [])}
         prods = sorted(card_queryset(Product.objects.filter(id__in=c.product_ids or [], status="PUBLISHED", deleted_at__isnull=True)), key=lambda p: order.get(str(p.id), 999))
         m = _campaign_media(c)
-        return Response({"id": str(c.id), "title": c.title or "SmartWear", "body": c.body_sw if loc == "sw" and c.body_sw else c.body, "image": media_out(m) if m else None, "sentAt": c.sent_at.isoformat() if c.sent_at else None,
+        return Response({"id": str(c.id), "title": c.title or brand_name(), "body": c.body_sw if loc == "sw" and c.body_sw else c.body, "image": media_out(m) if m else None, "sentAt": c.sent_at.isoformat() if c.sent_at else None,
                          "products": cards(prods, context_for_user(user), user=user, locale=loc)})
 
 

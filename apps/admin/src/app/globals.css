@@ -94,3 +94,33 @@
 @keyframes sw-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .sw-rise { animation: sw-rise 420ms var(--sw-ease-atelier) both; }
 @media (prefers-reduced-motion: reduce) { .sw-halo, .sw-route-draw, .sw-rings > span, .sw-live-dot, .sw-rise { animation: none; } .sw-route-draw { stroke-dasharray: none; } }
+
+/* ------------------------------------------------------------------ Room Of Jeans (packages/brand gold, ROJ_ASSETS) */
+:root { --sw-gold-ramp: #7A5A1E, #A07731, #C79F52, #A07731, #7A5A1E; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; } }
+[data-theme='dark'] { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; }
+[data-theme='light'] { --sw-gold-ramp: #7A5A1E, #A07731, #C79F52, #A07731, #7A5A1E; }
+/* Moving gold: a 200%-wide ramp that repeats, shifted by exactly one period per loop → seamless. */
+.sw-gold-text {
+  background-image: linear-gradient(90deg, var(--sw-gold-ramp));
+  background-size: 200% 100%;
+  background-repeat: repeat-x;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: sw-gold-sweep 3500ms linear infinite;
+}
+@keyframes sw-gold-sweep { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+.sw-loader-roj .sw-loader-box { position: relative; display: block; }
+.sw-loader-roj img { position: absolute; left: 50%; top: 50%; max-width: none; transform: translate(-50%, -50%); pointer-events: none; user-select: none; }
+.sw-loader-roj[data-surface='gold'] .sw-loader-box { border-radius: 9999px; background: rgba(0, 0, 0, 0.9); }
+/* Boot splash (app/layout.tsx): once per browser session. */
+#sw-boot { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; background: #000; transition: opacity 300ms ease; contain: strict; }
+#sw-boot[data-out] { opacity: 0; }
+#sw-boot img { width: min(56vw, 240px); height: auto; aspect-ratio: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .sw-gold-text { animation: none; }
+  .sw-loader-roj img { animation: sw-pulse 1800ms ease-in-out infinite; }
+  #sw-boot { transition: none; }
+}

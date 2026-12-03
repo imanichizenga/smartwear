@@ -1,3 +1,5 @@
+import pytest
+
 from core.integrations.beem import _GSM, _plain, to_gsm
 
 
@@ -28,6 +30,7 @@ def test_render_template_accepts_single_double_and_spaced_braces():
     assert render_template("Hi {{name}} {unknown}", name="Asha") == "Hi Asha {unknown}"
 
 
+@pytest.mark.django_db  # the no-template fallback names the brand from Settings
 def test_otp_message_always_contains_the_code():
     from accounts.otp import otp_message
 
@@ -36,4 +39,4 @@ def test_otp_message_always_contains_the_code():
     assert otp_message("Tumia {otp} / {PIN}", "999000", 5) == "Tumia 999000 / 999000"
     assert otp_message("Welcome to SmartWear", "555444", 5) == "Welcome to SmartWear\nCode: 555444"
     assert otp_message("Welcome\n{{appHash}}", "555444", 5, "HASH123abcd") == "Welcome\nCode: 555444\nHASH123abcd"
-    assert otp_message("", "555444", 5) == "Your SmartWear code is 555444. It expires in 5 minutes."
+    assert otp_message("", "555444", 5) == "Your Room Of Jeans code is 555444. It expires in 5 minutes."

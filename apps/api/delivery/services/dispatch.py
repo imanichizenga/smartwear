@@ -28,6 +28,7 @@ from notifications.realtime import broadcast
 from .. import state
 from ..fees import rider_earning
 from ..models import DeliveryJob, DeliveryOffer, Rider, RiderLocationPing
+from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.dispatch")
 GEO_KEY = "sw:riders:geo"
@@ -52,7 +53,7 @@ def active_job_count(rider: Rider) -> int:
 
 def go_online(rider: Rider, lat: float, lng: float) -> Rider:
     if rider.status != "ACTIVE":
-        raise ApiError.forbidden("Your rider account isn't approved yet. SmartWear will contact you." if rider.status == "PENDING" else "Your rider account is suspended. Contact support.")
+        raise ApiError.forbidden(f"Your rider account isn't approved yet. {brand_name()} will contact you." if rider.status == "PENDING" else "Your rider account is suspended. Contact support.")
     vehicle = rider.vehicles.filter(is_primary=True).first()
     if vehicle is None:
         raise ApiError.bad_request("Add your vehicle details before going online")

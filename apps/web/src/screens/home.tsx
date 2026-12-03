@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
+import { LinkPendingIcon, NavLink } from '@/components/ui/nav-link';
 import { useEffect, useRef, useState } from 'react';
 import { CategoryTile, ProductGrid, ProductRail } from '@/components/product/product-card';
 import { AppBar } from '@/components/shell/app-shell';
-import { SwButton } from '@/components/ui/button';
+import { PendingSwap, SwButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
 import { ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton } from '@/components/ui/kit';
@@ -12,10 +12,11 @@ import { PLink } from '@/components/ui/plink';
 import { openStories } from '@/components/home/stories';
 import { SwImage } from '@/components/ui/sw-image';
 import { api } from '@/lib/api';
-import { useHome, useNow, useReducedMotion, useT, useWishlist } from '@/lib/hooks';
+import { useHome, useNow, usePending, useReducedMotion, useT, useWishlist } from '@/lib/hooks';
 import { flag, int, list, obj, str, strN, type Json } from '@/lib/json';
 import { linkHref, useAppNav } from '@/lib/nav';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
+import { BrandWordmark } from '@/components/brand/wordmark';
 
 /** Home is whatever the admin's Home Layout builder says, in order. */
 export function HomeScreen({ initial }: { initial?: Json | null }) {
@@ -48,27 +49,32 @@ function HomeHeader() {
   const t = useT();
   const nav = useAppNav();
   const count = useWishlist().data?.size ?? 0;
+  const [wishPending, runWish] = usePending();
   return (
     <div className="md:hidden">
       <AppBar
-        title={<span className="t-wordmark block text-center">SmartWear</span>}
+        title={<BrandWordmark className="t-wordmark block text-center" />}
         titleClass=""
         onBack={undefined}
         className="!px-1"
         actions={
-          <Link href="/notifications" aria-label={t('notifications.title')} className="flex size-11 items-center justify-center">
-            <Icon icon={Ic.bell} size={22} />
-          </Link>
+          <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-11 items-center justify-center">
+            <LinkPendingIcon icon={<Icon icon={Ic.bell} size={22} />} />
+          </NavLink>
         }
       />
       <button
         type="button"
         aria-label={count > 0 ? `${t('profile.wishlist')}, ${count}` : t('profile.wishlist')}
-        onClick={() => void nav.requireSignIn(() => nav.router.push('/wishlist'))}
+        aria-busy={wishPending || undefined}
+        disabled={wishPending}
+        onClick={() => void runWish(() => nav.requireSignIn(() => nav.router.push('/wishlist')))}
         className="fixed left-1 top-[calc(env(safe-area-inset-top))] z-30 flex size-14 items-center justify-center"
       >
         <span className="relative">
-          <Icon icon={Ic.heart} size={22} />
+          <PendingSwap pending={wishPending}>
+            <Icon icon={Ic.heart} size={22} />
+          </PendingSwap>
           <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-lg bg-accent px-1 text-[10px] font-bold leading-none text-on-accent transition-transform duration-[240ms]" style={{ transform: count > 0 ? 'scale(1)' : 'scale(0)' }}>
             {count > 99 ? '99+' : count}
           </span>
@@ -409,9 +415,9 @@ function BrandSpotlight({ brand, items, title }: { brand: Json; items: Json[]; t
           <p className="t-display-s text-ink md:t-display-m">{str(brand, 'name')}</p>
           <p className="t-body-s mt-2 line-clamp-3 text-muted md:t-body-m md:line-clamp-5">{str(brand, 'story')}</p>
           {str(brand, 'slug') && (
-            <Link href={`/brand/${encodeURIComponent(str(brand, 'slug'))}`} className="t-label link-accent mt-5 inline-block text-ink">
+            <NavLink href={`/brand/${encodeURIComponent(str(brand, 'slug'))}`} className="t-label link-accent mt-5 inline-block text-ink">
               {str(brand, 'name')} →
-            </Link>
+            </NavLink>
           )}
         </div>
       </div>
@@ -427,7 +433,7 @@ function BrandSpotlight({ brand, items, title }: { brand: Json; items: Json[]; t
 /* ------------------------------------------------------------------ beauty corner */
 
 function BeautyCorner({ title, categories, items }: { title: string; categories: Json[]; items: Json[] }) {
-  const router = useRouter();
+  const router = useTransitionRouter();
   return (
     <section className="relative mt-10 pb-8">
       <div aria-hidden className="absolute inset-y-0 left-1/2 w-screen -translate-x-1/2 bg-blush" />

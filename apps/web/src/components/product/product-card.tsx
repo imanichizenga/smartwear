@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, ViewTransition } from 'react';
 import { useT, useWishlist } from '@/lib/hooks';
 import { int, list, obj, str, type Json } from '@/lib/json';
 import { useAppNav } from '@/lib/nav';
@@ -47,11 +47,15 @@ export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20v
   const badge = badges[0];
   const soldOut = p.inStock === false;
   const slug = str(p, 'slug');
+  // Only the pressed card carries the shared name, so duplicates of a product in other rails never collide.
+  const [morph, setMorph] = useState(false);
   return (
-    <div className="relative min-w-0" style={width ? { width } : undefined}>
+    <div className="relative min-w-0" style={width ? { width } : undefined} onPointerDownCapture={() => setMorph(true)} onKeyDownCapture={(e) => e.key === 'Enter' && setMorph(true)}>
       <PLink href={`/p/${encodeURIComponent(slug)}`} onNavigate={() => nav.openProduct(p)} label={str(p, 'title')} className="group">
         <span className="relative block">
-          <SwImage media={obj(p, 'cover')} sizes={width ? `${width}px` : sizes} alt={str(p, 'title')} priority={priority} className="transition-transform duration-500 ease-[var(--sw-ease-atelier)] md:group-hover:scale-[1.015]" />
+          <ViewTransition name={morph ? `p-${slug}` : undefined} share="auto" default="none">
+            <SwImage media={obj(p, 'cover')} sizes={width ? `${width}px` : sizes} alt={str(p, 'title')} priority={priority} className="transition-transform duration-500 ease-[var(--sw-ease-atelier)] md:group-hover:scale-[1.015]" />
+          </ViewTransition>
           {obj(p, 'hover') && (
             <span className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 md:block md:group-hover:opacity-100">
               <SwImage media={obj(p, 'hover')} sizes={width ? `${width}px` : sizes} alt="" />

@@ -39,10 +39,10 @@ class SmsBeem(BaseModel):
     senderId: str = Field("", max_length=11)
     otpMode: Literal["beem_sms", "beem_otp"] = "beem_sms"
     otpAppId: str = ""
-    otpTemplate: str = "{{code}} is your SmartWear code. It expires in {{minutes}} minutes.\n{{appHash}}"
+    otpTemplate: str = "{{code}} is your Room Of Jeans code. It expires in {{minutes}} minutes.\n{{appHash}}"
     androidAppHash: str = ""
     useStaging: bool = False
-    riderInviteTemplate: str = "Karibu SmartWear, {{name}}! You are registered as a rider. Download the app: {{appLink}} and sign in with this number."
+    riderInviteTemplate: str = "Karibu Room Of Jeans, {{name}}! You are registered as a rider. Download the app: {{appLink}} and sign in with this number."
 
 
 class Auth(BaseModel):
@@ -120,7 +120,7 @@ class Payments(BaseModel):
     publicApiBaseUrl: str = ""
     riderPayoutsProvider: Literal["manual", "snippe"] = "manual"
     riderPayoutMinimum: int = Field(5000, ge=500)
-    riderPayoutNarration: str = "SmartWear delivery earnings"
+    riderPayoutNarration: str = "Room Of Jeans delivery earnings"
 
 
 class DeliveryOption(BaseModel):
@@ -256,14 +256,26 @@ class PricingWholesale(BaseModel):
     currency: str = "TZS"
 
 
+BrandVersion = Literal["roomofjeans", "atelier"]
+DEFAULT_STORE_NAME = "Room Of Jeans"
+#: The store name before the Room Of Jeans rebrand; the data migration only replaces it while it is still this default.
+LEGACY_STORE_NAME = "SmartWear"
+
+
 class Branding(BaseModel):
-    storeName: str = "SmartWear"
+    #: Which brand every surface shows: "roomofjeans" (default) or "atelier" (the classic SmartWear Atelier A).
+    brandVersion: BrandVersion = "roomofjeans"
+    storeName: str = DEFAULT_STORE_NAME
     tagline: str = "Fashion & beauty, delivered."
     taglineSw: str = "Mitindo na urembo, hadi mlangoni."
     supportPhone: str = ""
     supportEmail: str = ""
     supportWhatsApp: str = ""
     logoMediaId: str | None = None
+    #: Optional overrides for the bundled Room Of Jeans media (the apps fall back to the bundled files when unset).
+    brandIntroMediaId: str | None = None
+    brandLoaderMediaId: str | None = None
+    brandLogoMediaId: str | None = None
     welcomeVideoMediaId: str | None = None
     welcomeImageMediaId: str | None = None
     accentLight: str = Field("#B8955A", pattern=r"^#[0-9a-fA-F]{6}$")
@@ -344,7 +356,7 @@ DEFAULT_TEMPLATES = [
     NotificationTemplate(key="order.delivered", channel="push", title="Delivered", body="Enjoy! Tap to rate your experience.", bodySw="Furahia! Gusa kutoa maoni."),
     NotificationTemplate(key="order.no_rider", channel="push", title="Looking for a rider", body="Riders are busy right now. We are still searching for you.", bodySw="Madereva wana shughuli sasa. Bado tunatafuta."),
     NotificationTemplate(key="order.cancelled", channel="push", title="Order cancelled", body="Order {{orderNumber}} was cancelled.", bodySw="Oda {{orderNumber}} imeghairiwa."),
-    NotificationTemplate(key="order.confirmed", channel="sms", body="SmartWear: order {{orderNumber}} confirmed. Track it in the app.", enabled=False),
+    NotificationTemplate(key="order.confirmed", channel="sms", body="Room Of Jeans: order {{orderNumber}} confirmed. Track it in the app.", enabled=False),
     NotificationTemplate(key="order.ready_pickup", channel="push", title="Ready for pickup", body="Order {{orderNumber}} is ready at {{storeName}}.", bodySw="Oda {{orderNumber}} iko tayari {{storeName}}."),
     NotificationTemplate(key="drop.live", channel="push", title="{{dropName}} is live", body="The drop you were waiting for just launched."),
     NotificationTemplate(key="wishlist.price_drop", channel="push", title="Price drop", body="{{productTitle}} is now {{price}}."),
@@ -376,7 +388,7 @@ class LoyaltyTier(BaseModel):
 class Loyalty(BaseModel):
     enabled: bool = True
     pointsPerCurrencyUnit: float = 0.001
-    tiers: list[LoyaltyTier] = [LoyaltyTier(name="Atelier", minPoints=0, perk="Welcome to SmartWear"), LoyaltyTier(name="Maison", minPoints=500, perk="Early access to drops"), LoyaltyTier(name="Couture", minPoints=2000, perk="Free express delivery")]
+    tiers: list[LoyaltyTier] = [LoyaltyTier(name="Atelier", minPoints=0, perk="Welcome to Room Of Jeans"), LoyaltyTier(name="Maison", minPoints=500, perk="Early access to drops"), LoyaltyTier(name="Couture", minPoints=2000, perk="Free express delivery")]
     redeemRate: float = 10
 
 
@@ -417,7 +429,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
 }
 
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
-    "branding": ["storeName", "tagline", "taglineSw", "supportPhone", "supportEmail", "supportWhatsApp", "accentLight", "accentDark", "logoMediaId", "welcomeVideoMediaId", "welcomeImageMediaId", "appDownloadLink"],
+    "branding": ["brandVersion", "brandIntroMediaId", "brandLoaderMediaId", "brandLogoMediaId", "storeName", "tagline", "taglineSw", "supportPhone", "supportEmail", "supportWhatsApp", "accentLight", "accentDark", "logoMediaId", "welcomeVideoMediaId", "welcomeImageMediaId", "appDownloadLink"],
     "features": "*",
     "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields"],
     "localization": "*",

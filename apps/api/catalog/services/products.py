@@ -25,6 +25,7 @@ from ..models import (
 )
 from ..pricing import PricingContext, Tier, VariantPricing, apply_rounding, can_see_wholesale, tier_table, unit_price_for
 from . import categories as cat_svc
+from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.catalog")
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -204,7 +205,7 @@ def product_detail(p: Product, ctx: PricingContext, *, user=None, locale: str = 
         "reviews": {"average": round(p.rating_avg, 2), "count": p.rating_count, "distribution": dist},
         "completeTheLook": complete, "pairsWellWith": pairs[:12],
         "categoryPath": breadcrumbs, "publishedAt": p.published_at.isoformat() if p.published_at else None,
-        "seo": {"title": p.seo_title or f"{p.title} — SmartWear", "description": p.seo_description or (p.tagline or "")[:160]},
+        "seo": {"title": p.seo_title or f"{p.title} — {brand_name()}", "description": p.seo_description or (p.tagline or "")[:160]},
     }
 
 

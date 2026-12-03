@@ -1,13 +1,16 @@
 'use client';
 
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useMinimumPending } from '@/lib/use-pending';
 import { ALoader } from './aloader';
 import { cn } from './cn';
+import { useReportPending } from './nav-progress';
 
 /**
  * The app's PressableLink for the web: a real <a href> (open in new tab, crawlable) whose tap scales gently and,
- * while `onNavigate` runs (prefetch → route), shows a frosted A loader over the card.
+ * while it navigates — `onNavigate` running (prefetch → route), or Next's own navigation still loading
+ * (useLinkStatus) — shows a frosted brand loader over the card.
  */
 export function PLink({
   href,
@@ -47,11 +50,20 @@ export function PLink({
   return (
     <Link href={href} replace={replace} onClick={onClick} aria-label={label} aria-busy={pending || undefined} className={cn('relative block', scale && 'press', className)} style={style}>
       {children}
-      {pending && overlay && (
-        <span className="absolute inset-0 z-10 flex items-center justify-center">
-          <ALoader size="md" backdrop />
-        </span>
-      )}
+      <CardPending own={pending} overlay={overlay} />
     </Link>
+  );
+}
+
+/** Lives inside the Link so useLinkStatus sees this link's navigation. */
+function CardPending({ own, overlay }: { own: boolean; overlay: boolean }) {
+  const { pending } = useLinkStatus();
+  const shown = useMinimumPending(pending);
+  useReportPending(pending || own);
+  if (!(own || shown) || !overlay) return null;
+  return (
+    <span className="absolute inset-0 z-10 flex items-center justify-center">
+      <ALoader size="md" backdrop />
+    </span>
   );
 }

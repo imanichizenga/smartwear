@@ -18,6 +18,7 @@ from core.pagination import keyset, page_params
 from . import storage
 from .models import Media
 from .pipeline import sniff
+from core.brand import brand_name
 
 ALLOWED = {
     "IMAGE": {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"},
@@ -61,7 +62,7 @@ class PresignView(APIView):
         if p.kind == "admin" and not p.admin.has_perm_key("products.manage") and purpose in ("product", "look", "story", "brand", "category", "collection"):
             raise ApiError.forbidden("Your role can't upload catalog media")
         if p.kind != "admin" and mtype == "VIDEO":
-            raise ApiError.forbidden("Video uploads are for the SmartWear team")
+            raise ApiError.forbidden(f"Video uploads are for the {brand_name()} team")
         cfg = settings_service.get("storage.s3")
         limit = {"IMAGE": cfg.maxImageBytes, "VIDEO": cfg.maxVideoBytes, "AUDIO": cfg.maxAudioBytes}[mtype]
         if p.kind != "admin":

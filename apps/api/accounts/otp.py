@@ -23,6 +23,7 @@ from core.integrations.beem import BeemClient, render_template
 
 from .models import BlockedPhone, OtpChallenge
 from .phone import mask_phone, normalize_phone
+from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.otp")
 # Codes are short-lived and attempt-limited, so moderate argon2id cost keeps verification fast.
@@ -42,7 +43,7 @@ def otp_message(template: str, code: str, minutes: int, app_hash: str = "") -> s
         if app_hash and last.strip() == app_hash:  # keep the Android auto-fill hash on the last line
             message = f"{body}\nCode: {code}\n{app_hash}".strip()
         else:
-            message = f"{message}\nCode: {code}".strip() if message else f"Your SmartWear code is {code}. It expires in {minutes} minutes."
+            message = f"{message}\nCode: {code}".strip() if message else f"Your {brand_name()} code is {code}. It expires in {minutes} minutes."
     return message
 
 

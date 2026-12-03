@@ -11,6 +11,7 @@ import { CodeInput } from '@/components/ui/code-input';
 import { Field, Input } from '@/components/ui/field';
 import { api, ApiError } from '@/lib/api';
 import { usePendingAction } from '@/lib/use-pending';
+import { useBrand } from '@/lib/brand';
 
 type Step = 'loading' | 'bootstrap' | 'password' | 'mfa-setup' | 'mfa-verify' | 'recovery-codes';
 interface LoginRes {
@@ -82,6 +83,7 @@ function Heading({ eyebrow, title, body }: { eyebrow: string; title: string; bod
 }
 
 function Password({ onDone, error, setError }: { onDone: (r: LoginRes) => void; error: string | null; setError: (e: string | null) => void }) {
+  const brand = useBrand();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submit, pending] = usePendingAction(async () => {
@@ -89,7 +91,7 @@ function Password({ onDone, error, setError }: { onDone: (r: LoginRes) => void; 
     try {
       onDone(await api<LoginRes>('/admin/auth/login', { body: { email, password } }));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not reach SmartWear. Check your connection.');
+      setError(e instanceof ApiError ? e.message : `Could not reach ${brand.name}. Check your connection.`);
     }
   });
   return (
@@ -99,7 +101,7 @@ function Password({ onDone, error, setError }: { onDone: (r: LoginRes) => void; 
         void submit();
       }}
     >
-      <Heading eyebrow="SmartWear Admin" title="Welcome back" body="Sign in with your work email. You'll confirm with your authenticator next." />
+      <Heading eyebrow={`${brand.name} Admin`} title="Welcome back" body="Sign in with your work email. You'll confirm with your authenticator next." />
       <div className="flex flex-col gap-5">
         <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />}</Field>
         <Field label="Password" error={error}>

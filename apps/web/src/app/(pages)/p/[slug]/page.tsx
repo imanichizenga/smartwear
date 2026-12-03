@@ -3,6 +3,7 @@ import { ProductScreen } from '@/screens/product';
 import { serverGet, slim } from '@/lib/server';
 import type { Json } from '@/lib/json';
 import { SITE } from '@/lib/seo';
+import { getServerBrand } from '@/lib/brand-server';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -11,7 +12,7 @@ const plain = (html: unknown) => (typeof html === 'string' ? html.replace(/<[^>]
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const p = await serverGet<Json>(`/products/${encodeURIComponent(decodeURIComponent(slug))}`);
-  if (!p) return { title: 'SmartWear' };
+  if (!p) return { title: (await getServerBrand()).name };
   const brand = (p.brand as Json | undefined)?.name as string | undefined;
   const title = brand ? `${p.title} — ${brand}` : String(p.title);
   const price = p.price as Json | undefined;
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const { slug } = await params;
   const s = decodeURIComponent(slug);
-  const p = await serverGet<Json>(`/products/${encodeURIComponent(s)}`);
+  const [p, { name: brandName }] = await Promise.all([serverGet<Json>(`/products/${encodeURIComponent(s)}`), getServerBrand()]);
   const price = p?.price as Json | undefined;
   const ld = p
     ? {
@@ -43,7 +44,7 @@ export default async function Page({ params }: Props) {
         url: `${SITE}/p/${p.slug}`,
         sku: (p.variants as Json[] | undefined)?.[0]?.sku,
         aggregateRating: Number(p.reviewCount) > 0 ? { '@type': 'AggregateRating', ratingValue: (p.reviews as Json | undefined)?.average, reviewCount: p.reviewCount } : undefined,
-        offers: price ? { '@type': 'Offer', url: `${SITE}/p/${p.slug}`, priceCurrency: price.currency ?? 'TZS', price: price.retail, itemCondition: 'https://schema.org/NewCondition', availability: p.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', seller: { '@type': 'Organization', name: 'SmartWear' } } : undefined,
+        offers: price ? { '@type': 'Offer', url: `${SITE}/p/${p.slug}`, priceCurrency: price.currency ?? 'TZS', price: price.retail, itemCondition: 'https://schema.org/NewCondition', availability: p.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', seller: { '@type': 'Organization', name: brandName } } : undefined,
       }
     : null;
   return (

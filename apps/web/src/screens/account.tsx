@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showPlacePicker } from '@/components/checkout/place-picker';
 import { gridCols, GridSkeleton, ProductCard } from '@/components/product/product-card';
@@ -28,7 +28,7 @@ const dmy = (iso: string) => {
 
 export function EditProfileScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const { user: u } = useSession();
   const [name, setName] = useState(str(u, 'name'));
   const [email, setEmail] = useState(str(u, 'email'));
@@ -133,7 +133,7 @@ export function EditProfileScreen() {
 
 export function WishlistScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const ids = useWishlist().data;
   const q = useAuthedQuery<Json>(['wishlist-products'], '/wishlist', { expand: 'products' });
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -519,7 +519,7 @@ const notifRoute = (d: Json) => (strN(d, 'route')?.startsWith('/') ? strN(d, 'ro
 
 export function NotificationsScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const { signedIn } = useSession();
   const [settings, setSettings] = useState(false);
@@ -629,7 +629,7 @@ function ChannelSettings() {
 
 export function PrivacyScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const q = useAuthedQuery<Json>(['sessions'], '/me/sessions');
   const refresh = () => qc.invalidateQueries({ queryKey: ['me', 'sessions'] });
@@ -703,7 +703,7 @@ export function PrivacyScreen() {
 
 export function DeleteAccountScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const { locale } = usePrefs();
   const word = locale === 'sw' ? 'FUTA' : 'DELETE';
   const [v, setV] = useState('');

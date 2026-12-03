@@ -59,14 +59,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {icon || iconOnly ? (
         <span className="sw-swap" data-pending={pending}>
           <span className="sw-swap-content inline-flex [&>svg]:size-4">{icon ?? children}</span>
-          <span className="sw-swap-loader inline-flex">{pending && <LoaderA size={loaderSize} />}</span>
+          <span className="sw-swap-loader inline-flex">{pending && <LoaderA size={loaderSize} surface={variant === 'premium' ? 'gold' : undefined} />}</span>
         </span>
       ) : null}
       {!iconOnly &&
         (swapLabel ? (
           <span className="sw-swap" data-pending={pending}>
             <span className="sw-swap-content">{children}</span>
-            <span className="sw-swap-loader inline-flex">{pending && <LoaderA size={loaderSize} />}</span>
+            <span className="sw-swap-loader inline-flex">{pending && <LoaderA size={loaderSize} surface={variant === 'premium' ? 'gold' : undefined} />}</span>
           </span>
         ) : (
           children

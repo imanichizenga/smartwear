@@ -1,4 +1,6 @@
 import type { Json } from './json';
+import { rojWeb } from '@smartwear/brand';
+import { brandSeedFrom } from './brand-seed';
 
 export const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://smartwear.co.tz';
 
@@ -19,10 +21,13 @@ export function itemListLd(name: string, first: Json | null) {
   };
 }
 
-export const organizationLd = (branding?: Json | null) => ({
+export const organizationLd = (branding?: Json | null) => {
+  const name = brandSeedFrom(branding).name;
+  return {
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'Organization', '@id': `${SITE}/#org`, name: 'SmartWear', url: SITE, logo: `${SITE}/icon-512.png`, ...(branding?.supportEmail ? { email: branding.supportEmail } : {}), ...(branding?.supportPhone ? { telephone: branding.supportPhone } : {}), areaServed: 'TZ' },
-    { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'SmartWear', url: SITE, inLanguage: ['en', 'sw'], publisher: { '@id': `${SITE}/#org` }, potentialAction: { '@type': 'SearchAction', target: `${SITE}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+    { '@type': 'Organization', '@id': `${SITE}/#org`, name, url: SITE, logo: brandSeedFrom(branding).version === 'roomofjeans' ? `${SITE}${rojWeb.icon512}` : `${SITE}/icon-512.png`, ...(branding?.supportEmail ? { email: branding.supportEmail } : {}), ...(branding?.supportPhone ? { telephone: branding.supportPhone } : {}), areaServed: 'TZ' },
+    { '@type': 'WebSite', '@id': `${SITE}/#site`, name, url: SITE, inLanguage: ['en', 'sw'], publisher: { '@id': `${SITE}/#org` }, potentialAction: { '@type': 'SearchAction', target: `${SITE}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
   ],
-});
+  };
+};

@@ -77,7 +77,7 @@ export function RouteError({ error, reset, fullPage = false }: { error: Error & 
         <TriangleAlert className="size-6" strokeWidth={1.5} />
       </div>
       <p className="font-display text-2xl leading-8">This page didn’t load</p>
-      <p className="mt-2 max-w-sm text-sm text-muted">The connection to SmartWear dropped for a moment. Your data is safe — try again.</p>
+      <p className="mt-2 max-w-sm text-sm text-muted">The connection to the store dropped for a moment. Your data is safe — try again.</p>
       <div className="mt-6 flex gap-2">
         <Button icon={<RefreshCw />} onClick={retry} pending={retrying}>
           Try again

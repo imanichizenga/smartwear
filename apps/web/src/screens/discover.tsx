@@ -5,14 +5,15 @@ import { useSearchParams } from 'next/navigation';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ProductRail } from '@/components/product/product-card';
 import { ALoader } from '@/components/ui/aloader';
-import { SwButton } from '@/components/ui/button';
+import { PendingSwap, SwButton } from '@/components/ui/button';
 import { Ic, Icon } from '@/components/ui/icons';
 import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLine } from '@/components/ui/kit';
 import { openSheet, toast } from '@/components/ui/overlay';
 import { StreamVideo } from '@/components/ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
 import { api } from '@/lib/api';
-import { useT } from '@/lib/hooks';
+import { usePending, useT } from '@/lib/hooks';
+import { useBrand } from '@/lib/brand';
 import { flag, int, list, num, obj, str, strN, type Json } from '@/lib/json';
 import { useAppNav } from '@/lib/nav';
 
@@ -134,6 +135,7 @@ function DiscoverSkeleton() {
 
 function LookPage({ look, active, near }: { look: Json; active: boolean; near: boolean }) {
   const t = useT();
+  const brand = useBrand();
   const nav = useAppNav();
   const isMuted = useMuted();
   const media = obj(look, 'media') ?? {};
@@ -170,7 +172,7 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   const share = async () => {
     const url = `${window.location.origin}/discover?look=${id}`;
     try {
-      if (navigator.share) await navigator.share({ url, title: str(look, 'caption') || 'SmartWear' });
+      if (navigator.share) await navigator.share({ url, title: str(look, 'caption') || brand.name });
       else {
         await navigator.clipboard.writeText(url);
         toast(t('looks.linkCopied'), { icon: Ic.share2 });
@@ -276,10 +278,15 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   );
 }
 
-function Action({ icon, label, aria, onPress }: { icon: React.ReactNode; label: string; aria?: string; onPress: () => void }) {
+function Action({ icon, label, aria, onPress }: { icon: React.ReactNode; label: string; aria?: string; onPress: () => unknown }) {
+  const [pending, run] = usePending();
   return (
-    <button type="button" onClick={onPress} aria-label={aria ?? label} className="flex h-[68px] w-14 flex-col items-center justify-center text-ink">
-      <span className="flex h-10 w-12 items-center justify-center">{icon}</span>
+    <button type="button" onClick={() => void run(onPress)} disabled={pending} aria-busy={pending || undefined} aria-label={aria ?? label} className="flex h-[68px] w-14 flex-col items-center justify-center text-ink">
+      <span className="flex h-10 w-12 items-center justify-center">
+        <PendingSwap pending={pending} size="md">
+          {icon}
+        </PendingSwap>
+      </span>
       <span className="t-caption max-w-[52px] truncate text-ink">{label}</span>
     </button>
   );

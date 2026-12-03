@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import { A_GEOMETRY as G, LOADER_NEEDLE_RADIUS, LOADER_SIZES, LOADER_STITCH_STROKE, LOADER_STROKE, type LoaderSize } from '@smartwear/brand';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/lib/cn';
 
 export interface LoaderAProps {
@@ -11,6 +12,37 @@ export interface LoaderAProps {
   /** Accessible label; omit when the surrounding control already announces "loading". */
   label?: string;
   className?: string;
+  /** On gold (accent) surfaces the gold Room Of Jeans loader sits on a small black disc. */
+  surface?: 'default' | 'gold';
+}
+
+/**
+ * The brand loader (same props, same box). Room Of Jeans: the gold mark traces and glows (animated WebP, shared URL
+ * so it's decoded once; colour ignored); reduced motion shows the static mark with a gentle pulse. Classic: the A.
+ */
+export function LoaderA(props: LoaderAProps) {
+  const brand = useBrand();
+  if (!brand.isRoj) return <AtelierLoader {...props} />;
+  const { size = 'md', backdrop = false, label, className, surface = 'default' } = props;
+  const px = LOADER_SIZES[size];
+  const draw = surface === 'gold' ? Math.round(px * 0.82) : size === 'xs' || size === 'sm' ? Math.round(px * 1.25) : px;
+  return (
+    <span
+      role={label ? 'status' : undefined}
+      aria-label={label}
+      className={cn('sw-loader sw-loader-roj', backdrop && 'rounded-full bg-scrim p-2 backdrop-blur-md', className)}
+      data-surface={surface === 'gold' ? 'gold' : undefined}
+      style={{ width: backdrop ? undefined : px, height: backdrop ? undefined : px }}
+    >
+      <span className="sw-loader-box" style={{ width: px, height: px }}>
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcSet={brand.markSrc} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- animated WebP; next/image would re-encode it */}
+          <img src={brand.loaderSrc(draw)} width={draw} height={draw} alt="" aria-hidden decoding="async" draggable={false} style={{ width: draw, height: draw }} />
+        </picture>
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -18,7 +50,7 @@ export interface LoaderAProps {
  * dashed stitch led by a needle dot, a sparkle twinkles at the apex, then the mark breathes and fades.
  * Pure SVG + CSS keyframes (globals.css). Colour follows `currentColor`, so it adapts to any surface.
  */
-export function LoaderA({ size = 'md', backdrop = false, label, className }: LoaderAProps) {
+function AtelierLoader({ size = 'md', backdrop = false, label, className }: LoaderAProps) {
   const id = useId().replace(/:/g, '');
   const px = LOADER_SIZES[size];
   const sw = LOADER_STROKE[size];

@@ -14,6 +14,7 @@ from core.pagination import keyset, page_params
 from .models import ChatMessage, ChatThread, Notification, PushToken
 from .realtime import broadcast
 from .service import notification_out
+from core.brand import brand_name
 
 
 class PushTokenView(APIView):
@@ -61,10 +62,10 @@ class InboxView(APIView):
 
 
 def message_out(m: ChatMessage) -> dict:
-    name = (m.sender_admin.name if m.sender_admin_id else (m.sender_user.name if m.sender_user_id else "SmartWear")) or "SmartWear"
+    name = (m.sender_admin.name if m.sender_admin_id else (m.sender_user.name if m.sender_user_id else brand_name())) or brand_name()
     return {
         "id": m.id, "clientId": m.client_id or None, "sender": m.sender_type,
-        "name": name.split(" ")[0] if m.sender_type != "staff" else f"{name.split(' ')[0]} · SmartWear",
+        "name": name.split(" ")[0] if m.sender_type != "staff" else f"{name.split(' ')[0]} · {brand_name()}",
         "body": m.body, "media": media_out(m.media) if m.media_id else None, "at": m.created_at.isoformat(),
     }
 
@@ -156,7 +157,7 @@ def _chat_push(t: ChatThread, m: ChatMessage) -> None:
             return
         if (t.user.notification_prefs or {}).get("chat", True) is False:
             return
-        title = f"SmartWear · {t.order.number}" if t.kind == "support" and t.order_id else ("New message" if m.sender_type == "staff" else "Your rider")
+        title = f"{brand_name()} · {t.order.number}" if t.kind == "support" and t.order_id else ("New message" if m.sender_type == "staff" else "Your rider")
         send_to_user(t.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default")
     except Exception:  # noqa: BLE001
         pass

@@ -19,6 +19,7 @@ import { useCategories, useCollections, type ProductRow } from '@/lib/catalog';
 import { cn } from '@/lib/cn';
 import { fmtDateTime, fmtNum, titleCase } from '@/lib/format';
 import type { MediaOut } from '@/lib/types';
+import { BrandName } from '@/components/brand/BrandMark';
 
 interface Audience { customerTypes?: string[]; departments?: string[]; hasOrdered?: boolean; lastSeenDays?: number; categoryIds?: string[]; locale?: string }
 interface Stats {
@@ -306,7 +307,7 @@ function Composer({ draft, setDraft, onCreated }: { draft: Draft; setDraft: (c: 
           <div className="label-caps mb-2 text-muted">Preview</div>
           {sms ? (
             <div className="rounded-lg bg-canvas p-4">
-              <div className="mb-2 text-center text-[11px] text-muted">SmartWear</div>
+              <div className="mb-2 text-center text-[11px] text-muted"><BrandName /></div>
               <motion.div key={draft.body} initial={{ opacity: 0.6 }} animate={{ opacity: 1 }} className="max-w-[90%] whitespace-pre-wrap rounded-lg rounded-bl-xs bg-surface px-3 py-2 text-[13px] leading-5 shadow-[0_1px_0_var(--sw-hairline)]">{draft.body || 'Your message'}</motion.div>
             </div>
           ) : (

@@ -29,6 +29,7 @@ from core.media_urls import media_out
 
 from ..models import AttributeDefinition, Category, Product, ProductCategory, SizeChart
 from ..taxonomy import CATEGORY_ICONS, MAX_DEPTH, ROOT_BY_KEY, ROOTS
+from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.catalog")
 TREE_KEY = "sw:catalog:tree:{v}:{scope}"
@@ -102,7 +103,7 @@ def _validate_attribute_keys(keys: list[str]) -> list[str]:
 
 def _validate_icon(icon: str | None) -> str:
     if icon and icon not in CATEGORY_ICONS:
-        raise ApiError.bad_request("Pick an icon from the SmartWear icon set", details={"field": "icon", "allowed": CATEGORY_ICONS})
+        raise ApiError.bad_request("Pick an icon from the store icon set", details={"field": "icon", "allowed": CATEGORY_ICONS})
     return icon or ""
 
 
@@ -121,7 +122,7 @@ def enable_root(key: str, *, admin, request=None) -> Category:
         raise ApiError.forbidden("Only a Super Admin can add a top-level category")
     spec = ROOT_BY_KEY.get(key)
     if spec is None:
-        raise ApiError.bad_request("SmartWear only sells fashion and beauty. Choose one of the available top-level departments.", details={"allowed": [r.key for r in ROOTS]})
+        raise ApiError.bad_request(f"{brand_name()} only sells fashion and beauty. Choose one of the available top-level departments.", details={"allowed": [r.key for r in ROOTS]})
     with transaction.atomic():
         cat = Category.objects.filter(parent__isnull=True, root_key=key).first()
         if cat:
@@ -486,5 +487,5 @@ def category_detail(cat: Category, locale: str = "en") -> dict[str, Any]:
                      "options": [{"value": o["value"], "label": o.get("labelSw") if locale == "sw" and o.get("labelSw") else o["label"], "hex": o.get("hex")} for o in defs[k].options]}
                     for k in attr_keys if k in defs],
         "sizeChartId": str(chart.id) if chart else None,
-        "seo": {"title": cat.seo_title or f"{nm(cat)} — SmartWear", "description": cat.seo_description or (cat.description[:155] if cat.description else None)},
+        "seo": {"title": cat.seo_title or f"{nm(cat)} — {brand_name()}", "description": cat.seo_description or (cat.description[:155] if cat.description else None)},
     }

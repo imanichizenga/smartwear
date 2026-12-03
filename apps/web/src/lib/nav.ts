@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { toast } from '@/components/ui/overlay';
 import { Ic } from '@/components/ui/icons';
 import { errorMessage } from './api';
@@ -49,7 +50,7 @@ export function useHere() {
 }
 
 export function useAppNav() {
-  const router = useRouter();
+  const router = useTransitionRouter();
   const here = useHere();
   const t = useT();
 
@@ -60,7 +61,7 @@ export function useAppNav() {
     async (action: () => unknown, intent?: Intent) => {
       if (getSession().signedIn) return action();
       if (intent) saveIntent(intent, here);
-      router.push(signInHref());
+      await router.push(signInHref());
     },
     [here, router, signInHref],
   );
@@ -86,7 +87,7 @@ export function useAppNav() {
     async (p: Json) => {
       const slug = str(p, 'slug');
       await prefetchProduct(slug);
-      router.push(`/p/${encodeURIComponent(slug)}`);
+      await router.push(`/p/${encodeURIComponent(slug)}`);
     },
     [router],
   );
@@ -142,9 +143,9 @@ export function trackNavigation(kind: 'push' | 'pop') {
 
 /** Back like the app's `context.canPop() ? pop() : go(fallback)`. */
 export function useBack(fallback = '/') {
-  const router = useRouter();
+  const router = useTransitionRouter();
   return useCallback(() => {
     if (depth > 0) router.back();
-    else router.replace(fallback);
+    else return router.replace(fallback);
   }, [router, fallback]);
 }

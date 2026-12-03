@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showPlacePicker } from '@/components/checkout/place-picker';
 import { SwMap, type MapMarker, type MapRoute } from '@/components/map/sw-map';
@@ -28,7 +28,7 @@ let manual = { location: '', notes: '' };
 /** One screen, no forms: location from GPS (or the picker), contact from the profile, payment from the saved method. */
 export function CheckoutScreen() {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const back = useBack('/bag');
   const qc = useQueryClient();
   const { signedIn } = useSession();

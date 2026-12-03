@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -26,6 +26,7 @@ import { ProductMediaManager } from './product-media';
 import { ProductPreview } from './product-preview';
 import { generateVariants, OptionTypesEditor, VariantsTable } from './product-variants';
 import { emptyProduct, fromApi, toApi, type ProductForm } from './types';
+import { BrandName } from '@/components/brand/BrandMark';
 
 const SECTIONS = [
   ['basics', 'Basics'], ['media', 'Media'], ['variants', 'Variants & pricing'], ['details', 'Details'], ['merch', 'Merchandising'], ['publish', 'Publishing & SEO'],
@@ -55,7 +56,7 @@ function useHistory<T>(initial: T) {
 const draftKey = (id?: string) => `sw:product-draft:${id ?? 'new'}`;
 
 export function ProductEditor({ productId, currency }: { productId?: string; currency: string }) {
-  const router = useRouter();
+  const router = useTransitionRouter();
   const qc = useQueryClient();
   const canManage = useCan('products.manage');
   const canPublish = useCan('products.publish');
@@ -147,7 +148,7 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
       void qc.invalidateQueries({ queryKey: ['products'] });
       if (!productId) {
         toast.success('Product created');
-        router.replace(`/products/${res.id}`);
+        await router.replace(`/products/${res.id}`);
         return;
       }
       const form = fromApi(res);
@@ -235,7 +236,7 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
             <Button size="icon-sm" variant="ghost" disabled={!h.canUndo} onClick={h.undo} aria-label="Undo (⌘Z)"><Undo2 strokeWidth={1.5} /></Button>
             <Button size="icon-sm" variant="ghost" disabled={!h.canRedo} onClick={h.redo} aria-label="Redo (⇧⌘Z)"><Redo2 strokeWidth={1.5} /></Button>
             {productId && <Button size="icon-sm" variant="ghost" onClick={() => setVersionsOpen(true)} aria-label="Version history"><History strokeWidth={1.5} /></Button>}
-            {productId && canManage && <ActionButton size="icon-sm" variant="ghost" aria-label="Duplicate" icon={<Copy strokeWidth={1.5} />} onAction={async () => { const d = await api<{ id: string }>(`/admin/products/${productId}/duplicate`, { method: 'POST' }); toast.success('Duplicated as a draft'); router.push(`/products/${d.id}`); }} />}
+            {productId && canManage && <ActionButton size="icon-sm" variant="ghost" aria-label="Duplicate" icon={<Copy strokeWidth={1.5} />} onAction={async () => { const d = await api<{ id: string }>(`/admin/products/${productId}/duplicate`, { method: 'POST' }); toast.success('Duplicated as a draft'); await router.push(`/products/${d.id}`); }} />}
           </div>
           {canManage && (
             <div className="flex items-center gap-2 max-sm:ml-auto">
@@ -497,7 +498,7 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
                 <Field label="SEO description" optional aside={<span className="text-xs text-muted tabular">{(f.seoDescription ?? '').length}/160</span>}>{(id) => <Textarea id={id} rows={2} value={f.seoDescription ?? ''} onChange={(e) => set('seoDescription', e.target.value || null)} />}</Field>
                 <div className="rounded-sm bg-canvas p-4">
                   <div className="text-xs text-muted">smartwear.africa › p › {f.slug || '…'}</div>
-                  <div className="mt-0.5 text-[15px] text-info">{(f.seoTitle || f.title || 'Product title').slice(0, 60)} · SmartWear</div>
+                  <div className="mt-0.5 text-[15px] text-info">{(f.seoTitle || f.title || 'Product title').slice(0, 60)} · <BrandName /></div>
                   <div className="mt-0.5 line-clamp-2 text-[13px] text-muted">{f.seoDescription || f.tagline || stripHtml(f.descriptionHtml ?? '').slice(0, 160) || 'Add a description to control the search snippet.'}</div>
                 </div>
               </div>

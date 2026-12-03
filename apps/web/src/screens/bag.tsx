@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
+import { NavLink } from '@/components/ui/nav-link';
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { AppBar } from '@/components/shell/app-shell';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
@@ -42,9 +42,9 @@ export function BagScreen() {
             <div className="flex flex-col items-center gap-3">
               <SwButton label={t('bag.empty.cta')} onPress={() => nav.router.push('/')} />
               {!signedIn && (
-                <Link href={nav.signInHref('/bag')} className="t-title-s link-accent">
+                <NavLink href={nav.signInHref('/bag')} className="t-title-s link-accent">
                   {t('auth.loginRequired')}
-                </Link>
+                </NavLink>
               )}
             </div>
           }
@@ -187,9 +187,9 @@ function Line({ item, currency, saved = false }: { item: Json; currency: string;
           } else setDx(0);
         }}
       >
-        <Link href={`/p/${encodeURIComponent(str(item, 'slug'))}`} className="press w-[92px] shrink-0 md:w-[120px]">
+        <NavLink href={`/p/${encodeURIComponent(str(item, 'slug'))}`} className="press w-[92px] shrink-0 md:w-[120px]">
           <SwImage media={obj(item, 'image')} sizes="120px" />
-        </Link>
+        </NavLink>
         <div className="min-w-0 flex-1">
           <p className="t-label-s text-muted">{str(item, 'brand')}</p>
           <p className="t-body-m mt-0.5 line-clamp-2">{str(item, 'title')}</p>
@@ -258,7 +258,7 @@ function Promo({ applied }: { applied: Json | null }) {
 /** Totals and Checkout: flush above the tab bar on phones, a sticky card beside the lines from tablet up. */
 function Summary({ cart }: { cart: Json }) {
   const t = useT();
-  const router = useRouter();
+  const router = useTransitionRouter();
   const cur = str(cart, 'currency', 'TZS');
   const row = (k: string, v: React.ReactNode, cls?: string) => (
     <div className="flex items-center py-0.5">

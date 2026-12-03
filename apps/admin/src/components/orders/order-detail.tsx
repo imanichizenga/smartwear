@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
@@ -23,6 +23,7 @@ import { fmtDateTime, fmtMoney, titleCase } from '@/lib/format';
 import { distanceMeters, fmtDistance, fmtEta } from '@/lib/geo';
 import { jobLabel, jobTone, orderTone, PAYMENT_LABEL, paymentTone, PROVIDER_LABEL, VEHICLES, type DispatchBoard, type OrderDetail as Order } from '@/lib/ops';
 import { useRealtime } from '@/lib/realtime';
+import { useBrand } from '@/lib/brand';
 
 const STEPS: { key: keyof NonNullable<Order['delivery']>['timeline'] | 'placed'; label: string }[] = [
   { key: 'placed', label: 'Placed' },
@@ -41,12 +42,12 @@ export function OrderDetail({ initial }: { initial: Order }) {
   const canRefund = useCan('orders.refund');
   const canAssign = useCan('dispatch.assign');
   const canChat = useCan('support.chat');
-  const router = useRouter();
+  const router = useTransitionRouter();
   /** Opens (or creates) this order's support conversation in the inbox. */
   const messageCustomer = async () => {
     try {
       const t = await api<{ id: string }>('/admin/support', { body: { orderId: initial.id } });
-      router.push(`/support?thread=${t.id}`);
+      await router.push(`/support?thread=${t.id}`);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : 'Could not open the conversation');
     }
@@ -330,10 +331,11 @@ function NotesCard({ o, canManage, onSaved }: { o: Order; canManage: boolean; on
 }
 
 function CancelDialog({ open, onOpenChange, onConfirm }: { open: boolean; onOpenChange: (v: boolean) => void; onConfirm: (reason: string) => Promise<void> }) {
+  const brand = useBrand();
   const [reason, setReason] = useState('');
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Cancel this order?" description="Stock is released, the rider is stood down and the customer is told by SMS and push." size="sm"
-      footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>Keep order</Button><ActionButton variant="danger" icon={<Ban strokeWidth={1.5} />} onAction={() => onConfirm(reason || 'Cancelled by SmartWear')}>Cancel order</ActionButton></>}>
+      footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>Keep order</Button><ActionButton variant="danger" icon={<Ban strokeWidth={1.5} />} onAction={() => onConfirm(reason || `Cancelled by ${brand.name}`)}>Cancel order</ActionButton></>}>
       <Field label="Reason" optional help="Shown to the customer.">{(id) => <Input id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Out of stock in this size" />}</Field>
     </Dialog>
   );
