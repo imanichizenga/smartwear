@@ -44,7 +44,7 @@
         <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification_accent" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="default" />
         <!-- Google Maps SDK (display only, restricted key). Injected at build time from
-             --dart-define=MAPS_API_KEY=…, the MAPS_API_KEY env var or android/local.properties.
+             the MAPS_API_KEY dart-define, the MAPS_API_KEY env var or android/local.properties.
              Without a key the app renders its branded plan view instead of native maps. -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"

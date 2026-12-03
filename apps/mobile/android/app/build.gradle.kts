@@ -36,7 +36,8 @@ fun mapsApiKey(): String {
 
 android {
     namespace = "africa.smartwear.smartwear"
-    compileSdk = flutter.compileSdkVersion
+    // sms_autofill needs to compile against API 37+ (targetSdk is unchanged).
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
