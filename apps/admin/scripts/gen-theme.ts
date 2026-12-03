@@ -1,5 +1,5 @@
 /** Writes src/app/styles/tokens.css from @smartwear/design-tokens — the only source of colours, type and spacing. */
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cssVariablesBlock } from '@smartwear/design-tokens/css';
@@ -20,5 +20,6 @@ const css = [
   tailwindThemeBlock(),
   '',
 ].join('\n');
+mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, css);
 console.log('wrote', out);
