@@ -7,6 +7,7 @@ import { useReducedMotion, useT } from '@/lib/hooks';
 import { flag, int, intN, list, str, type Json } from '@/lib/json';
 import { formatAmount, formatMoney } from '@/lib/money';
 import { usePrefs } from '@/lib/session';
+import { ALoader } from './aloader';
 import { SwButton } from './button';
 import { cn } from './cn';
 import { Ic, Icon } from './icons';
@@ -65,13 +66,27 @@ export function Skeleton({ w, h = 14, r = 2, aspect, dark, className, style }: {
 export const SkeletonLine = ({ w, h = 12, dark }: { w?: number | string; h?: number; dark?: boolean }) => <Skeleton w={w} h={h} r={h / 2.5} dark={dark} />;
 export const SkeletonAvatar = ({ size = 40, dark }: { size?: number; dark?: boolean }) => <Skeleton w={size} h={size} r={size / 2} dark={dark} />;
 
+/**
+ * The gold loader over a skeleton (as the app does), so a loading screen always shows the brand's loader as well as
+ * the page's shape. Absolutely placed: put it inside the skeleton's root and make that root `relative`. Centred, or
+ * `top` px from the top when the skeleton is taller than the screen (Home).
+ */
+export function SkeletonLoader({ top }: { top?: number }) {
+  return (
+    <span aria-hidden className={cn('pointer-events-none absolute left-1/2 z-10 -translate-x-1/2', top == null && 'top-1/2 -translate-y-1/2')} style={top != null ? { top } : undefined}>
+      <ALoader size="lg" backdrop />
+    </span>
+  );
+}
+
 export function SkeletonList({ count = 6, gap = 20, className, children }: { count?: number; gap?: number; className?: string; children: (i: number) => ReactNode }) {
   const t = useT();
   return (
-    <div role="status" aria-label={t('common.loading')} className={cn('flex flex-col px-5 py-4', className)} style={{ gap }}>
+    <div role="status" aria-label={t('common.loading')} className={cn('relative flex flex-col px-5 py-4', className)} style={{ gap }}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i}>{children(i)}</div>
       ))}
+      <SkeletonLoader />
     </div>
   );
 }

@@ -707,7 +707,7 @@ class _ProductSkeleton extends StatelessWidget {
   const _ProductSkeleton();
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SkeletonLoading(child: Scaffold(
       body: ListView(padding: EdgeInsets.zero, children: const [
         Skeleton(aspectRatio: 4 / 5, radius: 0),
         Padding(
@@ -721,6 +721,6 @@ class _ProductSkeleton extends StatelessWidget {
           ]),
         ),
       ]),
-    );
+    ));
   }
 }

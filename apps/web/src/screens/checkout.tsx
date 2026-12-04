@@ -9,7 +9,7 @@ import { ALoader, ALoaderBlock } from '@/components/ui/aloader';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
-import { CountUpMoney, Label, LoadError, Reveal, Skeleton, SkeletonLine, TextArea, TextField, useLocalised } from '@/components/ui/kit';
+import { CountUpMoney, Label, LoadError, Reveal, Skeleton, SkeletonLine, TextArea, TextField, useLocalised, SkeletonLoader } from '@/components/ui/kit';
 import { openSheet, toast } from '@/components/ui/overlay';
 import { SwImage } from '@/components/ui/sw-image';
 import { api, ApiException, errorMessage } from '@/lib/api';
@@ -200,7 +200,8 @@ export function CheckoutScreen() {
 
 function CheckoutSkeleton() {
   return (
-    <main className="min-h-dvh md:sw-container md:pt-8">
+    <main className="relative min-h-dvh md:sw-container md:pt-8">
+      <SkeletonLoader />
       <Skeleton h="min(360px,42dvh)" r={0} className="md:!h-[380px] md:rounded-md" />
       <div className="p-5 md:px-0">
         <QuoteSkeleton />

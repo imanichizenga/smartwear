@@ -7,7 +7,7 @@ import { AppBar } from '@/components/shell/app-shell';
 import { PendingSwap, SwButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
-import { ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton } from '@/components/ui/kit';
+import { ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
 import { PLink } from '@/components/ui/plink';
 import { openStories } from '@/components/home/stories';
 import { SwImage } from '@/components/ui/sw-image';
@@ -17,6 +17,7 @@ import { flag, int, list, obj, str, strN, type Json } from '@/lib/json';
 import { linkHref, useAppNav } from '@/lib/nav';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { BrandWordmark } from '@/components/brand/wordmark';
+import { useBrand } from '@/lib/brand';
 
 /** Home is whatever the admin's Home Layout builder says, in order. */
 export function HomeScreen({ initial }: { initial?: Json | null }) {
@@ -48,40 +49,48 @@ export function HomeScreen({ initial }: { initial?: Json | null }) {
 function HomeHeader() {
   const t = useT();
   const nav = useAppNav();
+  const brand = useBrand();
   const count = useWishlist().data?.size ?? 0;
   const [wishPending, runWish] = usePending();
   // `contents`: the wrapper adds no box, so the sticky AppBar pins to the page (as the app's pinned header does)
-  // instead of scrolling away with a 56 px wrapper.
+  // instead of scrolling away with a 56 px wrapper. Logo + wordmark on the left; wishlist and notifications right.
   return (
     <div className="contents md:hidden">
       <AppBar
-        title={<BrandWordmark className="t-wordmark block text-center" />}
+        title={
+          <span className="flex min-w-0 items-center gap-[10px]">
+            {brand.isRoj && <img src={brand.markSrc} alt="" width={32} height={32} className="size-8 shrink-0 object-contain" draggable={false} />}
+            <BrandWordmark className="t-wordmark block min-w-0 truncate" />
+          </span>
+        }
         titleClass=""
         onBack={undefined}
         className="!px-1"
         actions={
-          <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-11 items-center justify-center">
-            <LinkPendingIcon icon={<Icon icon={Ic.bell} size={22} />} />
-          </NavLink>
+          <>
+            <button
+              type="button"
+              aria-label={count > 0 ? `${t('profile.wishlist')}, ${count}` : t('profile.wishlist')}
+              aria-busy={wishPending || undefined}
+              disabled={wishPending}
+              onClick={() => void runWish(() => nav.requireSignIn(() => nav.router.push('/wishlist')))}
+              className="flex size-11 items-center justify-center"
+            >
+              <span className="relative">
+                <PendingSwap pending={wishPending}>
+                  <Icon icon={Ic.heart} size={22} />
+                </PendingSwap>
+                <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-lg bg-accent px-1 text-[10px] font-bold leading-none text-on-accent transition-transform duration-[240ms]" style={{ transform: count > 0 ? 'scale(1)' : 'scale(0)' }}>
+                  {count > 99 ? '99+' : count}
+                </span>
+              </span>
+            </button>
+            <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-11 items-center justify-center">
+              <LinkPendingIcon icon={<Icon icon={Ic.bell} size={22} />} />
+            </NavLink>
+          </>
         }
       />
-      <button
-        type="button"
-        aria-label={count > 0 ? `${t('profile.wishlist')}, ${count}` : t('profile.wishlist')}
-        aria-busy={wishPending || undefined}
-        disabled={wishPending}
-        onClick={() => void runWish(() => nav.requireSignIn(() => nav.router.push('/wishlist')))}
-        className="fixed left-1 top-[calc(env(safe-area-inset-top))] z-30 flex size-14 items-center justify-center"
-      >
-        <span className="relative">
-          <PendingSwap pending={wishPending}>
-            <Icon icon={Ic.heart} size={22} />
-          </PendingSwap>
-          <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-lg bg-accent px-1 text-[10px] font-bold leading-none text-on-accent transition-transform duration-[240ms]" style={{ transform: count > 0 ? 'scale(1)' : 'scale(0)' }}>
-            {count > 99 ? '99+' : count}
-          </span>
-        </span>
-      </button>
     </div>
   );
 }
@@ -488,7 +497,8 @@ function LooksTeaser({ title, items }: { title: string; items: Json[] }) {
 
 function HomeSkeleton() {
   return (
-    <div className="p-5 md:px-0 md:pt-6">
+    <div className="relative p-5 md:px-0 md:pt-6">
+      <SkeletonLoader top={220} />
       <div className="flex gap-4 overflow-hidden">
         {Array.from({ length: 9 }, (_, i) => (
           <Skeleton key={i} w={60} h={60} r={30} className="shrink-0 md:!size-[84px]" />

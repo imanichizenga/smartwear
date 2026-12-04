@@ -741,7 +741,7 @@ class _TrackingSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.sw;
     final sheetH = MediaQuery.sizeOf(context).height * 0.42;
-    return Scaffold(
+    return SkeletonLoading(child: Scaffold(
       body: Stack(children: [
         const Positioned.fill(child: Skeleton.expand()),
         Positioned(
@@ -771,6 +771,6 @@ class _TrackingSkeleton extends StatelessWidget {
           ),
         ),
       ]),
-    );
+    ));
   }
 }

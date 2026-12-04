@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../brand/a_loader.dart';
 import '../core/api.dart';
 import '../core/money.dart';
 import '../design/theme.dart';
@@ -189,6 +190,87 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
 }
 
 /// A line of text that hasn't loaded yet.
+/// The gold loader over a skeleton, so a loading screen always shows the brand's loader as well as the page's
+/// shape. Centred in the skeleton, or [top] px from its top when the skeleton is taller than the screen (Home).
+class SkeletonLoading extends StatelessWidget {
+  const SkeletonLoading({super.key, required this.child, this.top});
+  final Widget child;
+  final double? top;
+
+  @override
+  Widget build(BuildContext context) {
+    final loader = IgnorePointer(child: ALoader(size: ALoaderSize.lg, backdrop: true, semanticLabel: context.s('common.loading')));
+    return Stack(children: [
+      child,
+      if (top != null) Positioned(top: top, left: 0, right: 0, child: Center(child: loader)) else Positioned.fill(child: Center(child: loader)),
+    ]);
+  }
+}
+
+/// Pull-to-refresh with the gold loader instead of the platform spinner: it fades and grows in as the shopper
+/// pulls, and stays while the refresh runs. Same contract as [RefreshIndicator] ([onRefresh], scrollable [child]).
+class SwRefresh extends StatefulWidget {
+  const SwRefresh({super.key, required this.onRefresh, required this.child, this.edgeOffset = 0});
+  final Future<void> Function() onRefresh;
+  final Widget child;
+
+  /// Space above the loader for a header pinned inside the scroll view (Home's top bar).
+  final double edgeOffset;
+
+  @override
+  State<SwRefresh> createState() => _SwRefreshState();
+}
+
+class _SwRefreshState extends State<SwRefresh> {
+  RefreshIndicatorStatus? _status;
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = _status;
+    final shown = _busy || st == RefreshIndicatorStatus.armed || st == RefreshIndicatorStatus.snap || st == RefreshIndicatorStatus.refresh;
+    final pulling = !shown && st == RefreshIndicatorStatus.drag;
+    final quick = context.reduceMotion ? Duration.zero : SwMotion.fast;
+    return Stack(children: [
+      RefreshIndicator.noSpinner(
+        onRefresh: _run,
+        onStatusChange: (s) {
+          if (mounted && s != _status) setState(() => _status = s);
+        },
+        child: widget.child,
+      ),
+      Positioned(
+        top: MediaQuery.paddingOf(context).top + widget.edgeOffset + SwSpace.s4,
+        left: 0,
+        right: 0,
+        child: IgnorePointer(
+          child: Center(
+            child: AnimatedOpacity(
+              opacity: shown ? 1 : (pulling ? 0.5 : 0),
+              duration: quick,
+              child: AnimatedScale(
+                scale: shown ? 1 : (pulling ? 0.8 : 0.6),
+                duration: quick,
+                curve: SwMotion.atelier,
+                child: (shown || pulling) ? ALoader(size: ALoaderSize.md, backdrop: true, semanticLabel: shown ? context.s('common.loading') : null) : const SizedBox.square(dimension: 24),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
 class SkeletonLine extends StatelessWidget {
   const SkeletonLine({super.key, this.width, this.height = 12, this.dark = false});
   final double? width;
@@ -229,7 +311,7 @@ class SkeletonList extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = [for (var i = 0; i < count; i++) ...[if (i > 0) SizedBox(height: gap), itemBuilder(context, i)]];
     final body = Padding(padding: padding, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
-    final content = Semantics(label: context.s('common.loading'), liveRegion: true, child: body);
+    final content = Semantics(label: context.s('common.loading'), liveRegion: true, child: SkeletonLoading(child: body));
     return sliver ? SliverToBoxAdapter(child: content) : SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: content);
   }
 }

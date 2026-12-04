@@ -9,7 +9,7 @@ import { ALoader } from '@/components/ui/aloader';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
-import { ChoiceChip, EmptyState, LoadError, Reveal, SectionHeader, Skeleton, SkeletonAvatar, SkeletonLine, SwChip, type ChipTone } from '@/components/ui/kit';
+import { ChoiceChip, EmptyState, LoadError, Reveal, SectionHeader, Skeleton, SkeletonAvatar, SkeletonLine, SwChip, type ChipTone, SkeletonLoader } from '@/components/ui/kit';
 import { toast } from '@/components/ui/overlay';
 import { PLink } from '@/components/ui/plink';
 import { SwImage } from '@/components/ui/sw-image';
@@ -103,7 +103,8 @@ function OrderCard({ o, live = false }: { o: Json; live?: boolean }) {
 
 export function OrderCardSkeletonList({ count = 4 }: { count?: number }) {
   return (
-    <div className="flex flex-col gap-3" role="status" aria-label="Loading">
+    <div className="relative flex flex-col gap-3" role="status" aria-label="Loading">
+      <SkeletonLoader />
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="flex gap-4 rounded-md border border-hairline bg-surface p-4">
           <Skeleton w={56} h={70} />
@@ -562,6 +563,7 @@ function Delivered({ o, onRated }: { o: Json; onRated: () => void }) {
 function TrackingSkeleton() {
   return (
     <main className="relative h-dvh overflow-hidden">
+      <SkeletonLoader />
       <Skeleton h="100%" r={0} className="absolute inset-0" />
       <div className="absolute inset-x-0 bottom-0 flex h-[42dvh] flex-col gap-3 rounded-t-lg bg-surface p-5 md:inset-y-0 md:left-auto md:right-0 md:h-auto md:w-[440px] md:rounded-none md:pt-24">
         <SkeletonLine w={200} h={22} />

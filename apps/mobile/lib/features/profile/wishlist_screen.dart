@@ -64,8 +64,7 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen> {
         data: (all) {
           // Hide anything removed here or elsewhere (e.g. from a product page) since this list loaded.
           final items = [for (final p in all) if (!_hidden.contains(p.str('id')) && (saved == null || saved.contains(p.str('id')))) p];
-          return RefreshIndicator(
-            color: context.sw.ink,
+          return SwRefresh(
             onRefresh: () async {
               setState(_hidden.clear);
               ref.invalidate(wishlistProvider);

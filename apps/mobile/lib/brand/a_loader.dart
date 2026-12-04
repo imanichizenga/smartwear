@@ -28,22 +28,42 @@ class ALoader extends StatelessWidget {
   final bool backdrop;
   final String? semanticLabel;
 
+  /// The gold mark carries less weight than the A at tiny sizes: drawn a touch larger in the same box.
+  static double _draw(ALoaderSize s) => s.px <= ALoaderSize.sm.px ? s.px * 1.25 : s.px;
+
+  static WebpSource _source(Brand brand, double draw, double dpr) =>
+      brand.loaderUrl != null ? WebpSource.network(brand.loaderUrl!, asset: Brand.loaderAsset(draw, dpr)) : WebpSource.asset(Brand.loaderAsset(draw, dpr));
+
+  static final Set<String> _warmed = {};
+
+  /// Decodes the gold loader ahead of time at every size buttons, links, skeletons and blocks use, and keeps it.
+  /// A loop must be fully decoded before it can paint; decoded on first use, a button's ≥ 300 ms pending state was
+  /// over before the loader appeared, and released after it, so every tap started again. Idempotent per source.
+  static void warm(BuildContext context, Brand brand) {
+    if (!brand.isRoj || context.reduceMotion) return;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final bundle = DefaultAssetBundle.of(context);
+    for (final s in const [ALoaderSize.xs, ALoaderSize.sm, ALoaderSize.md, ALoaderSize.lg]) {
+      final draw = _draw(s);
+      final src = _source(brand, draw, dpr);
+      final w = (draw * dpr).round().clamp(1, 4096);
+      if (_warmed.add('${src.key}@$w')) LoaderFrames.precache(src, w, bundle).ignore();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final brand = BrandScope.of(context);
     final px = size.px;
     Widget mark;
     if (brand.isRoj) {
-      // The gold mark carries less weight than the A at tiny sizes: draw it a touch larger in the same box.
-      final draw = px <= ALoaderSize.sm.px ? px * 1.25 : px;
-      final Widget gold = context.reduceMotion
-          ? Image.asset(RojAssets.mark, width: draw, height: draw, cacheWidth: (draw * MediaQuery.devicePixelRatioOf(context)).round(), filterQuality: FilterQuality.medium)
-          : AnimatedWebp(
-              source: brand.loaderUrl != null
-                  ? WebpSource.network(brand.loaderUrl!, asset: Brand.loaderAsset(draw, MediaQuery.devicePixelRatioOf(context)))
-                  : WebpSource.asset(Brand.loaderAsset(draw, MediaQuery.devicePixelRatioOf(context))),
-              size: draw,
-            );
+      final draw = _draw(size);
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      // The still gold mark, never an empty slot: shown with Reduce Motion, and for the first frames of a size
+      // that is still decoding.
+      final still = Image.asset(RojAssets.mark, width: draw, height: draw, cacheWidth: (draw * dpr).round(), filterQuality: FilterQuality.medium);
+      warm(context, brand); // no-op once warmed (normally at the splash)
+      final Widget gold = context.reduceMotion ? still : AnimatedWebp(source: _source(brand, draw, dpr), size: draw, placeholder: still);
       mark = SizedBox.square(dimension: px, child: OverflowBox(maxWidth: draw, maxHeight: draw, child: gold));
     } else {
       mark = _AtelierLoader(size: size, color: color);

@@ -9,7 +9,7 @@ import { ALoader } from '@/components/ui/aloader';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
-import { EmptyState, Hairline, LoadError, Skeleton, SwChip } from '@/components/ui/kit';
+import { EmptyState, Hairline, LoadError, Skeleton, SwChip, SkeletonLoader } from '@/components/ui/kit';
 import { toast } from '@/components/ui/overlay';
 import { PLink } from '@/components/ui/plink';
 import { SwImage } from '@/components/ui/sw-image';
@@ -495,7 +495,8 @@ function Ticks({ read }: { read: boolean }) {
 function ChatSkeleton() {
   const w = [180, 120, 220, 90, 160, 200];
   return (
-    <div className="flex flex-col gap-3 p-4" role="status" aria-label="Loading">
+    <div className="relative flex flex-col gap-3 p-4" role="status" aria-label="Loading">
+      <SkeletonLoader />
       {w.map((x, i) => (
         <div key={i} className={cn('flex', i % 2 ? 'justify-end' : 'justify-start')}>
           <Skeleton w={x} h={i % 3 === 2 ? 56 : 40} r={16} />

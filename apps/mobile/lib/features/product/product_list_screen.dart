@@ -51,8 +51,7 @@ class ProductGridView extends ConsumerWidget {
           if (n.metrics.extentAfter < 600) ref.read(productListProvider(query).notifier).loadMore();
           return false;
         },
-        child: RefreshIndicator(
-        color: context.sw.ink,
+        child: SwRefresh(
         onRefresh: () => ref.refresh(productListProvider(query).future),
         child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
           if (header != null) SliverToBoxAdapter(child: header),

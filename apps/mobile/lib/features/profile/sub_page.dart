@@ -52,8 +52,7 @@ class AsyncBody<T> extends StatelessWidget {
       error: (e, _) => _Refreshable(onRefresh: onRefresh, child: Center(child: LoadError(error: e, onRetry: () => unawaited(onRefresh())))),
       data: (d) {
         if (isEmpty?.call(d) == true && empty != null) return _Refreshable(onRefresh: onRefresh, child: Center(child: empty));
-        return RefreshIndicator(
-          color: context.sw.ink,
+        return SwRefresh(
           onRefresh: onRefresh,
           child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: padding.copyWith(bottom: padding.bottom + context.bottomInset), children: builder(context, d)),
         );
@@ -69,8 +68,7 @@ class _Refreshable extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: context.sw.ink,
+    return SwRefresh(
       onRefresh: onRefresh,
       child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight), child: child))),
     );

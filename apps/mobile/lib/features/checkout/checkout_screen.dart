@@ -287,7 +287,7 @@ class _CheckoutSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mapH = math.min(360.0, MediaQuery.sizeOf(context).height * 0.42);
-    return Scaffold(
+    return SkeletonLoading(child: Scaffold(
       body: Column(children: [
         SizedBox(height: mapH, child: const Skeleton.expand()),
         const Expanded(
@@ -306,7 +306,7 @@ class _CheckoutSkeleton extends StatelessWidget {
           ]),
         ),
       ]),
-    );
+    ));
   }
 }
 

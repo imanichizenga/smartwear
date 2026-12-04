@@ -7,7 +7,7 @@ import { ProductRail } from '@/components/product/product-card';
 import { ALoader } from '@/components/ui/aloader';
 import { PendingSwap, SwButton } from '@/components/ui/button';
 import { Ic, Icon } from '@/components/ui/icons';
-import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLine } from '@/components/ui/kit';
+import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLine, SkeletonLoader } from '@/components/ui/kit';
 import { openSheet, toast } from '@/components/ui/overlay';
 import { StreamVideo } from '@/components/ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
@@ -118,6 +118,7 @@ export function DiscoverScreen() {
 function DiscoverSkeleton() {
   return (
     <div className="relative h-full md:mx-auto md:my-4 md:aspect-[9/16] md:h-[calc(100%-32px)] md:overflow-hidden md:rounded-md">
+      <SkeletonLoader />
       <Skeleton h="100%" r={0} className="absolute inset-0" />
       <div className="absolute bottom-[calc(108px+env(safe-area-inset-bottom))] right-3 flex flex-col gap-5 md:bottom-6">
         <SkeletonAvatar size={44} />

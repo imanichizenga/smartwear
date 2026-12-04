@@ -40,8 +40,7 @@ class OrdersScreen extends ConsumerWidget {
           if (items.isEmpty) return EmptyState(title: s('orders.empty.title'), body: s('orders.empty.body'), icon: Ic.package, action: SwButton(label: s('bag.empty.cta'), onPressed: () => context.go('/')));
           final active = items.where((o) => _active.contains(o.str('status'))).toList();
           final past = items.where((o) => !_active.contains(o.str('status'))).toList();
-          return RefreshIndicator(
-            color: context.sw.ink,
+          return SwRefresh(
             onRefresh: () => ref.refresh(ordersProvider.future),
             child: ListView(padding: EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s2, SwSpace.s5, SwSpace.s10 + context.safe.bottom), children: [
               if (active.isNotEmpty) SectionHeader(s('orders.active'), padding: const EdgeInsets.only(bottom: SwSpace.s3)),

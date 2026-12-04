@@ -27,8 +27,7 @@ class CampaignScreen extends ConsumerWidget {
         skipLoadingOnRefresh: true,
         loading: () => const SingleChildScrollView(physics: NeverScrollableScrollPhysics(), child: GridSkeleton()),
         error: (e, _) => Center(child: LoadError(error: e, onRetry: () => ref.invalidate(campaignProvider(id)))),
-        data: (d) => RefreshIndicator(
-          color: c.ink,
+        data: (d) => SwRefresh(
           onRefresh: () => ref.refresh(campaignProvider(id).future),
           child: ListView(padding: EdgeInsets.only(bottom: SwSpace.s10 + context.bottomInset), children: [
             if (d.obj('image') != null)

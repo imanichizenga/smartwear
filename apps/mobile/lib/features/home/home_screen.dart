@@ -12,6 +12,7 @@ import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
+import '../../brand/brand.dart';
 import '../../brand/wordmark.dart';
 
 /// Home is whatever the admin's Home Layout builder says, in order.
@@ -22,9 +23,8 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final home = ref.watch(homeProvider);
     return Scaffold(
-      body: RefreshIndicator(
-        color: context.sw.ink,
-        backgroundColor: context.sw.surface,
+      body: SwRefresh(
+        edgeOffset: 56,
         onRefresh: () => ref.refresh(homeProvider.future),
         child: CustomScrollView(
           slivers: [
@@ -58,11 +58,19 @@ class _HomeHeader extends ConsumerWidget {
       pinned: true,
       toolbarHeight: 56,
       backgroundColor: context.sw.canvas.withValues(alpha: 0.94),
-      centerTitle: true,
-      title: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700)),
-      // Search lives in the tab bar; the top-left opens the wishlist (with a count when there's something saved).
-      leading: const _WishlistButton(),
+      // Logo + wordmark on the left; wishlist (with its count) and notifications on the right.
+      centerTitle: false,
+      automaticallyImplyLeading: false,
+      titleSpacing: SwSpace.s4,
+      title: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+        if (BrandScope.of(context).isRoj) ...[
+          Image.asset(RojAssets.mark, height: 32, cacheHeight: (32 * MediaQuery.devicePixelRatioOf(context)).round(), filterQuality: FilterQuality.medium, excludeFromSemantics: true),
+          const SizedBox(width: 10),
+        ],
+        Flexible(child: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700))),
+      ]),
       actions: [
+        const _WishlistButton(),
         SwIconButton(icon: Ic.bell, semanticLabel: ref.s('notifications.title'), onPressed: () => context.push('/notifications')),
         const SizedBox(width: SwSpace.s2),
       ],
@@ -636,7 +644,7 @@ class _HomeSkeleton extends StatelessWidget {
   const _HomeSkeleton();
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SkeletonLoading(top: 220, child: Padding(
       padding: const EdgeInsets.all(SwSpace.s5),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(height: 60, child: ClipRect(child: OverflowBox(alignment: Alignment.centerLeft, maxWidth: double.infinity, child: Row(children: [for (var i = 0; i < 6; i++) const Padding(padding: EdgeInsets.only(right: SwSpace.s4), child: Skeleton(width: 60, height: 60, radius: 30))])))),
@@ -647,6 +655,6 @@ class _HomeSkeleton extends StatelessWidget {
         const SizedBox(height: SwSpace.s4),
         Row(children: const [Expanded(child: Skeleton(aspectRatio: 4 / 5)), SizedBox(width: SwSpace.s4), Expanded(child: Skeleton(aspectRatio: 4 / 5))]),
       ]),
-    );
+    ));
   }
 }

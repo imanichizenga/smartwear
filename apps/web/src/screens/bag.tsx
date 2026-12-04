@@ -7,7 +7,7 @@ import { AppBar } from '@/components/shell/app-shell';
 import { SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
-import { CountUpMoney, EmptyState, LoadError, Reveal, SectionHeader, Skeleton, SkeletonLine, SwChip, TextField } from '@/components/ui/kit';
+import { CountUpMoney, EmptyState, LoadError, Reveal, SectionHeader, Skeleton, SkeletonLine, SwChip, TextField, SkeletonLoader } from '@/components/ui/kit';
 import { toast } from '@/components/ui/overlay';
 import { SwImage } from '@/components/ui/sw-image';
 import { errorMessage } from '@/lib/api';
@@ -89,7 +89,8 @@ export function BagScreen() {
 
 function BagSkeleton() {
   return (
-    <div className="flex flex-col gap-8 px-5 py-6 md:px-0">
+    <div className="relative flex flex-col gap-8 px-5 py-6 md:px-0">
+      <SkeletonLoader />
       {[0, 1, 2].map((i) => (
         <div key={i} className="flex gap-4">
           <div className="w-[92px] shrink-0">

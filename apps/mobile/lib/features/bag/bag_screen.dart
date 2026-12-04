@@ -39,8 +39,7 @@ class BagScreen extends ConsumerWidget {
           final problems = c.list('problems');
           return Column(children: [
             Expanded(
-              child: RefreshIndicator(
-                color: context.sw.ink,
+              child: SwRefresh(
                 onRefresh: () => ref.refresh(cartProvider.future),
                 child: ListView(padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s2, SwSpace.s5, SwSpace.s6), children: [
                   if (problems.isNotEmpty) _ProblemsBanner(problems: problems),

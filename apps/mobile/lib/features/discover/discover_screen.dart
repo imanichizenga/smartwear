@@ -119,9 +119,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
         error: (e, _) => Center(child: LoadError(error: e, onRetry: () => ref.invalidate(looksFeedProvider))),
         data: (feed) {
           if (feed.items.isEmpty) {
-            return RefreshIndicator(
-              color: c.ink,
-              backgroundColor: c.surface,
+            return SwRefresh(
               onRefresh: () => ref.refresh(looksFeedProvider.future),
               child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), child: SizedBox(height: box.maxHeight, child: Center(child: EmptyState(title: ref.s('looks.empty'), icon: Ic.compass))))),
             );
@@ -138,9 +136,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
             }
           }
           final count = feed.items.length + 1; // + end-of-feed page
-          return RefreshIndicator(
-            color: c.ink,
-            backgroundColor: c.surface,
+          return SwRefresh(
             onRefresh: () async {
               await ref.refresh(looksFeedProvider.future);
               if (_pages.hasClients) _pages.jumpToPage(0);
@@ -169,7 +165,7 @@ class _DiscoverSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = context.bottomInset + SwSpace.s6;
-    return Stack(fit: StackFit.expand, children: [
+    return SkeletonLoading(child: Stack(fit: StackFit.expand, children: [
       const Skeleton.expand(),
       Positioned(
         right: SwSpace.s3,
@@ -194,7 +190,7 @@ class _DiscoverSkeleton extends StatelessWidget {
           SkeletonBox(width: 200, height: 48, radius: SwRadius.full),
         ]),
       ),
-    ]);
+    ]));
   }
 }
 

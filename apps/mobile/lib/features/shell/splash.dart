@@ -56,8 +56,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       // Warm the loader the first screen will most likely show.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final dpr = MediaQuery.devicePixelRatioOf(context);
-        LoaderFrames.precache(WebpSource.asset(Brand.loaderAsset(ALoaderSize.md.px, dpr)), (ALoaderSize.md.px * dpr).round(), DefaultAssetBundle.of(context)).ignore();
+        ALoader.warm(context, ref.read(brandProvider));
       });
     }
   }

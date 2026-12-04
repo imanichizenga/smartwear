@@ -7,7 +7,7 @@ import { RailWithArrows } from './home';
 import { PendingSwap, SwButton, SwIconButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
-import { EmptyState, Hairline, OptionLabel, PriceTag, RatingStars, SectionHeader, SizePicker, Skeleton, SwatchPicker, SwChip, TierTable, toneOf } from '@/components/ui/kit';
+import { EmptyState, Hairline, OptionLabel, PriceTag, RatingStars, SectionHeader, SizePicker, Skeleton, SwatchPicker, SwChip, TierTable, toneOf, SkeletonLoader } from '@/components/ui/kit';
 import { openSheet, toast } from '@/components/ui/overlay';
 import { ALoader } from '@/components/ui/aloader';
 import { SwImage } from '@/components/ui/sw-image';
@@ -599,7 +599,8 @@ function QtyStepper({ qty, onChange }: { qty: number; onChange: (q: number) => v
 
 function ProductSkeleton() {
   return (
-    <main className="md:sw-container md:grid md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-10 md:pt-8 lg:gap-16">
+    <main className="relative md:sw-container md:grid md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-10 md:pt-8 lg:gap-16">
+      <SkeletonLoader />
       <Skeleton aspect={4 / 5} r={0} className="md:rounded-xs" />
       <div className="flex flex-col gap-3 p-5 md:p-0 md:pt-14">
         <Skeleton w={90} h={12} />
