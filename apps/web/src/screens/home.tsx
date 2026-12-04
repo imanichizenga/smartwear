@@ -16,8 +16,8 @@ import { useHome, useNow, usePending, useReducedMotion, useT, useWishlist } from
 import { flag, int, list, obj, str, strN, type Json } from '@/lib/json';
 import { linkHref, useAppNav } from '@/lib/nav';
 import { useTransitionRouter } from '@/lib/use-pending';
+import { BrandLogo } from '@/components/brand/logo';
 import { BrandWordmark } from '@/components/brand/wordmark';
-import { useBrand } from '@/lib/brand';
 
 /** Home is whatever the admin's Home Layout builder says, in order. */
 export function HomeScreen({ initial }: { initial?: Json | null }) {
@@ -49,7 +49,6 @@ export function HomeScreen({ initial }: { initial?: Json | null }) {
 function HomeHeader() {
   const t = useT();
   const nav = useAppNav();
-  const brand = useBrand();
   const count = useWishlist().data?.size ?? 0;
   const [wishPending, runWish] = usePending();
   // `contents`: the wrapper adds no box, so the sticky AppBar pins to the page (as the app's pinned header does)
@@ -59,7 +58,7 @@ function HomeHeader() {
       <AppBar
         title={
           <span className="flex min-w-0 items-center gap-[10px]">
-            {brand.isRoj && <img src={brand.markSrc} alt="" width={32} height={32} className="size-8 shrink-0 object-contain" draggable={false} />}
+            <BrandLogo />
             <BrandWordmark className="t-wordmark block min-w-0 truncate" />
           </span>
         }

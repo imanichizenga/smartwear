@@ -91,6 +91,7 @@ const dstr = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").re
   b += `  static const String intro = '${ROJ_MOBILE_BASE}/intro-512.webp';\n`;
   b += `  static const String logo = '${ROJ_MOBILE_BASE}/logo-512.png';\n  static const String logoSmall = '${ROJ_MOBILE_BASE}/logo-256.png';\n`;
   b += `  static const String mark = '${ROJ_MOBILE_BASE}/mark-128.png';\n  static const String markTile = '${ROJ_MOBILE_BASE}/mark-tile-128.png';\n`;
+  b += `  /// The animated sticker (header logo) by pixel size; loops every ${a.sticker.loopMs} ms.\n  static const Map<int, String> stickers = {${a.sticker.sizes.map((s) => `${s}: '${ROJ_MOBILE_BASE}/sticker-${s}.webp'`).join(', ')}};\n`;
   b += `  /// Loader files by pixel size (decoded at size × device pixel ratio, never above the file).\n  static const Map<int, String> loaders = {${a.loader.sizes.map((s) => `${s}: '${ROJ_MOBILE_BASE}/loader-${s}.webp'`).join(', ')}};\n`;
   b += `  static const Duration loaderLoop = Duration(milliseconds: ${a.loader.loopMs});\n`;
   b += `  /// The intro reveal (until its final frame), the hold after it, the whole play, and the cap.\n`;

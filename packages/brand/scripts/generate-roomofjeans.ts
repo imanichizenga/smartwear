@@ -26,9 +26,11 @@ const repo = join(pkg, '..', '..');
 const src = join(pkg, 'assets', 'roomofjeans', 'source');
 const out = join(pkg, 'assets', 'roomofjeans');
 
-export const BUDGETS_KB: Record<string, number> = { 'loader-48.webp': 60, 'loader-96.webp': 140, 'loader-192.webp': 320, 'intro-384.webp': 180 };
+export const BUDGETS_KB: Record<string, number> = { 'loader-48.webp': 60, 'loader-96.webp': 140, 'loader-192.webp': 320, 'intro-384.webp': 180, 'sticker-64.webp': 50, 'sticker-96.webp': 80, 'sticker-128.webp': 120 };
 const LOADER_SIZES = [48, 96, 192] as const;
 const INTRO_SIZES = [256, 384, 512] as const;
+/** The sticker animation (the intro, looping) for the header logo: 32 px at 2×–4×. */
+const STICKER_SIZES = [64, 96, 128] as const;
 const LOGO_SIZES = [64, 128, 192, 256, 512] as const;
 const MARK_SIZES = [32, 64, 128, 256] as const;
 /** Box (dp/pt/CSS px) the intro and the native launch logo are drawn in, centred. Fits Android 12's 192 dp icon circle. */
@@ -101,11 +103,12 @@ const LADDER = [
 
 interface AnimInfo { file: string; size: number; bytes: number; frames: number; durationMs: number; fps: number; quality: number }
 
-async function animated(kind: 'loader' | 'intro', size: number): Promise<AnimInfo> {
+async function animated(kind: 'loader' | 'intro' | 'sticker', size: number): Promise<AnimInfo> {
   const file = `${kind}-${size}.webp`;
-  const base = await decode(join(src, `${kind}.webp`), size);
+  // The sticker is the intro's animation, looping forever instead of playing once.
+  const base = await decode(join(src, `${kind === 'sticker' ? 'intro' : kind}.webp`), size);
   const budget = BUDGETS_KB[file];
-  const ladder = kind === 'intro' ? [{ fps: 0, quality: 75, alphaQuality: 85 }, { fps: 0, quality: 68, alphaQuality: 80 }, { fps: 0, quality: 60, alphaQuality: 72 }] : LADDER;
+  const ladder = kind !== 'loader' ? [{ fps: 0, quality: 75, alphaQuality: 85 }, { fps: 0, quality: 68, alphaQuality: 80 }, { fps: 0, quality: 60, alphaQuality: 72 }] : LADDER;
   for (const step of ladder) {
     const f = dedupe(step.fps ? retime(base, step.fps) : base);
     const buf = await encode(f, { quality: step.quality, alphaQuality: step.alphaQuality, loop: kind === 'intro' ? 1 : 0 });
@@ -178,6 +181,9 @@ async function main() {
   const intros: AnimInfo[] = [];
   for (const s of INTRO_SIZES) intros.push(await animated('intro', s));
 
+  const stickers: AnimInfo[] = [];
+  for (const s of STICKER_SIZES) stickers.push(await animated('sticker', s));
+
   const introMeta = await sharp(join(src, 'intro.webp'), { animated: true }).metadata();
   const introDelays = introMeta.delay ?? [];
   const revealMs = introDelays.slice(0, -1).reduce((a, b) => a + b, 0);
@@ -215,6 +221,7 @@ async function main() {
     splashBox: SPLASH_BOX,
     intro: { sizes: [...INTRO_SIZES], revealMs, holdMs: INTRO_HOLD_MS, playMs: revealMs + INTRO_HOLD_MS, capMs: 3400, adminCapMs: 2200, reducedMotionMs: 500, files: intros.map(({ file, bytes, frames, durationMs }) => ({ file, bytes, frames, durationMs })) },
     loader: { sizes: [...LOADER_SIZES], loopMs: loaderLoopMs, files: loaders.map(({ file, bytes, frames, durationMs, fps, quality }) => ({ file, bytes, frames, durationMs, fps, quality })) },
+    sticker: { sizes: [...STICKER_SIZES], loopMs: introDelays.reduce((a, b) => a + b, 0), files: stickers.map(({ file, bytes, frames, durationMs }) => ({ file, bytes, frames, durationMs })) },
     logo: { sizes: [...LOGO_SIZES] },
     mark: { sizes: [...MARK_SIZES], tileSizes: [32, 64, 128] },
     budgetsKb: BUDGETS_KB,
@@ -230,6 +237,13 @@ export const ROJ_MOBILE_BASE = 'assets/brand/roomofjeans';
 
 export type RojLoaderFile = 48 | 96 | 192;
 export type RojIntroFile = 256 | 384 | 512;
+export type RojStickerFile = 64 | 96 | 128;
+
+/** Smallest sticker file that covers \`cssPx × dpr\` (never upscales past the largest). */
+export function rojStickerVariant(cssPx: number, dpr = 2): RojStickerFile {
+  const need = cssPx * dpr;
+  return (ROJ_ASSETS.sticker.sizes.find((s) => s >= need) ?? ROJ_ASSETS.sticker.sizes[ROJ_ASSETS.sticker.sizes.length - 1]) as RojStickerFile;
+}
 
 /** Smallest loader file that covers \`cssPx × dpr\` (never upscales past the largest). */
 export function rojLoaderVariant(cssPx: number, dpr = 2): RojLoaderFile {
@@ -239,6 +253,7 @@ export function rojLoaderVariant(cssPx: number, dpr = 2): RojLoaderFile {
 
 export const rojWeb = {
   intro: (s: RojIntroFile = 384) => \`\${ROJ_WEB_BASE}/intro-\${s}.webp\`,
+  sticker: (s: RojStickerFile = 96) => \`\${ROJ_WEB_BASE}/sticker-\${s}.webp\`,
   loader: (s: RojLoaderFile) => \`\${ROJ_WEB_BASE}/loader-\${s}.webp\`,
   logo: (s: (typeof ROJ_ASSETS.logo.sizes)[number] = 256, ext: 'png' | 'webp' = 'webp') => \`\${ROJ_WEB_BASE}/logo-\${s}.\${ext}\`,
   mark: (s: (typeof ROJ_ASSETS.mark.sizes)[number] = 64) => \`\${ROJ_WEB_BASE}/mark-\${s}.png\`,
@@ -256,6 +271,7 @@ export const rojWeb = {
   const webFiles = [
     ...INTRO_SIZES.map((s) => `intro-${s}.webp`),
     ...LOADER_SIZES.map((s) => `loader-${s}.webp`),
+    ...STICKER_SIZES.map((s) => `sticker-${s}.webp`),
     ...LOGO_SIZES.flatMap((s) => [`logo-${s}.png`, `logo-${s}.webp`]),
     ...MARK_SIZES.map((s) => `mark-${s}.png`),
     'mark-tile-32.png', 'mark-tile-64.png', 'mark-tile-128.png',
@@ -271,7 +287,7 @@ export const rojWeb = {
   const mobDir = join(mob, 'assets', 'brand', 'roomofjeans');
   rmSync(mobDir, { recursive: true, force: true });
   mkdirSync(mobDir, { recursive: true });
-  for (const f of ['intro-512.webp', ...LOADER_SIZES.map((s) => `loader-${s}.webp`), 'logo-512.png', 'logo-256.png', 'mark-128.png', 'mark-tile-128.png']) copyFileSync(join(out, f), join(mobDir, f));
+  for (const f of ['intro-512.webp', ...LOADER_SIZES.map((s) => `loader-${s}.webp`), ...STICKER_SIZES.map((s) => `sticker-${s}.webp`), 'logo-512.png', 'logo-256.png', 'mark-128.png', 'mark-tile-128.png']) copyFileSync(join(out, f), join(mobDir, f));
 
   await nativeMobile(mob, contentPng);
   console.log('done.');

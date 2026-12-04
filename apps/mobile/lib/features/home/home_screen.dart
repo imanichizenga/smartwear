@@ -12,6 +12,7 @@ import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
+import '../../brand/animated_webp.dart';
 import '../../brand/brand.dart';
 import '../../brand/wordmark.dart';
 
@@ -63,10 +64,7 @@ class _HomeHeader extends ConsumerWidget {
       automaticallyImplyLeading: false,
       titleSpacing: SwSpace.s4,
       title: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-        if (BrandScope.of(context).isRoj) ...[
-          Image.asset(RojAssets.mark, height: 32, cacheHeight: (32 * MediaQuery.devicePixelRatioOf(context)).round(), filterQuality: FilterQuality.medium, excludeFromSemantics: true),
-          const SizedBox(width: 10),
-        ],
+        if (BrandScope.of(context).isRoj) ...[const _HeaderLogo(), const SizedBox(width: 10)],
         Flexible(child: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700))),
       ]),
       actions: [
@@ -75,6 +73,22 @@ class _HomeHeader extends ConsumerWidget {
         const SizedBox(width: SwSpace.s2),
       ],
     );
+  }
+}
+
+/// The animated Room Of Jeans sticker (the intro's animation, looping), 32 dp; the still sticker under Reduce Motion.
+class _HeaderLogo extends StatelessWidget {
+  const _HeaderLogo();
+  static const double _size = 32;
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final still = Image.asset(RojAssets.logoSmall, width: _size, height: _size, cacheWidth: (_size * dpr).round(), filterQuality: FilterQuality.medium, excludeFromSemantics: true);
+    if (context.reduceMotion) return still;
+    final need = _size * dpr;
+    final file = RojAssets.stickers.entries.firstWhere((e) => e.key >= need, orElse: () => RojAssets.stickers.entries.last).value;
+    return ExcludeSemantics(child: AnimatedWebp(source: WebpSource.asset(file), size: _size, placeholder: still));
   }
 }
 

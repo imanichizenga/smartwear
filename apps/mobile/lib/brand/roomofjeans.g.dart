@@ -10,6 +10,8 @@ abstract final class RojAssets {
   static const String logoSmall = 'assets/brand/roomofjeans/logo-256.png';
   static const String mark = 'assets/brand/roomofjeans/mark-128.png';
   static const String markTile = 'assets/brand/roomofjeans/mark-tile-128.png';
+  /// The animated sticker (header logo) by pixel size; loops every 4350 ms.
+  static const Map<int, String> stickers = {64: 'assets/brand/roomofjeans/sticker-64.webp', 96: 'assets/brand/roomofjeans/sticker-96.webp', 128: 'assets/brand/roomofjeans/sticker-128.webp'};
   /// Loader files by pixel size (decoded at size × device pixel ratio, never above the file).
   static const Map<int, String> loaders = {48: 'assets/brand/roomofjeans/loader-48.webp', 96: 'assets/brand/roomofjeans/loader-96.webp', 192: 'assets/brand/roomofjeans/loader-192.webp'};
   static const Duration loaderLoop = Duration(milliseconds: 1999);

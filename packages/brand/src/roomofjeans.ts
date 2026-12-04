@@ -69,6 +69,34 @@ export const ROJ_ASSETS = {
       }
     ]
   },
+  "sticker": {
+    "sizes": [
+      64,
+      96,
+      128
+    ],
+    "loopMs": 4350,
+    "files": [
+      {
+        "file": "sticker-64.webp",
+        "bytes": 21858,
+        "frames": 43,
+        "durationMs": 4350
+      },
+      {
+        "file": "sticker-96.webp",
+        "bytes": 35734,
+        "frames": 43,
+        "durationMs": 4350
+      },
+      {
+        "file": "sticker-128.webp",
+        "bytes": 48754,
+        "frames": 43,
+        "durationMs": 4350
+      }
+    ]
+  },
   "logo": {
     "sizes": [
       64,
@@ -95,7 +123,10 @@ export const ROJ_ASSETS = {
     "loader-48.webp": 60,
     "loader-96.webp": 140,
     "loader-192.webp": 320,
-    "intro-384.webp": 180
+    "intro-384.webp": 180,
+    "sticker-64.webp": 50,
+    "sticker-96.webp": 80,
+    "sticker-128.webp": 120
   }
 } as const;
 
@@ -106,6 +137,13 @@ export const ROJ_MOBILE_BASE = 'assets/brand/roomofjeans';
 
 export type RojLoaderFile = 48 | 96 | 192;
 export type RojIntroFile = 256 | 384 | 512;
+export type RojStickerFile = 64 | 96 | 128;
+
+/** Smallest sticker file that covers `cssPx × dpr` (never upscales past the largest). */
+export function rojStickerVariant(cssPx: number, dpr = 2): RojStickerFile {
+  const need = cssPx * dpr;
+  return (ROJ_ASSETS.sticker.sizes.find((s) => s >= need) ?? ROJ_ASSETS.sticker.sizes[ROJ_ASSETS.sticker.sizes.length - 1]) as RojStickerFile;
+}
 
 /** Smallest loader file that covers `cssPx × dpr` (never upscales past the largest). */
 export function rojLoaderVariant(cssPx: number, dpr = 2): RojLoaderFile {
@@ -115,6 +153,7 @@ export function rojLoaderVariant(cssPx: number, dpr = 2): RojLoaderFile {
 
 export const rojWeb = {
   intro: (s: RojIntroFile = 384) => `${ROJ_WEB_BASE}/intro-${s}.webp`,
+  sticker: (s: RojStickerFile = 96) => `${ROJ_WEB_BASE}/sticker-${s}.webp`,
   loader: (s: RojLoaderFile) => `${ROJ_WEB_BASE}/loader-${s}.webp`,
   logo: (s: (typeof ROJ_ASSETS.logo.sizes)[number] = 256, ext: 'png' | 'webp' = 'webp') => `${ROJ_WEB_BASE}/logo-${s}.${ext}`,
   mark: (s: (typeof ROJ_ASSETS.mark.sizes)[number] = 64) => `${ROJ_WEB_BASE}/mark-${s}.png`,

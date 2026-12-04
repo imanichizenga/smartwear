@@ -6,6 +6,7 @@ import { useCart, usePending, useT, useWishlist } from '@/lib/hooks';
 import { int } from '@/lib/json';
 import { useSession } from '@/lib/session';
 import { useBrand } from '@/lib/brand';
+import { BrandLogo } from '../brand/logo';
 import { BrandWordmark } from '../brand/wordmark';
 import { cn } from '../ui/cn';
 import { Ic, Icon, type IconType } from '../ui/icons';
@@ -116,7 +117,8 @@ export function TopBar() {
       style={{ background: dark ? 'rgba(14,14,16,.72)' : 'color-mix(in srgb, var(--sw-canvas) 88%, transparent)', borderColor: dark ? 'rgba(255,255,255,.08)' : 'var(--sw-hairline)', WebkitBackdropFilter: 'blur(20px)' }}
     >
       <div className="sw-container flex h-16 items-center gap-6">
-        <NavLink href="/" className="t-wordmark shrink-0" style={{ color: fg }} aria-label={`${brand.name} home`}>
+        <NavLink href="/" className="t-wordmark flex shrink-0 items-center gap-[10px]" style={{ color: fg }} aria-label={`${brand.name} home`}>
+          <BrandLogo />
           <BrandWordmark />
         </NavLink>
         <nav aria-label="Main" className="relative mx-auto flex items-center rounded-full p-1" style={{ background: dark ? 'rgba(255,255,255,.06)' : 'color-mix(in srgb, var(--sw-ink) 4%, transparent)' }}>
