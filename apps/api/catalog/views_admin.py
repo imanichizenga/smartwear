@@ -828,3 +828,29 @@ class AdminCatalogStatsView(APIView):
             "brands": Brand.objects.count(),
             "units": InventoryLevel.objects.aggregate(n=Sum("on_hand"))["n"] or 0,
         })
+
+
+class AdminSearchSynonymView(APIView):
+    """One-click "Add synonym" from the Search report: appends a two-way group to settings.search.synonyms."""
+
+    permission_classes = [AdminPerm("settings.manage")]
+
+    def post(self, request):
+        from core import settings_service
+
+        terms = [" ".join(str(t).split())[:60] for t in (request.data.get("terms") or []) if str(t).strip()]
+        terms = list(dict.fromkeys(t.lower() for t in terms))
+        if len(terms) < 2:
+            raise ApiError.bad_request("A synonym group needs at least two different words")
+        cur = settings_service.get("search")
+        groups = [{"terms": g.terms} for g in cur.synonyms]
+        hit = next((g for g in groups if set(terms) & {t.lower() for t in g["terms"]}), None)
+        if hit:
+            hit["terms"] = list(dict.fromkeys([*hit["terms"], *terms]))
+        else:
+            groups.append({"terms": terms})
+        settings_service.update("search", {"synonyms": groups}, admin=request.user.admin, request=request)
+        from .services.search import invalidate_vocab
+
+        invalidate_vocab()
+        return Response({"synonyms": groups})

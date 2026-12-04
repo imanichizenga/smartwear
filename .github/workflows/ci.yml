@@ -55,6 +55,12 @@ jobs:
         with: { version: 10 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
+      - name: Mobile uses only the brand loader (ALoader / PendingSwap / Skeleton)
+        run: |
+          if grep -rnE 'CircularProgressIndicator|RefreshIndicator\(|CupertinoActivityIndicator' apps/mobile/lib; then
+            echo "::error::Use ALoader, PendingSwap or Skeleton — no platform progress indicators in apps/mobile/lib"
+            exit 1
+          fi
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level=high --prod
         continue-on-error: true

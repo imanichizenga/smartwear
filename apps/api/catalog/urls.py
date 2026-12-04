@@ -9,6 +9,8 @@ urlpatterns = [
     path("products", v.ProductListView.as_view()),
     path("products/<str:slug>", v.ProductDetailView.as_view()),
     path("search/suggest", v.SuggestView.as_view()),
+    path("search/events", v.SearchEventView.as_view()),
+    path("me/recent-searches", v.RecentSearchesView.as_view()),
     path("brands", v.BrandListView.as_view()),
     path("brands/<str:slug>", v.BrandDetailView.as_view()),
     path("collections", v.CollectionListView.as_view()),
@@ -16,6 +18,7 @@ urlpatterns = [
     path("size-charts/<uuid:chart_id>", v.SizeChartView.as_view()),
     path("me/recently-viewed", v.RecentlyViewedView.as_view()),
     # admin
+    path("admin/search/synonyms", a.AdminSearchSynonymView.as_view()),
     path("admin/catalog/stats", a.AdminCatalogStatsView.as_view()),
     path("admin/categories", a.AdminCategoryTreeView.as_view()),
     path("admin/categories/reorder", a.AdminCategoryReorderView.as_view()),

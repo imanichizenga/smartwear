@@ -12,6 +12,7 @@ import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
+import 'category_bar.dart';
 import '../../brand/animated_webp.dart';
 import '../../brand/brand.dart';
 import '../../brand/wordmark.dart';
@@ -133,6 +134,7 @@ class HomeSection extends ConsumerWidget {
     final s = section;
     final title = s.strN('title');
     return switch (s.str('type')) {
+      'category_bar' => CategoryBar(section: s),
       'stories' => _Stories(items: s.list('items')),
       'hero' => _Hero(items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
       'new_in' || 'product_rail' || 'recently_viewed' => s.list('items').isEmpty
@@ -658,17 +660,21 @@ class _HomeSkeleton extends StatelessWidget {
   const _HomeSkeleton();
   @override
   Widget build(BuildContext context) {
-    return SkeletonLoading(top: 220, child: Padding(
-      padding: const EdgeInsets.all(SwSpace.s5),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: 60, child: ClipRect(child: OverflowBox(alignment: Alignment.centerLeft, maxWidth: double.infinity, child: Row(children: [for (var i = 0; i < 6; i++) const Padding(padding: EdgeInsets.only(right: SwSpace.s4), child: Skeleton(width: 60, height: 60, radius: 30))])))),
-        const SizedBox(height: SwSpace.s6),
-        const Skeleton(aspectRatio: 4 / 5),
-        const SizedBox(height: SwSpace.s8),
-        const Skeleton(width: 160, height: 24),
-        const SizedBox(height: SwSpace.s4),
-        Row(children: const [Expanded(child: Skeleton(aspectRatio: 4 / 5)), SizedBox(width: SwSpace.s4), Expanded(child: Skeleton(aspectRatio: 4 / 5))]),
-      ]),
-    ));
+    // Same rhythm as the real top of Home: category bar (pills or circles, as last shown), stories, hero.
+    return SkeletonLoading(top: 260, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const CategoryBarSkeleton(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s3, SwSpace.s5, SwSpace.s5),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(height: 92, child: ClipRect(child: OverflowBox(alignment: Alignment.centerLeft, maxWidth: double.infinity, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (var i = 0; i < 6; i++) const Padding(padding: EdgeInsets.only(right: SwSpace.s4), child: Column(children: [Skeleton(width: 68, height: 68, radius: 34), SizedBox(height: SwSpace.s2), Skeleton(width: 44, height: 8)]))])))),
+          const SizedBox(height: SwSpace.s6),
+          const Skeleton(aspectRatio: 4 / 5),
+          const SizedBox(height: SwSpace.s8),
+          const Skeleton(width: 160, height: 24),
+          const SizedBox(height: SwSpace.s4),
+          Row(children: const [Expanded(child: Skeleton(aspectRatio: 4 / 5)), SizedBox(width: SwSpace.s4), Expanded(child: Skeleton(aspectRatio: 4 / 5))]),
+        ]),
+      ),
+    ]));
   }
 }

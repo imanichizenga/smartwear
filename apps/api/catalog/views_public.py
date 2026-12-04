@@ -19,7 +19,7 @@ from core.pagination import page_params
 from .models import Brand, Collection, Product, ProductView, SizeChart
 from .services import categories as cat_svc
 from .services import search as search_svc
-from .services.products import card_queryset, cards, product_detail, size_chart_out
+from .services.products import card_queryset, cards, product_detail, search_card_extras, size_chart_out
 from .services.viewer import locale_of, request_context, request_user
 
 
@@ -35,10 +35,16 @@ def _etag_response(request, payload, max_age: int = 60, private: bool = False) -
     return resp
 
 
-def _cards_by_ids(ids: list, request) -> list[dict]:
+def _cards_by_ids(ids: list, request, *, search_terms: set[str] | None = None) -> list[dict]:
+    """Cards in `ids` order. With `search_terms`, each card also carries the detailed search-row fields."""
     ctx = request_context(request)
-    by = {p.id: p for p in card_queryset(Product.objects.filter(id__in=ids))}
-    return cards([by[i] for i in ids if i in by], ctx, user=request_user(request), locale=locale_of(request))
+    by = {str(p.id): p for p in card_queryset(Product.objects.filter(id__in=ids))}
+    rows = [by[str(i)] for i in ids if str(i) in by]
+    out = cards(rows, ctx, user=request_user(request), locale=locale_of(request))
+    if search_terms is not None:
+        extra = search_card_extras(rows, terms=search_terms, locale=locale_of(request))
+        out = [c | extra.get(c["id"], {}) for c in out]
+    return out
 
 
 class CategoryTreeView(APIView):
@@ -69,10 +75,14 @@ class ProductListView(APIView):
         params["_locale"] = locale_of(request)
         if params.get("q"):
             ratelimit.enforce("search:ip", client_ip(request) or "", 240, 60)
-            if not cursor:
-                search_svc.record_query(params["q"])
         res = search_svc.list_products(params, cursor=cursor, limit=limit, want_facets=params.get("facets") == "1")
-        body = {"items": _cards_by_ids(res["ids"], request), "nextCursor": res["nextCursor"], "sort": res["sort"], "fuzzy": res["fuzzy"]}
+        # Only a search the shopper ran counts (`event=submit`; no `event` = older clients, which only ask on submit).
+        # Re-sorting or filtering the same search sends `event=refine` and is not counted again.
+        if params.get("q") and not cursor and params.get("event", "submit") == "submit":
+            search_svc.record_event("submit", params["q"], results=len(res["ids"]))
+        terms = set(res.get("terms") or []) if params.get("view") == "search" else None
+        body = {"items": _cards_by_ids(res["ids"], request, search_terms=terms), "nextCursor": res["nextCursor"], "sort": res["sort"], "fuzzy": res["fuzzy"],
+                "understood": res["understood"], "corrected": res["corrected"]}
         for k in ("facets", "priceRange", "total"):
             if k in res:
                 body[k] = res[k]
@@ -104,13 +114,52 @@ class SuggestView(APIView):
 
     def get(self, request):
         ratelimit.enforce("suggest:ip", client_ip(request) or "", 600, 60)
-        from core import settings_service
-
         s = search_svc.suggest(request.query_params.get("q", ""), locale=locale_of(request))
         return Response({
-            "products": _cards_by_ids(s["productIds"], request), "categories": s["categories"], "brands": s["brands"], "queries": s["queries"],
-            "trending": settings_service.get("search").trending,
+            "products": _cards_by_ids(s["productIds"], request), "productIds": s["productIds"], "categories": s["categories"], "brands": s["brands"],
+            "queries": s["queries"], "completions": s["completions"], "trending": search_svc.trending(),
         })
+
+
+class SearchEventView(APIView):
+    """POST {type: submit|click, q, productId?} — the app reports searches it ran and results it opened."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ratelimit.enforce("search-event:ip", client_ip(request) or "", 300, 60)
+        d = request.data if isinstance(request.data, dict) else {}
+        kind, q = str(d.get("type") or ""), str(d.get("q") or "")
+        if kind not in ("submit", "click") or not q.strip():
+            raise ApiError.bad_request("type must be submit or click, with q")
+        results = d.get("results")
+        search_svc.record_event(kind, q, results=int(results) if isinstance(results, int) else None)
+        return Response({"ok": True})
+
+
+class RecentSearchesView(APIView):
+    """The shopper's recent searches, newest first (≤20), so they follow the account across devices."""
+
+    permission_classes = [IsAppUser]
+    MAX = 20
+
+    def get(self, request):
+        return Response({"items": list(request.user.user.recent_searches or [])[: self.MAX]})
+
+    def put(self, request):
+        items = request.data.get("items") if isinstance(request.data, dict) else None
+        if not isinstance(items, list):
+            raise ApiError.bad_request("items must be a list of strings")
+        out, seen = [], set()
+        for raw in items:
+            q = " ".join(str(raw).split())[:80]
+            if q and q.lower() not in seen:
+                seen.add(q.lower())
+                out.append(q)
+        u = request.user.user
+        u.recent_searches = out[: self.MAX]
+        u.save(update_fields=["recent_searches"])
+        return Response({"items": u.recent_searches})
 
 
 class BrandListView(APIView):

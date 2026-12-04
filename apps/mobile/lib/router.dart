@@ -134,7 +134,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/c/:slug',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (c, s) => ProductListScreen(category: s.pathParameters['slug'], title: s.uri.queryParameters['title']),
+        builder: (c, s) => ProductListScreen(category: s.pathParameters['slug'], title: s.uri.queryParameters['title'], params: s.uri.queryParameters),
       ),
       GoRoute(
         path: '/collection/:slug',

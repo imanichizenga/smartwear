@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,20 +13,73 @@ import '../../ui/kit.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
 
-/// 2-column 4:5 grid with infinite scroll; used for categories, collections, brands and search.
-class ProductListScreen extends ConsumerWidget {
-  const ProductListScreen({super.key, this.category, this.collection, this.title});
+/// The list query for a category (or `all`) and its route params — shared by the page and by every control that
+/// prefetches it before pushing, so the page opens on a warm cache.
+ProductQuery categoryQuery(String? category, {String? collection, Map<String, String> params = const {}}) => ProductQuery(
+      category: category == 'all' ? null : category,
+      collection: collection,
+      sort: params['sort'],
+      brand: params['brand'],
+      filters: {for (final k in const ['isNew', 'onSale', 'badge']) if (params[k]?.isNotEmpty == true) k: [params[k]!]},
+    );
+
+/// 2-column 4:5 grid with infinite scroll; used for categories, collections, brands and search. A category with
+/// subcategories gets a chips row under the app bar ("All" first); a chip swaps the grid in place.
+class ProductListScreen extends ConsumerStatefulWidget {
+  const ProductListScreen({super.key, this.category, this.collection, this.title, this.params = const {}});
   final String? category, collection, title;
 
+  /// Route query params: sort, isNew, onSale, badge, brand (quick filters from the category drawer).
+  final Map<String, String> params;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final q = ProductQuery(category: category == 'all' ? null : category, collection: collection);
+  ConsumerState<ProductListScreen> createState() => _ProductListScreenState();
+}
+
+class _ProductListScreenState extends ConsumerState<ProductListScreen> {
+  String? _sub; // selected subcategory slug; null = the whole category
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = widget.category;
+    final hasCat = cat != null && cat != 'all';
+    final children = hasCat ? (ref.watch(subcategoriesProvider(cat)).value ?? const <Json>[]) : const <Json>[];
+    final q = categoryQuery(_sub ?? cat, collection: widget.collection, params: widget.params);
+    final chipsH = math.max(36.0, MediaQuery.textScalerOf(context).scale(20) + 14) + SwSpace.s2 * 2;
     return Scaffold(
       appBar: AppBar(
         leading: SwIconButton(icon: Ic.arrowLeft, semanticLabel: ref.s('common.back'), onPressed: () => context.pop()),
-        title: Text(title?.isNotEmpty == true ? title! : ref.s('home.newIn'), style: context.type.displayS),
+        title: Text(widget.title?.isNotEmpty == true ? widget.title! : ref.s('home.newIn'), style: context.type.displayS),
+        bottom: children.isEmpty
+            ? null
+            : PreferredSize(
+                preferredSize: Size.fromHeight(chipsH),
+                child: SizedBox(
+                  height: chipsH,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5, vertical: SwSpace.s2),
+                    itemCount: children.length + 1,
+                    separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s2),
+                    itemBuilder: (_, i) {
+                      final slug = i == 0 ? null : children[i - 1].str('slug');
+                      return ChoiceChipSw(
+                        dense: true,
+                        label: i == 0 ? ref.s('home.categories.all') : children[i - 1].str('name'),
+                        selected: _sub == slug,
+                        onTap: () => setState(() => _sub = slug),
+                      );
+                    },
+                  ),
+                ),
+              ),
       ),
-      body: ProductGridView(query: q),
+      // A chip swaps the grid in place with a cross-fade.
+      body: AnimatedSwitcher(
+        duration: context.reduceMotion ? Duration.zero : SwMotion.base,
+        switchInCurve: SwMotion.atelier,
+        child: ProductGridView(key: ValueKey(q), query: q),
+      ),
     );
   }
 }

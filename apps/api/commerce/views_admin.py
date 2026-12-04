@@ -578,6 +578,12 @@ class AdminReportsView(APIView):
                 on_time += 1 if j.order.promised_by and j.completed_at <= j.order.promised_by else 0
             data = [{"bucket": k, "orders": v} for k, v in buckets.items()]
             extra = {"onTimeRate": round(on_time / jobs.count() * 100, 1) if jobs.count() else None, "total": jobs.count()}
+        elif report == "search":
+            from catalog.services.search import search_report
+
+            rep = search_report(days=max(1, min(40, (to - frm).days + 1)))
+            data = rep["top"]
+            extra = {"totals": rep["totals"], "zero": rep["zero"], "days": rep["days"]}
         elif report == "heatmap":
             data = [{"lat": round(o.destination.y, 3), "lng": round(o.destination.x, 3), "weight": 1} for o in base.filter(destination__isnull=False).only("destination")[:5000]]
             extra = {}

@@ -6,7 +6,7 @@ from django.db import models
 from core.models import TimeStamped, UUIDModel
 
 SECTION_TYPES = [
-    ("stories", "Stories row"), ("hero", "Hero carousel"), ("new_in", "New in"), ("collections", "Curated collections"), ("for_you", "For you"),
+    ("category_bar", "Category bar"), ("stories", "Stories row"), ("hero", "Hero carousel"), ("new_in", "New in"), ("collections", "Curated collections"), ("for_you", "For you"),
     ("brand_spotlight", "Brand spotlight"), ("beauty_corner", "Beauty corner"), ("recently_viewed", "Recently viewed"), ("drop_countdown", "Upcoming drop"),
     ("category_tiles", "Category tiles"), ("product_rail", "Product rail"), ("banner", "Banner"), ("looks_teaser", "Looks teaser"),
 ]

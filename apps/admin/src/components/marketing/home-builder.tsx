@@ -7,7 +7,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  CalendarClock, CircleDot, Clock, Eye, EyeOff, GalleryHorizontal, GripVertical, Heart, History, Image as ImageIcon, LayoutGrid, Plus, Rows3, Sparkles, Store, Tag, Trash2, Users, Wand2,
+  CalendarClock, ChevronDown, CircleDot, Clock, Eye, EyeOff, GalleryHorizontal, GripVertical, Heart, History, Image as ImageIcon, LayoutGrid, Plus, Rows3, Shapes, Sparkles, Store, Tag, Trash2, Users, Wand2,
   type LucideIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -30,7 +30,7 @@ import { BrandName } from '@/components/brand/BrandMark';
 interface Section { id: string; type: string; title: string; titleSw: string | null; subtitle: string | null; config: Record<string, unknown>; sortOrder: number; isActive: boolean; startsAt: string | null; endsAt: string | null; segment: { customerTypes?: string[]; departments?: string[]; signedIn?: boolean } }
 interface BannerLite { id: string; title: string; media: MediaOut; isActive: boolean }
 
-const ICON: Record<string, LucideIcon> = { stories: CircleDot, hero: GalleryHorizontal, new_in: Sparkles, collections: LayoutGrid, for_you: Heart, brand_spotlight: Tag, beauty_corner: Wand2, recently_viewed: History, drop_countdown: CalendarClock, category_tiles: Rows3, product_rail: Store, banner: ImageIcon, looks_teaser: ImageIcon };
+const ICON: Record<string, LucideIcon> = { category_bar: Shapes, stories: CircleDot, hero: GalleryHorizontal, new_in: Sparkles, collections: LayoutGrid, for_you: Heart, brand_spotlight: Tag, beauty_corner: Wand2, recently_viewed: History, drop_countdown: CalendarClock, category_tiles: Rows3, product_rail: Store, banner: ImageIcon, looks_teaser: ImageIcon };
 
 export function HomeBuilder() {
   const qc = useQueryClient();
@@ -160,7 +160,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Type">{(id) => <Select id={id} value={edit.type} disabled={!!edit.id} onChange={(e) => setEdit({ ...edit, type: e.target.value, config: {} })}>{types.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</Select>}</Field>
             <label className="flex items-end gap-2 pb-2 text-[13px]"><Switch checked={edit.isActive ?? true} onCheckedChange={(v) => setEdit({ ...edit, isActive: v })} label="Visible" /> Visible</label>
-            {t !== 'stories' && t !== 'hero' && t !== 'banner' && (
+            {t !== 'stories' && t !== 'hero' && t !== 'banner' && t !== 'category_bar' && (
               <>
                 <Field label="Title" optional>{(id) => <Input id={id} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} placeholder="Wedding guest edit" />}</Field>
                 <Field label="Swahili title" optional>{(id) => <Input id={id} value={edit.titleSw ?? ''} onChange={(e) => setEdit({ ...edit, titleSw: e.target.value })} />}</Field>
@@ -190,6 +190,44 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
             )}
             {t === 'drop_countdown' && <Field label="Drop">{(id) => <Select id={id} value={(cfg.collectionId as string) ?? ''} onChange={(e) => setCfg({ collectionId: e.target.value || undefined })}><option value="">Next upcoming drop</option>{cols.data?.filter((c) => c.isDrop).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</Select>}</Field>}
             {t === 'brand_spotlight' && <Field label="Brand">{(id) => <Select id={id} value={(cfg.brandId as string) ?? ''} onChange={(e) => setCfg({ brandId: e.target.value || undefined })}><option value="">Rotate featured brands</option>{brands.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>}</Field>}
+            {t === 'category_bar' && (
+              <div className="grid gap-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Style">{(id) => <Select id={id} value={(cfg.style as string) ?? 'chips'} onChange={(e) => setCfg({ style: e.target.value })}><option value="chips">Chips — compact rounded pills (recommended)</option><option value="circles">Circles — small photos with a caption</option></Select>}</Field>
+                  <div className="grid gap-2 self-end pb-1 text-[13px]">
+                    <label className="flex items-center gap-2"><Switch checked={cfg.showAll !== false} onCheckedChange={(v) => setCfg({ showAll: v })} label="Show All first" /> Start with “All”</label>
+                    <label className="flex items-center gap-2"><Switch checked={!!cfg.showEmpty} onCheckedChange={(v) => setCfg({ showEmpty: v })} label="Show empty categories" /> Show categories with no products yet</label>
+                    {cfg.style === 'circles' && <label className="flex items-center gap-2"><Switch checked={!!cfg.showLabel} onCheckedChange={(v) => setCfg({ showLabel: v })} label="Show label" /> Show the small “Categories” label</label>}
+                  </div>
+                </div>
+                <Field label="Categories, in order" optional help="Tap in the order they should appear. Leave empty to show every top-level category in its usual order.">
+                  {() => (
+                    <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                      {cats.data?.filter((c) => c.depth <= 1).map((c) => {
+                        const at = ids('categoryIds').indexOf(c.id);
+                        return (
+                          <button key={c.id} type="button" onClick={() => toggleId('categoryIds', c.id)} className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px]', at >= 0 ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface')}>
+                            {at >= 0 && <span className="flex size-4 items-center justify-center rounded-full bg-on-ink text-[10px] font-semibold text-ink tabular">{at + 1}</span>}
+                            {c.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Field>
+                <Field label="Quick filters in the drawer" help="Shortcuts shown above the subcategories when a shopper opens a category.">
+                  {() => {
+                    const all = [['new_in', 'New in'], ['best_sellers', 'Best sellers'], ['sale', 'Sale']] as const;
+                    const on = (cfg.quickFilters as string[] | undefined) ?? all.map(([k]) => k);
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {all.map(([k, label]) => <button key={k} type="button" onClick={() => setCfg({ quickFilters: on.includes(k) ? on.filter((x) => x !== k) : all.map(([x]) => x).filter((x) => x === k || on.includes(x)) })} className={cn('h-8 rounded-full border px-3 text-[13px]', on.includes(k) ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface')}>{label}</button>)}
+                      </div>
+                    );
+                  }}
+                </Field>
+              </div>
+            )}
             {t === 'category_tiles' && (
               <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">{cats.data?.filter((c) => c.depth <= 1).map((c) => <button key={c.id} type="button" onClick={() => toggleId('categoryIds', c.id)} className={cn('h-8 rounded-sm border px-2.5 text-[13px]', ids('categoryIds').includes(c.id) ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface')}>{c.label}</button>)}</div>
             )}
@@ -205,7 +243,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
                 </div>
               </>
             )}
-            {!['hero', 'banner', 'drop_countdown', 'brand_spotlight', 'category_tiles', 'collections'].includes(t ?? '') && (
+            {!['hero', 'banner', 'drop_countdown', 'brand_spotlight', 'category_tiles', 'category_bar', 'collections'].includes(t ?? '') && (
               <Field label="How many items">{(id) => <Input id={id} inputMode="numeric" value={Number(cfg.limit ?? 10)} onChange={(e) => setCfg({ limit: Math.min(30, Number(e.target.value) || 10) })} className="w-32" />}</Field>
             )}
           </div>
@@ -239,7 +277,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
 
 /* ------------------------------------------------------------ phone preview (server-rendered feed) */
 interface Card_ { id: string; title: string; brand: { name: string } | null; cover: MediaOut | null; price: { yourPrice: number; currency: string } | null }
-interface PreviewSection { id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
+interface PreviewSection { id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string; hasChildren?: boolean })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
 
 function HomePreview({ seg }: { seg: { customerType: string; signedIn: boolean; locale: string } }) {
   const q = useQuery({ queryKey: ['home-preview', seg], queryFn: () => api<{ sections: PreviewSection[] }>('/admin/home/preview', { body: seg }) });
@@ -273,6 +311,13 @@ function PreviewBlock({ s }: { s: PreviewSection }) {
     }
     case 'collections':
       return <>{head}<div className="scrollbar-none flex gap-2 overflow-x-auto px-4">{items.map((c) => <div key={c.id} className="relative w-40 shrink-0"><MediaImage media={c.cover} ratio="4 / 5" sizes="160px" rounded="xs" /><div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 p-2 font-display text-[14px] text-white">{c.title}</div></div>)}</div></>;
+    case 'category_bar':
+      return (
+        <div className="scrollbar-none flex gap-1.5 overflow-x-auto px-4">
+          <span className="flex h-7 shrink-0 items-center rounded-full bg-ink px-3 text-[10.5px] font-semibold text-on-ink">All</span>
+          {items.map((c) => <span key={c.id} className="flex h-7 shrink-0 items-center gap-1 rounded-full border border-hairline bg-surface px-3 text-[10.5px]">{c.name}{c.hasChildren && <ChevronDown className="size-3 text-muted" strokeWidth={1.5} />}</span>)}
+        </div>
+      );
     case 'category_tiles':
       return <>{head}<div className="grid grid-cols-4 gap-2 px-4">{items.slice(0, 8).map((c) => <div key={c.id} className="flex flex-col items-center gap-1"><span className="flex size-12 items-center justify-center rounded-full bg-blush font-display text-sm">{c.name?.slice(0, 1)}</span><span className="truncate text-[9.5px]">{c.name}</span></div>)}</div></>;
     case 'drop_countdown':

@@ -143,6 +143,10 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
             from .models import DropSubscription
 
             out["drop"] = {"id": str(c.id), "slug": c.slug, "title": c.title_sw if locale == "sw" and c.title_sw else c.title, "subtitle": c.subtitle or None, "cover": media_out(c.cover) if c.cover_id else None, "launchesAt": c.launches_at.isoformat(), "subscribed": DropSubscription.objects.filter(collection=c, user=user).exists() if user else False}
+        elif s.type == "category_bar":
+            out.update(category_bar(cfg, locale))
+            if not out["items"]:
+                continue
         elif s.type == "category_tiles":
             qs = Category.objects.filter(is_active=True, archived_at__isnull=True).select_related("image")
             qs = qs.filter(id__in=cfg["categoryIds"]) if cfg.get("categoryIds") else qs.filter(parent__isnull=True)
@@ -173,6 +177,52 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
             continue
         sections.append(out)
     return {"sections": sections, "generatedAt": timezone.now().isoformat()}
+
+
+QUICK_FILTERS = ("new_in", "best_sellers", "sale")
+
+
+def _bar_node(n: dict) -> dict:
+    kids = n.get("children") or []
+    while len(kids) == 1 and kids[0].get("children"):  # skip pass-through levels (Women → Clothing → Dresses…)
+        kids = kids[0]["children"]
+    kids = [_bar_node(c) for c in kids]
+    return {"id": n["id"], "slug": n["slug"], "name": n["name"], "image": n.get("image"), "icon": n.get("icon"), "productCount": n.get("productCount", 0),
+            "hasChildren": bool(kids), "childCount": len(kids), "children": kids}
+
+
+def category_bar(cfg: dict, locale: str) -> dict[str, Any]:
+    """Home's compact category row: roots (or the admin's ordered picks) with their nav children nested, from the
+    cached public tree — no per-request category queries."""
+    from catalog.services import categories as cat_svc
+
+    show_empty = bool(cfg.get("showEmpty"))
+
+    def prune(n: dict) -> dict | None:
+        if not show_empty and not n.get("productCount"):
+            return None
+        return {**n, "children": [c for c in (prune(x) for x in sorted(n.get("children") or [], key=lambda c: c.get("sortOrder", 0))) if c]}
+
+    tree = cat_svc.public_tree(locale)
+    if cfg.get("categoryIds"):
+        flat: dict[str, dict] = {}
+        stack = list(tree)
+        while stack:
+            n = stack.pop()
+            flat[n["id"]] = n
+            stack.extend(n.get("children") or [])
+        picked = [flat[i] for i in cfg["categoryIds"] if i in flat]
+    else:
+        picked = tree
+    items = [_bar_node(n) for n in (prune(x) for x in picked) if n]
+    quick = cfg.get("quickFilters")
+    return {
+        "style": cfg.get("style") if cfg.get("style") in ("chips", "circles") else "chips",
+        "showAll": cfg.get("showAll", True) is not False,
+        "showLabel": bool(cfg.get("showLabel")),
+        "quickFilters": [q for q in (quick if isinstance(quick, list) else QUICK_FILTERS) if q in QUICK_FILTERS],
+        "items": items,
+    }
 
 
 def banner_out(b: Banner, locale: str = "en") -> dict:

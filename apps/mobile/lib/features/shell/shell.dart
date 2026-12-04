@@ -69,6 +69,7 @@ class AppShell extends ConsumerWidget {
                             badge: i == 3 ? bagCount : 0,
                             onTap: () {
                               HapticFeedback.selectionClick();
+                              ref.read(tabEventsProvider.notifier).tap(i, reselect: i == shell.currentIndex);
                               shell.goBranch(i, initialLocation: i == shell.currentIndex);
                             },
                           ),

@@ -8,11 +8,17 @@ import '../design/theme.dart';
 /// Editorial entrance: content rises 14 px and fades in, staggered by [index] (45 ms apart,
 /// capped so long lists never wait). Plays once per element; Reduce Motion renders it in place.
 class Reveal extends StatefulWidget {
-  const Reveal({super.key, required this.child, this.index = 0, this.offset = 14, this.duration = const Duration(milliseconds: 520)});
+  const Reveal({super.key, required this.child, this.index = 0, this.offset = 14, this.duration = const Duration(milliseconds: 520), this.stagger = 45, this.animate = true});
   final Widget child;
   final int index;
   final double offset;
   final Duration duration;
+
+  /// Milliseconds between consecutive indexes (chips and drawer tiles use a tighter rhythm).
+  final int stagger;
+
+  /// False renders in place (an element that already played once, e.g. scrolled back into view).
+  final bool animate;
 
   @override
   State<Reveal> createState() => _RevealState();
@@ -28,11 +34,11 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (context.reduceMotion) {
+    if (context.reduceMotion || !widget.animate) {
       _c.value = 1;
       return;
     }
-    final delay = Duration(milliseconds: 45 * widget.index.clamp(0, 8));
+    final delay = Duration(milliseconds: widget.stagger * widget.index.clamp(0, 8));
     Future<void>.delayed(delay, () {
       if (mounted) _c.forward();
     });

@@ -154,7 +154,37 @@
     "id": "bbff356b-e784-4558-83ed-f4cf9b904d5b",
     "slug": "women-maxi-dresses",
     "name": "Maxi dresses"
-   }
+   },
+   "tagline": "Hand-finished in Dar es Salaam",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": true
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": true
+    }
+   ],
+   "lowStock": null,
+   "highlight": [
+    [
+     16,
+     21
+    ]
+   ]
   },
   {
    "id": "bd8e4dd7-3aeb-4b66-a0ae-3f4b996c18e2",
@@ -297,7 +327,37 @@
     "id": "4af1ee99-6f9e-4cdf-b7be-74cba46322f0",
     "slug": "women-mini-dresses",
     "name": "Mini dresses"
-   }
+   },
+   "tagline": "Light linen for coast heat",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": false
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": false
+    }
+   ],
+   "lowStock": null,
+   "highlight": [
+    [
+     13,
+     18
+    ]
+   ]
   },
   {
    "id": "7072ada1-73ac-47b4-a89d-ef13cf004798",
@@ -428,7 +488,37 @@
     "id": "0e34bb17-fe2e-4341-8ea9-81956d15a44f",
     "slug": "women-midi-dresses",
     "name": "Midi dresses"
-   }
+   },
+   "tagline": "Our bestselling kanga print, reimagined",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": true
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": true
+    }
+   ],
+   "lowStock": 3,
+   "highlight": [
+    [
+     18,
+     23
+    ]
+   ]
   },
   {
    "id": "163a838f-9e54-47e8-af49-3554420805bb",
@@ -578,7 +668,37 @@
     "id": "0e34bb17-fe2e-4341-8ea9-81956d15a44f",
     "slug": "women-midi-dresses",
     "name": "Midi dresses"
-   }
+   },
+   "tagline": "Made to move, made to last",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": true
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": true
+    }
+   ],
+   "lowStock": null,
+   "highlight": [
+    [
+     12,
+     17
+    ]
+   ]
   },
   {
    "id": "e3f9fc7c-e65b-4c25-bd98-4b738705c290",
@@ -707,7 +827,32 @@
     "id": "bbff356b-e784-4558-83ed-f4cf9b904d5b",
     "slug": "women-maxi-dresses",
     "name": "Maxi dresses"
-   }
+   },
+   "tagline": "Cut on the bias, falls like water",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": true
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": true
+    }
+   ],
+   "lowStock": null,
+   "highlight": []
   },
   {
    "id": "2d437e1f-40f4-448e-98cd-eb0c8be703a7",
@@ -856,10 +1001,142 @@
     "id": "c5c80522-946c-47f2-9a6d-f58e4400ff78",
     "slug": "women-evening-dresses",
     "name": "Evening & occasion"
-   }
+   },
+   "tagline": "Evening ease in soft crepe",
+   "sizes": [
+    {
+     "label": "XS",
+     "inStock": true
+    },
+    {
+     "label": "S",
+     "inStock": true
+    },
+    {
+     "label": "M",
+     "inStock": true
+    },
+    {
+     "label": "L",
+     "inStock": true
+    },
+    {
+     "label": "XL",
+     "inStock": true
+    }
+   ],
+   "lowStock": null,
+   "highlight": []
   }
  ],
  "nextCursor": null,
  "sort": "relevance",
- "fuzzy": false
+ "fuzzy": false,
+ "understood": [],
+ "corrected": null,
+ "total": 6,
+ "priceRange": {
+  "min": 69000,
+  "max": 245000
+ },
+ "facets": [
+  {
+   "key": "category",
+   "label": "Category",
+   "values": [
+    {
+     "value": "women-dresses",
+     "label": "Dresses",
+     "count": 6
+    }
+   ]
+  },
+  {
+   "key": "brand",
+   "label": "Brand",
+   "values": [
+    {
+     "value": "maison-pwani",
+     "label": "Maison Pwani",
+     "count": 3
+    },
+    {
+     "value": "atelier-msasani",
+     "label": "Atelier Msasani",
+     "count": 2
+    },
+    {
+     "value": "kanga-house",
+     "label": "Kanga House",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "key": "sizes",
+   "label": "Size",
+   "values": [
+    {
+     "value": "XS",
+     "label": "XS",
+     "count": 6,
+     "hex": null
+    },
+    {
+     "value": "S",
+     "label": "S",
+     "count": 6,
+     "hex": null
+    },
+    {
+     "value": "M",
+     "label": "M",
+     "count": 6,
+     "hex": null
+    },
+    {
+     "value": "L",
+     "label": "L",
+     "count": 6,
+     "hex": null
+    },
+    {
+     "value": "XL",
+     "label": "XL",
+     "count": 6,
+     "hex": null
+    }
+   ]
+  },
+  {
+   "key": "colors",
+   "label": "Colour",
+   "values": [
+    {
+     "value": "Ivory",
+     "label": "Ivory",
+     "count": 2,
+     "hex": "#F3EDE2"
+    },
+    {
+     "value": "Plum",
+     "label": "Plum",
+     "count": 1,
+     "hex": "#5B1F45"
+    },
+    {
+     "value": "Emerald",
+     "label": "Emerald",
+     "count": 1,
+     "hex": "#1F5E4A"
+    },
+    {
+     "value": "Sand",
+     "label": "Sand",
+     "count": 1,
+     "hex": "#D8C3A5"
+    }
+   ]
+  }
+ ]
 }

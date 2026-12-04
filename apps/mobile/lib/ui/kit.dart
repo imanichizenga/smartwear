@@ -57,11 +57,18 @@ class SwChip extends StatelessWidget {
 
 /// Toggleable filter / choice chip (filters, quiz answers, sizes in sheets).
 class ChoiceChipSw extends StatelessWidget {
-  const ChoiceChipSw({super.key, required this.label, required this.selected, required this.onTap, this.leading});
+  const ChoiceChipSw({super.key, required this.label, required this.selected, required this.onTap, this.leading, this.trailing, this.dense = false, this.semanticLabel});
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Widget? leading;
+
+  /// After the label (a count, a chevron, a remove ×).
+  final Widget? trailing;
+
+  /// 36 dp instead of 40 (compact rows such as the Home category bar and filter bars).
+  final bool dense;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +76,8 @@ class ChoiceChipSw extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
+      label: semanticLabel,
+      excludeSemantics: semanticLabel != null,
       child: GestureDetector(
         onTap: () {
           HapticFeedback.selectionClick();
@@ -76,8 +85,8 @@ class ChoiceChipSw extends StatelessWidget {
         },
         child: AnimatedContainer(
           duration: SwMotion.fast,
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s2),
+          constraints: BoxConstraints(minHeight: dense ? 36 : 40),
+          padding: EdgeInsets.symmetric(horizontal: dense ? SwSpace.s3 : SwSpace.s4, vertical: dense ? SwSpace.s1_5 : SwSpace.s2),
           decoration: BoxDecoration(
             color: selected ? c.ink : c.surface,
             borderRadius: BorderRadius.circular(SwRadius.full),
@@ -86,6 +95,7 @@ class ChoiceChipSw extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (leading != null) ...[leading!, const SizedBox(width: SwSpace.s2)],
             Text(label, style: context.type.titleS.copyWith(color: selected ? c.onInk : c.ink, fontWeight: FontWeight.w500)),
+            if (trailing != null) ...[const SizedBox(width: SwSpace.s1_5), trailing!],
           ]),
         ),
       ),
@@ -1208,14 +1218,18 @@ class _DigitsFormatter extends TextInputFormatter {
 
 /// Rounded search field used on Search and in place pickers.
 class SwSearchBar extends StatelessWidget {
-  const SwSearchBar({super.key, this.controller, required this.hint, this.onChanged, this.autofocus = false, this.onTap, this.readOnly = false, this.trailing, this.focusNode});
+  const SwSearchBar({super.key, this.controller, required this.hint, this.onChanged, this.autofocus = false, this.onTap, this.readOnly = false, this.trailing, this.focusNode, this.onSubmitted, this.busy = false});
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
   final bool autofocus, readOnly;
   final VoidCallback? onTap;
   final Widget? trailing;
   final FocusNode? focusNode;
+
+  /// A request for this field is running: the search icon becomes the gold loader in place.
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -1225,7 +1239,7 @@ class SwSearchBar extends StatelessWidget {
       decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(SwRadius.full), border: Border.all(color: c.hairline)),
       child: Row(children: [
         const SizedBox(width: SwSpace.s4),
-        Icon(Ic.search, size: 18, color: c.muted),
+        SizedBox.square(dimension: 18, child: PendingSwap(pending: busy, size: ALoaderSize.xs, child: Icon(Ic.search, size: 18, color: c.muted))),
         const SizedBox(width: SwSpace.s3),
         Expanded(
           child: TextField(
@@ -1235,6 +1249,7 @@ class SwSearchBar extends StatelessWidget {
             onTap: onTap,
             autofocus: autofocus,
             onChanged: onChanged,
+            onSubmitted: onSubmitted,
             textInputAction: TextInputAction.search,
             style: context.type.bodyM,
             cursorColor: c.ink,
@@ -1306,4 +1321,227 @@ class Hairline extends StatelessWidget {
   final double indent;
   @override
   Widget build(BuildContext context) => Container(height: 1, margin: EdgeInsets.only(left: indent), color: context.sw.hairline);
+}
+
+/* ================================================================ categories & search */
+
+/// Compact rounded category pill (Home category bar, drawer quick filters): 36 dp, the [ChoiceChipSw] look,
+/// an optional 18 dp round thumbnail/icon before the label and a chevron after it when there is more inside.
+/// [onTap]'s future runs with the gold loader in the chevron (or leading) slot — never a spinner.
+class CategoryChip extends StatefulWidget {
+  const CategoryChip({super.key, required this.label, required this.onTap, this.selected = false, this.image, this.icon, this.chevron = false, this.semanticLabel});
+  final String label;
+  final FutureOr<void> Function() onTap;
+  final bool selected, chevron;
+  final Json? image;
+  final IconData? icon;
+  final String? semanticLabel;
+
+  @override
+  State<CategoryChip> createState() => _CategoryChipState();
+}
+
+class _CategoryChipState extends State<CategoryChip> {
+  bool _pending = false;
+
+  Future<void> _tap() async {
+    HapticFeedback.selectionClick();
+    final r = widget.onTap();
+    if (r is! Future) return;
+    setState(() => _pending = true);
+    try {
+      await r;
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.sw;
+    final fg = widget.selected ? c.onInk : c.ink;
+    Widget? lead;
+    if (widget.image != null) {
+      lead = ClipOval(child: SizedBox.square(dimension: 18, child: SwImage(widget.image, aspectRatio: 1, radius: 0)));
+    } else if (widget.icon != null) {
+      lead = Icon(widget.icon, size: 16, color: fg);
+    }
+    // The loader takes the chevron's place, else the icon's, else the label's — the pill never changes size.
+    final chevron = widget.chevron ? Icon(Ic.chevronDown, size: 12, color: widget.selected ? c.onInk : c.muted) : null;
+    final label = Text(widget.label, maxLines: 1, style: context.type.titleS.copyWith(color: fg, fontWeight: FontWeight.w500));
+    Widget swap(Widget child, double box) => SizedBox.square(dimension: box, child: PendingSwap(pending: _pending, size: ALoaderSize.xs, color: fg, child: Center(child: child)));
+    final trailing = chevron == null ? null : swap(chevron, 14);
+    final leading = lead == null ? null : (trailing == null ? swap(lead, 18) : SizedBox.square(dimension: 18, child: Center(child: lead)));
+    final text = trailing == null && leading == null ? PendingSwap(pending: _pending, size: ALoaderSize.xs, color: fg, child: label) : label;
+    return PressableLink(
+      onTap: _tap,
+      loaderOverlay: false,
+      semanticLabel: widget.semanticLabel ?? widget.label,
+      child: AnimatedContainer(
+        duration: SwMotion.fast,
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: EdgeInsets.only(left: leading != null ? SwSpace.s2 : SwSpace.s4, right: trailing != null ? SwSpace.s3 : SwSpace.s4, top: SwSpace.s1_5, bottom: SwSpace.s1_5),
+        decoration: BoxDecoration(color: widget.selected ? c.ink : c.surface, borderRadius: BorderRadius.circular(SwRadius.full), border: Border.all(color: widget.selected ? c.ink : c.hairline)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (leading != null) ...[leading, const SizedBox(width: SwSpace.s2)],
+          text,
+          if (trailing != null) ...[const SizedBox(width: SwSpace.s1_5), trailing],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Title with the API's match spans (`highlight: [[start, end], …]`) in w700.
+class HighlightedText extends StatelessWidget {
+  const HighlightedText(this.text, {super.key, required this.spans, required this.style, this.maxLines = 2});
+  final String text;
+  final List<dynamic> spans;
+  final TextStyle style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <TextSpan>[];
+    var at = 0;
+    final ranges = [
+      for (final s in spans)
+        if (s is List && s.length == 2 && s[0] is int && s[1] is int) ((s[0] as int).clamp(0, text.length), (s[1] as int).clamp(0, text.length)),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    for (final (a, b) in ranges) {
+      if (a < at || b <= a) continue;
+      if (a > at) parts.add(TextSpan(text: text.substring(at, a)));
+      parts.add(TextSpan(text: text.substring(a, b), style: const TextStyle(fontWeight: FontWeight.w700)));
+      at = b;
+    }
+    if (at < text.length) parts.add(TextSpan(text: text.substring(at)));
+    return Text.rich(TextSpan(style: style, children: parts), maxLines: maxLines, overflow: TextOverflow.ellipsis, semanticsLabel: text);
+  }
+}
+
+/// Detailed search result row: 4:5 photo (112 dp) on the left; brand, highlighted title, tagline, price,
+/// colours, sizes, rating and real stock on the right; wishlist heart top-right. The photo is the shared
+/// element to the product page (`product-<id>`, as on cards).
+class SearchResultCard extends ConsumerWidget {
+  const SearchResultCard({super.key, required this.product, required this.onTap, this.onWishlist, this.wishlisted = false, this.onPressDown, this.hero = true});
+  final Json product;
+  final FutureOr<void> Function() onTap;
+  final FutureOr<void> Function()? onWishlist;
+  final VoidCallback? onPressDown;
+  final bool wishlisted, hero;
+
+  static const double imageWidth = 112;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.sw;
+    final t = context.type;
+    final badges = product.list('badges');
+    final inStock = product['inStock'] != false;
+    final low = product.intN('lowStock');
+    final sizes = product.list('sizes');
+    final rating = (product['rating'] as num?)?.toDouble();
+    final tagline = product.strN('tagline');
+    Widget image = SwImage(product.obj('cover'), radius: SwRadius.md, semanticLabel: product.str('title'));
+    if (hero) image = Hero(tag: 'product-${product.str('id')}', child: image);
+    final info = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      // Badges sit with the text, never on the photo (same rule as ProductCard); own line so the brand always shows.
+      if (badges.isNotEmpty) ...[SwChip(badges.first.str('label'), tone: ProductCard._tone(badges.first.str('tone'))), const SizedBox(height: SwSpace.s1_5)],
+      Padding(
+        padding: const EdgeInsets.only(right: 36), // clear of the heart
+        child: Text(caps(product.obj('brand')?.str('name') ?? ''), style: t.labelS.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      const SizedBox(height: SwSpace.s1),
+      Padding(
+        padding: const EdgeInsets.only(right: 28),
+        child: HighlightedText(product.str('title'), spans: (product['highlight'] as List?) ?? const [], style: t.bodyM.copyWith(color: c.ink, fontWeight: FontWeight.w600)),
+      ),
+      if (tagline != null) ...[
+        const SizedBox(height: 2),
+        Text(tagline, style: t.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
+      const SizedBox(height: SwSpace.s2),
+      PriceTag(product.obj('price'), range: product.obj('priceRange'), size: PriceSize.s, showBulk: false),
+      if (product.list('swatches').length > 1 || sizes.isNotEmpty) ...[
+        const SizedBox(height: SwSpace.s2),
+        Row(children: [
+          if (product.list('swatches').length > 1) ...[SwatchDots(swatches: product.list('swatches'), more: product.integer('moreSwatches')), const SizedBox(width: SwSpace.s2)],
+          if (sizes.isNotEmpty)
+            Expanded(
+              child: Text.rich(
+                TextSpan(style: t.caption.copyWith(color: c.ink), children: [
+                  for (final (i, z) in sizes.indexed) ...[
+                    if (i > 0) TextSpan(text: ' · ', style: TextStyle(color: c.subtle)),
+                    TextSpan(text: z.str('label'), style: z['inStock'] == false ? TextStyle(color: c.subtle, decoration: TextDecoration.lineThrough, decorationColor: c.subtle) : null),
+                  ],
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ]),
+      ],
+      if ((rating != null && product.integer('reviewCount') > 0) || !inStock || low != null) ...[
+        const SizedBox(height: SwSpace.s2),
+        Row(children: [
+          if (rating != null && product.integer('reviewCount') > 0) RatingStars(rating: rating, size: 11, count: product.integer('reviewCount')),
+          const Spacer(),
+          if (!inStock)
+            Text(ref.s('product.outOfStock'), style: t.caption.copyWith(color: c.muted))
+          else if (low != null)
+            Text(ref.s('product.lowStock', {'count': low}), style: t.caption.copyWith(color: c.warning, fontWeight: FontWeight.w600)),
+        ]),
+      ],
+    ]);
+    return Stack(children: [
+      PressableLink(
+        onTap: onTap,
+        onPressDown: onPressDown,
+        semanticLabel: product.str('title'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5, vertical: SwSpace.s3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: imageWidth,
+              child: Opacity(opacity: inStock ? 1 : 0.6, child: image),
+            ),
+            const SizedBox(width: SwSpace.s4),
+            Expanded(child: Padding(padding: const EdgeInsets.only(top: 2), child: info)),
+          ]),
+        ),
+      ),
+      if (onWishlist != null) Positioned(right: SwSpace.s2, top: 0, child: _WishButton(active: wishlisted, onTap: onWishlist!, label: ref.s('wishlist.add'))),
+    ]);
+  }
+}
+
+/// Skeleton shaped exactly like [SearchResultCard].
+class SearchResultSkeleton extends StatelessWidget {
+  const SearchResultSkeleton({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: SwSpace.s5, vertical: SwSpace.s3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: SearchResultCard.imageWidth, child: Skeleton(aspectRatio: 4 / 5, radius: SwRadius.md)),
+        SizedBox(width: SwSpace.s4),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(height: 2),
+            SkeletonLine(width: 64, height: 10),
+            SizedBox(height: SwSpace.s2),
+            SkeletonLine(width: double.infinity, height: 14),
+            SizedBox(height: SwSpace.s1_5),
+            SkeletonLine(width: 120, height: 14),
+            SizedBox(height: SwSpace.s2),
+            SkeletonLine(width: 140, height: 10),
+            SizedBox(height: SwSpace.s3),
+            SkeletonLine(width: 80, height: 14),
+            SizedBox(height: SwSpace.s3),
+            SkeletonLine(width: 110, height: 10),
+          ]),
+        ),
+      ]),
+    );
+  }
 }

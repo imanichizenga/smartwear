@@ -842,43 +842,42 @@
  ],
  "categories": [
   {
-   "id": "bf77516b-d992-4b8c-a048-cbcf07bebb56",
-   "slug": "women-lingerie-nightwear",
-   "name": "Lingerie & Nightwear",
+   "id": "46e37ff9-ad28-46ac-8402-571f6db9eeb7",
+   "slug": "women-dresses",
+   "name": "Dresses",
    "context": "Women · Clothing"
   },
   {
-   "id": "02f2b043-648d-4a51-ac54-02abeca75d8b",
-   "slug": "makeup-lips",
-   "name": "Lips",
-   "context": "Beauty · Makeup"
-  },
-  {
-   "id": "6f0423da-aadb-4360-9126-33d1255dc597",
-   "slug": "shoes-women-mules",
-   "name": "Mules & Loafers",
-   "context": "Shoes · Women's shoes"
-  },
-  {
-   "id": "649500e6-403e-4f3f-bce8-d4dfa9590261",
-   "slug": "shoes-men-loafers",
-   "name": "Loafers",
-   "context": "Shoes · Men's shoes"
-  },
-  {
-   "id": "4b7047a4-8b04-48c7-9130-597871efd567",
-   "slug": "haircare-styling",
-   "name": "Styling",
-   "context": "Beauty · Haircare"
+   "id": "029fd2dd-a392-48f0-a862-69fd2f9a2418",
+   "slug": "women-maxi-dresses",
+   "name": "Maxi dresses",
+   "context": "Women · Clothing · Dresses"
   }
  ],
  "brands": [],
- "queries": [],
+ "queries": [
+  "dress",
+  "dresses",
+  "dress shoes"
+ ],
  "trending": [
   "linen dress",
   "gold hoops",
   "loafers",
   "vitamin C serum",
   "oud perfume"
+ ],
+ "completions": [
+  "dress",
+  "dresses",
+  "dress shoes"
+ ],
+ "productIds": [
+  "b491a9c3-d7aa-4285-b87d-663cbfa7d4c2",
+  "6c37fe0c-eb8b-45d1-82e8-791c2997b03f",
+  "46493586-d925-4066-9e23-e6c7906bf63d",
+  "e3f9fc7c-e65b-4c25-bd98-4b738705c290",
+  "2d437e1f-40f4-448e-98cd-eb0c8be703a7",
+  "5c070ea8-c4ac-4c95-a784-dc1371e0b683"
  ]
 }

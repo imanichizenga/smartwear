@@ -392,6 +392,7 @@ class Command(BaseCommand):
         brands["Baobab Botanics"].cover = img("skincare-stones", "brand", "Baobab Botanics skincare")
         brands["Baobab Botanics"].save(update_fields=["cover"])
         sections = [
+            ("category_bar", "", {"style": "chips", "showAll": True, "quickFilters": ["new_in", "best_sellers", "sale"]}),
             ("stories", "", {}), ("hero", "", {"bannerIds": [str(b.id) for b in banners], "autoAdvanceMs": 5500}),
             ("new_in", "New in", {"days": 60, "limit": 10}), ("collections", "Curated for you", {"collectionIds": [str(coastal.id), str(wedding.id), str(glow.id)]}),
             ("drop_countdown", "Coming soon", {"collectionId": str(drop.id)}), ("category_tiles", "Shop by category", {}),
@@ -401,8 +402,9 @@ class Command(BaseCommand):
         ]
         titles_sw = {"New in": "Mpya", "Curated for you": "Tumekuchagulia", "Coming soon": "Inakuja", "Shop by category": "Nunua kwa aina", "For you": "Kwa ajili yako",
                      "Brand spotlight": "Chapa maalum", "Beauty corner": "Kona ya urembo", "Shop the look": "Nunua mtindo", "Recently viewed": "Ulivyotazama"}
+        hidden = {"category_tiles"}  # the category bar at the top already lists them; Admin can show the tiles again
         for i, (typ, title, cfg) in enumerate(sections):
-            HomeSection.objects.update_or_create(type=typ, title=title, defaults={"title_sw": titles_sw.get(title, ""), "config": cfg, "sort_order": i, "is_active": True})
+            HomeSection.objects.update_or_create(type=typ, title=title, defaults={"title_sw": titles_sw.get(title, ""), "config": cfg, "sort_order": i, "is_active": typ not in hidden})
 
     def _credits(self):
         from catalog.seed.catalog import EDITORIAL as ED

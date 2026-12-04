@@ -113,8 +113,10 @@ Future<void> _loadFonts() async {
 }
 
 class Shot {
-  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix});
+  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.width = 390, this.textScale = 1, this.prefs = const {}, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix});
   final LocFix? fix;
+  final double width, textScale;
+  final Map<String, Object> prefs;
   final Map<String, Object Function()> overrides;
   final int rounds;
   final String name, path;
@@ -133,8 +135,16 @@ final shots = <Shot>[
   const Shot('10-home', '/'),
   const Shot('11-home-full', '/', height: 4200),
   const Shot('12-home-sw', '/', locale: 'sw'),
+  const Shot('13-category-drawer', '/', after: _openWomen),
+  const Shot('14-home-small', '/', width: 360, height: 780, textScale: 1.3),
+  const Shot('15-category-drawer-small', '/', width: 360, height: 780, textScale: 1.3, after: _openWomen),
   const Shot('20-discover', '/discover'),
-  const Shot('30-search', '/search'),
+  const Shot('30-search', '/search', prefs: _recent),
+  const Shot('31-search-typing', '/search', after: _typeDre),
+  const Shot('32-search-results', '/search', after: _submitDress),
+  const Shot('33-search-results-small', '/search', width: 360, height: 780, textScale: 1.3, after: _submitDress),
+  const Shot('34-search-results-grid', '/search', prefs: {'sw.searchView': 'grid'}, after: _submitDress),
+  const Shot('35-search-small', '/search', width: 360, height: 780, textScale: 1.3, prefs: _recent),
   const Shot('40-category-women', '/c/women?title=Women'),
   const Shot('50-product', '/p/zuri-linen-maxi-dress'),
   const Shot('51-product-full', '/p/zuri-linen-maxi-dress', height: 2600),
@@ -154,6 +164,24 @@ final shots = <Shot>[
   Shot('97-rider-job', '/rider', overrides: {'/rider/me': () => _fx('rider_me_job')}, fix: const LocFix(LatLngD(-6.7738, 39.2302), heading: 75, precise: true)),
   const Shot('98-rider-earnings', '/rider/earnings'),
 ];
+
+const _recent = {'sw.recentSearches': ['linen dress', 'gold hoops', 'kanga skirt']};
+
+Future<void> _openWomen(WidgetTester t) async {
+  await t.tap(find.text('Women').first, warnIfMissed: false);
+  await _settle(t, rounds: 6);
+}
+
+Future<void> _typeDre(WidgetTester t) async {
+  await t.enterText(find.byType(TextField).first, 'dre');
+  await _settle(t, rounds: 4);
+}
+
+Future<void> _submitDress(WidgetTester t) async {
+  await t.enterText(find.byType(TextField).first, 'dress');
+  await t.testTextInput.receiveAction(TextInputAction.search);
+  await _settle(t, rounds: 4);
+}
 
 Future<void> _openPlaces(WidgetTester t) async {
   final f = find.bySemanticsLabel(RegExp('Deliver to|Change delivery', caseSensitive: false));
@@ -177,12 +205,14 @@ void main() {
   for (final theme in [ThemeMode.light, ThemeMode.dark]) {
     for (final s in shots.where((s) => _only.isEmpty || _only.any(s.name.startsWith))) {
       testWidgets('${s.name} ${theme.name}', (t) async {
-        t.view.physicalSize = Size(390 * 3, s.height * 3);
+        t.view.physicalSize = Size(s.width * 3, s.height * 3);
+        t.platformDispatcher.textScaleFactorTestValue = s.textScale;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
         t.view.devicePixelRatio = 3;
         t.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
         t.view.viewPadding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
         addTearDown(t.view.reset);
-        SharedPreferences.setMockInitialValues({'sw.theme': theme.name, 'sw.welcomed': true});
+        SharedPreferences.setMockInitialValues({'sw.theme': theme.name, 'sw.welcomed': true, ...s.prefs});
         final prefs = await SharedPreferences.getInstance();
         final tokens = TokenStore();
         final me = _fx('me');

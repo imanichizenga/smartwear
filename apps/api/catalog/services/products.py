@@ -6,7 +6,6 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from django.contrib.postgres.search import SearchVector
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch
 from django.utils import timezone
@@ -585,15 +584,38 @@ def refresh_denormalised(p: Product) -> None:
         attr_words.extend(v if isinstance(v, list) else [str(v)])
     option_words = list(OptionValue.objects.filter(option_type__product=p).values_list("value", flat=True))
     brand = p.brand.name if p.brand_id else ""
+    search_text = " ".join([brand, *sorted(names), *(p.tags or []), *attr_words, *option_words, p.materials or ""]).strip()
     Product.objects.filter(id=p.id).update(
         min_price=min(prices) if prices else 0, max_price=max(prices) if prices else 0, min_bulk_price=min(bulk) if bulk else None,
-        in_stock=any(n > 0 for n in stock.values()),
-        search_text=" ".join([brand, *sorted(names), *(p.tags or []), *attr_words, *option_words, p.materials or ""]).strip(),
+        in_stock=any(n > 0 for n in stock.values()), search_text=search_text,
     )
-    Product.objects.filter(id=p.id).update(
-        search_vector=SearchVector("title", weight="A", config="simple") + SearchVector("title_sw", weight="A", config="simple")
-        + SearchVector("search_text", weight="B", config="simple") + SearchVector("tagline", weight="C", config="simple")
+    write_search_vector(p, brand=brand, category_names=sorted(names), rest=[*(p.tags or []), *attr_words, *option_words, p.materials or ""], search_text=search_text)
+
+
+def _plain(html: str) -> str:
+    import re
+
+    return re.sub(r"<[^>]+>", " ", html or "")[:20000]
+
+
+def write_search_vector(p: Product, *, brand: str, category_names: list[str], rest: list[str], search_text: str) -> None:
+    """Weighted document: title/Swahili title A (simple + English stemmed), brand + category path B,
+    tags/attributes/colours/materials + tagline C, description D. Everything normalised (lowercase, no accents)."""
+    from django.db import connection
+
+    from .search_nlp import normalize
+
+    title = normalize(f"{p.title} {p.title_sw or ''}")
+    sql = (
+        f"UPDATE {Product._meta.db_table} SET search_vector = "  # noqa: S608 — table name from the model, values bound
+        "setweight(to_tsvector('simple', %s), 'A') || setweight(to_tsvector('english', %s), 'A') || "
+        "setweight(to_tsvector('simple', %s), 'B') || "
+        "setweight(to_tsvector('simple', %s), 'C') || setweight(to_tsvector('english', %s), 'C') || "
+        "setweight(to_tsvector('simple', %s), 'D'), search_title = %s, search_norm = %s WHERE id = %s"
     )
+    with connection.cursor() as c:
+        c.execute(sql, [title, title, normalize(" ".join([brand, *category_names])), normalize(" ".join([*rest, p.tagline or ""])), normalize(p.tagline or ""),
+                        normalize(_plain(p.description_html)), title, normalize(search_text), p.id])
 
 
 def admin_product_out(p: Product) -> dict[str, Any]:
@@ -707,3 +729,39 @@ def quality_hints(p: Product) -> list[dict[str, Any]]:
         defs = dict(AttributeDefinition.objects.filter(key__in=missing_attrs[:5]).values_list("key", "label"))
         hints.append({"level": "info", "code": "missing_attributes", "message": "Fill in " + ", ".join(defs.get(k, k) for k in missing_attrs[:5]) + " to improve filters."})
     return hints
+
+
+# ================================================================ search result cards (view=search)
+def search_card_extras(products: list[Product], *, terms: set[str], locale: str = "en") -> dict[str, dict[str, Any]]:
+    """Extra fields for detailed search rows, keyed by product id: tagline, sizes [{label, inStock}] (≤8),
+    lowStock (only when real stock is at or under the low-stock threshold) and title highlight spans."""
+    from inventory.models import InventoryLevel
+
+    from .search_nlp import highlight
+
+    variants = [v for p in products for v in p.variants.all()]
+    avail: dict = defaultdict(int)
+    threshold: dict = {}
+    for lvl in InventoryLevel.objects.filter(variant_id__in=[v.id for v in variants], store__is_active=True).only("variant_id", "on_hand", "reserved", "low_stock_threshold"):
+        avail[lvl.variant_id] += max(0, lvl.on_hand - lvl.reserved)
+        threshold[lvl.variant_id] = max(threshold.get(lvl.variant_id, 0), lvl.low_stock_threshold)
+    out: dict[str, dict[str, Any]] = {}
+    for p in products:
+        pv = list(p.variants.all())
+        sizes = []
+        for ot in p.option_types.all():
+            if ot.kind == "size":
+                for val in ot.values.all():
+                    with_val = [v for v in pv if any(o.id == val.id for o in v.option_values.all())]
+                    sizes.append({"label": val.label or val.value, "inStock": any(avail.get(v.id, 0) > 0 for v in with_val)})
+                break
+        total = sum(avail.get(v.id, 0) for v in pv)
+        limit = max((threshold.get(v.id, 0) for v in pv), default=0)
+        title = p.title_sw if locale == "sw" and p.title_sw else p.title
+        out[str(p.id)] = {
+            "tagline": p.tagline or None,
+            "sizes": sizes[:8],
+            "lowStock": total if 0 < total <= limit else None,
+            "highlight": highlight(title, terms),
+        }
+    return out

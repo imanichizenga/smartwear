@@ -392,10 +392,44 @@ class Loyalty(BaseModel):
     redeemRate: float = 10
 
 
+class SynonymGroup(BaseModel):
+    """Two-way: every term matches every other (single words or short phrases, any language)."""
+
+    terms: list[str] = []
+
+
+DEFAULT_SYNONYMS = [
+    ["dress", "gauni"], ["trousers", "pants", "suruali"], ["shoes", "viatu"], ["bag", "mkoba", "handbag"], ["shirt", "shati"], ["skirt", "sketi"],
+    ["kitenge", "chitenge"], ["jeans", "denim"], ["perfume", "fragrance", "manukato"], ["lipstick", "rangi ya mdomo"], ["sneakers", "trainers", "raba"],
+    ["earrings", "hereni"], ["necklace", "mkufu"], ["black", "nyeusi"], ["white", "nyeupe"], ["red", "nyekundu"], ["blue", "bluu"],
+]
+
+
+class SearchWeights(BaseModel):
+    """Relevance blend. Text and fuzzy carry the match; the rest only reorder close matches."""
+
+    text: float = Field(1.0, ge=0, le=10, description="Full-text rank (title A, brand/category B, tags/attributes C, description D)")
+    fuzzy: float = Field(0.6, ge=0, le=10, description="Typo-tolerant trigram similarity")
+    phrase: float = Field(0.3, ge=0, le=10, description="The whole query appears in the title")
+    popularity: float = Field(0.03, ge=0, le=10, description="log(1 + views/sales)")
+    rating: float = Field(0.08, ge=0, le=10, description="Bayesian average rating")
+    recency: float = Field(0.05, ge=0, le=10, description="Newer pieces first")
+    inStock: float = Field(0.25, ge=0, le=10, description="Sold-out pieces stay, lower down")
+
+
 class Search(BaseModel):
-    trending: list[str] = ["linen dress", "gold hoops", "loafers", "vitamin C serum", "oud perfume"]
+    trending: list[str] = Field(["linen dress", "gold hoops", "loafers", "vitamin C serum", "oud perfume"], description="Pinned first; real popular searches follow")
     typoTolerance: bool = True
     resultsPerPage: int = Field(24, ge=10, le=60)
+    synonyms: list[SynonymGroup] = Field([SynonymGroup(terms=t) for t in DEFAULT_SYNONYMS], description="Groups of words that mean the same thing (English ↔ Swahili)")
+    minFtResults: int = Field(12, ge=0, le=200, description="Blend in typo-tolerant matches when exact matches are fewer than this")
+    weights: SearchWeights = SearchWeights()
+    queryUnderstanding: bool = Field(True, description="Read colours, sizes, prices and departments written in the query as filters")
+    didYouMean: bool = True
+    trendingDays: int = Field(7, ge=1, le=60)
+    trendingMinCount: int = Field(3, ge=1, le=1000, description="A real search must be this popular to trend")
+    trendingLimit: int = Field(8, ge=1, le=20)
+    blocklist: list[str] = Field([], description="Words that never appear in trending or suggestions")
 
 
 SETTINGS_GROUPS: dict[str, type[BaseModel]] = {

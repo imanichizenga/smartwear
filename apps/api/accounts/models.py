@@ -117,6 +117,7 @@ class User(UUIDModel):
     locale = models.CharField(max_length=5, default="en")
     theme = models.CharField(max_length=8, default="system", choices=[("light", "light"), ("dark", "dark"), ("system", "system")])
     style_profile = models.JSONField(default=dict, blank=True)
+    recent_searches = models.JSONField(default=list, blank=True, help_text="Newest first, ≤20 — follows the shopper across devices")
     notification_prefs = models.JSONField(default=dict, blank=True)
     quiz_completed_at = models.DateTimeField(null=True, blank=True)
     loyalty_points = models.IntegerField(default=0)

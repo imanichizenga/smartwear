@@ -4,11 +4,11 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download, MapPin, Star } from 'lucide-react';
+import { Download, MapPin, Plus, Search as SearchIcon, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { LoaderA } from '@/components/brand/LoaderA';
 import { AppLink } from '@/components/ui/app-link';
-import { ActionButton } from '@/components/ui/button';
+import { ActionButton, Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { Meter, Rise, Tabs } from '@/components/ui/kit';
 import { Card, CardHeader, EmptyState, PageHeader, Stat } from '@/components/ui/primitives';
@@ -18,7 +18,7 @@ import { fmtMoney, fmtNum, fmtPct, titleCase } from '@/lib/format';
 import { PAYMENT_LABEL } from '@/lib/ops';
 import { downloadApiFile } from '@/lib/upload';
 
-type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap';
+type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap' | 'search';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
 const short = (s: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(s));
@@ -49,7 +49,7 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
         actions={report !== 'heatmap' && <ActionButton variant="secondary" icon={<Download strokeWidth={1.5} />} onAction={exportCsv}>Export CSV</ActionButton>} />
       <Card className="mb-4 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-3">
-          <Tabs id="reports" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }]} />
+          <Tabs id="reports" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }, { key: 'search', label: 'Search' }]} />
           <div className="flex flex-wrap items-center gap-1.5 py-2">
             {[7, 30, 90].map((n) => <button key={n} type="button" onClick={() => preset(n)} className={cn('h-8 rounded-full px-3 text-[12.5px] font-semibold transition-colors', span === n && range.to === iso(new Date()) ? 'bg-ink text-on-ink' : 'text-muted hover:bg-ink/5')}>{n}d</button>)}
             <Input type="date" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36 [&_input]:h-8" aria-label="From" />
@@ -67,6 +67,7 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
               {report === 'riders' && <Riders d={q.data as never} currency={currency} />}
               {report === 'delivery-times' && <Times d={q.data as never} />}
               {report === 'heatmap' && <Heat d={q.data as never} />}
+              {report === 'search' && <SearchReport d={q.data as never} />}
             </div>
           )}
         </motion.div>
@@ -265,5 +266,79 @@ function Heat({ d }: { d: { rows: { lat: number; lng: number; weight: number }[]
         </ul>
       </Card>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------ search */
+interface SearchData { rows: { query: string; searches: number; clicks: number; ctr: number }[]; zero: { query: string; searches: number }[]; totals: { searches: number; clicks: number; ctr: number | null; zeroResults: number }; days: number }
+
+function SearchReport({ d }: { d: SearchData }) {
+  const max = d.rows[0]?.searches ?? 1;
+  return (
+    <div className="grid gap-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Searches" value={fmtNum(d.totals.searches)} hint={`Last ${d.days} days`} />
+        <Stat label="Opened a product" value={fmtNum(d.totals.clicks)} />
+        <Stat label="Click-through" value={d.totals.ctr == null ? '—' : fmtPct(d.totals.ctr)} />
+        <Stat label="No results" value={fmtNum(d.totals.zeroResults)} tone={d.totals.zeroResults ? 'warning' : undefined} hint={d.totals.zeroResults ? 'Add synonyms below' : undefined} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_420px]">
+        <Card className="overflow-hidden">
+          <CardHeader title="Top searches" description="What shoppers searched for, and how often they opened a result." />
+          {d.rows.length === 0 ? <EmptyState icon={<SearchIcon />} title="No searches in this range" /> : (
+            <ul className="divide-y divide-hairline">
+              {d.rows.map((r, i) => (
+                <Rise as="li" i={i} key={r.query} className="grid grid-cols-[28px_1fr_auto] items-center gap-3 px-5 py-3">
+                  <span className="font-display text-lg text-muted tabular">{i + 1}</span>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">{r.query}</div>
+                    <div className="mt-1"><Meter value={r.searches} max={max} /></div>
+                  </div>
+                  <div className="text-right"><div className="text-sm font-semibold tabular">{fmtNum(r.searches)}</div><div className="text-xs text-muted tabular">{fmtPct(r.ctr)} opened</div></div>
+                </Rise>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card className="overflow-hidden">
+          <CardHeader title="No results" description="Teach search what these words mean: add a synonym and they find pieces right away." />
+          {d.zero.length === 0 ? <EmptyState title="Every search found something" /> : (
+            <ul className="divide-y divide-hairline">{d.zero.map((r) => <ZeroRow key={r.query} row={r} />)}</ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function ZeroRow({ row }: { row: { query: string; searches: number } }) {
+  const [open, setOpen] = useState(false);
+  const [means, setMeans] = useState('');
+  const [done, setDone] = useState(false);
+  const save = async () => {
+    if (!means.trim()) return;
+    try {
+      await api('/admin/search/synonyms', { body: { terms: [row.query, means.trim()] } });
+      toast.success(`“${row.query}” now also finds “${means.trim()}”`);
+      setDone(true);
+      setOpen(false);
+    } catch {
+      toast.error('Could not add the synonym');
+    }
+  };
+  return (
+    <li className="px-5 py-3">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{row.query}</div><div className="text-xs text-muted tabular">{fmtNum(row.searches)} {row.searches === 1 ? 'search' : 'searches'}</div></div>
+        {done ? <span className="text-xs font-semibold text-success">Synonym added</span> : !open && <Button size="sm" variant="secondary" icon={<Plus strokeWidth={1.5} />} onClick={() => setOpen(true)}>Add synonym</Button>}
+      </div>
+      {open && (
+        <div className="mt-2 flex items-center gap-2">
+          <Input autoFocus value={means} onChange={(e) => setMeans(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} placeholder="Means the same as… (e.g. dress)" aria-label={`Synonym for ${row.query}`} className="h-9 flex-1 [&_input]:h-9" />
+          <ActionButton size="sm" onAction={save}>Save</ActionButton>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        </div>
+      )}
+    </li>
   );
 }

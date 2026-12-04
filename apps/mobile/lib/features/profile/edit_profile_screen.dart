@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../brand/a_loader.dart';
 import '../../core/api.dart';
 import '../../core/providers.dart';
 import '../../core/upload.dart';
@@ -195,7 +196,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         ? null
                         : ColoredBox(
                             color: c.ink.withValues(alpha: 0.45),
-                            child: Center(child: SizedBox(width: 40, height: 40, child: CircularProgressIndicator(value: _progress == 0 ? null : _progress, strokeWidth: 2, color: c.onInk))),
+                            child: Center(child: ALoader(size: ALoaderSize.md, color: c.onInk, semanticLabel: ref.s('common.loading'))),
                           ),
                   ),
                   Positioned(

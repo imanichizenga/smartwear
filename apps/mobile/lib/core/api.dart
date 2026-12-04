@@ -9,8 +9,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// API base URL is a build-time value (`--dart-define=API_URL=…`); everything else comes from the
-/// API's public config at runtime. 10.0.2.2 is the Android emulator's alias for the dev machine.
-const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:4000');
+/// API's public config at runtime. Without it, release builds use production — never the emulator
+/// alias (10.0.2.2 is unreachable on a real phone and made the app look permanently offline);
+/// debug/profile builds use the emulator's alias for the dev machine.
+const _apiUrlDefine = String.fromEnvironment('API_URL');
+const productionApiUrl = 'https://smartwearapi.smartwear.co.tz';
+String get apiUrl => _apiUrlDefine.isNotEmpty ? _apiUrlDefine : (kReleaseMode ? productionApiUrl : 'http://10.0.2.2:4000');
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 
 /// Consistent error envelope from the API: {code, message, details}.

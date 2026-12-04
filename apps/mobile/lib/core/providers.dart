@@ -261,6 +261,44 @@ final categoriesProvider = FutureProvider<List<Json>>((ref) async {
   return r.list('items');
 });
 
+/// A category's subcategories for the list page's chips, from the cached nav tree: empty ones hidden, and
+/// single-child pass-through levels skipped (Women → Clothing → Dresses… shows Dresses, Tops…).
+final subcategoriesProvider = FutureProvider.family<List<Json>, String>((ref, slug) async {
+  Json? find(List<Json> xs) {
+    for (final x in xs) {
+      if (x.str('slug') == slug) return x;
+      final hit = find(x.list('children'));
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
+  List<Json> live(Json n) => [for (final c in n.list('children')) if (c.integer('productCount') > 0) c];
+  final node = find(await ref.watch(categoriesProvider.future));
+  if (node == null) return const [];
+  var kids = live(node);
+  while (kids.length == 1 && live(kids.first).isNotEmpty) {
+    kids = live(kids.first);
+  }
+  return kids;
+});
+
+/// Bottom-tab taps, so a tab can react to being opened or re-tapped (Search focuses; a second tap clears).
+class TabEvent {
+  const TabEvent(this.index, {this.reselect = false, this.seq = 0});
+  final int index;
+  final bool reselect;
+  final int seq;
+}
+
+final tabEventsProvider = NotifierProvider<TabEvents, TabEvent?>(TabEvents.new);
+
+class TabEvents extends Notifier<TabEvent?> {
+  @override
+  TabEvent? build() => null;
+  void tap(int index, {required bool reselect}) => state = TabEvent(index, reselect: reselect, seq: (state?.seq ?? 0) + 1);
+}
+
 final looksProvider = FutureProvider<List<Json>>((ref) async => (await ref.read(apiProvider).get<Json>('/looks')).list('items'));
 
 final productProvider = FutureProvider.family<Json, String>((ref, slug) => ref.read(apiProvider).get<Json>('/products/$slug'));

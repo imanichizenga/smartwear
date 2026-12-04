@@ -48,9 +48,12 @@ class PendingSwap extends StatelessWidget {
 /// runs (prefetch → route), the [icon] — or, without one, a small loader over the content — shows
 /// the A loader. Ban on raw GestureDetector/InkWell for navigation lives in analysis_options.
 class PressableLink extends StatefulWidget {
-  const PressableLink({super.key, required this.onTap, required this.child, this.semanticLabel, this.haptic = false, this.loaderOverlay = true, this.scale = true});
+  const PressableLink({super.key, required this.onTap, required this.child, this.semanticLabel, this.haptic = false, this.loaderOverlay = true, this.scale = true, this.onPressDown});
 
   final FutureOr<void> Function()? onTap;
+
+  /// Finger down, before the tap is decided — start a prefetch here so the page is ready on release.
+  final VoidCallback? onPressDown;
   final Widget child;
   final String? semanticLabel;
   final bool haptic;
@@ -75,7 +78,12 @@ class _PressableLinkState extends State<PressableLink> with PendingAction {
       label: widget.semanticLabel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapDown: enabled
+            ? (_) {
+                widget.onPressDown?.call();
+                setState(() => _down = true);
+              }
+            : null,
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: enabled

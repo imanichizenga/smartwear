@@ -188,6 +188,8 @@ class Product(UUIDModel):
     popularity = models.FloatField(default=0, db_index=True)
     search_text = models.TextField(blank=True, default="", help_text="brand, categories, tags, attributes — feeds search_vector")
     search_vector = SearchVectorField(null=True)
+    search_title = models.TextField(blank=True, default="", help_text="Normalised title + Swahili title (lowercase, no accents) for typo-tolerant matching")
+    search_norm = models.TextField(blank=True, default="", help_text="Normalised search_text for typo-tolerant matching")
     version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_by = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -197,6 +199,8 @@ class Product(UUIDModel):
         indexes = [
             GinIndex(fields=["search_vector"], name="product_search_gin"),
             GinIndex(name="product_title_trgm", fields=["title"], opclasses=["gin_trgm_ops"]),
+            GinIndex(name="product_stitle_trgm", fields=["search_title"], opclasses=["gin_trgm_ops"]),
+            GinIndex(name="product_snorm_trgm", fields=["search_norm"], opclasses=["gin_trgm_ops"]),
             models.Index(fields=["status", "-published_at"]),
             models.Index(fields=["primary_category", "status"]),
             models.Index(fields=["brand", "status"]),
