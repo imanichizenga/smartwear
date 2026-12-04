@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useCart, usePending, useT, useWishlist } from '@/lib/hooks';
 import { int } from '@/lib/json';
 import { useSession } from '@/lib/session';
@@ -12,6 +12,7 @@ import { Ic, Icon, type IconType } from '../ui/icons';
 import { Bump } from '../ui/kit';
 import { LinkPendingIcon, NavLink } from '../ui/nav-link';
 import { PendingSwap } from '../ui/button';
+import { restoreTabScroll } from './tab-fade';
 
 const TABS: { href: string; icon: IconType; key: string }[] = [
   { href: '/', icon: Ic.house, key: 'tab.home' },
@@ -38,7 +39,11 @@ export function TabBar() {
   const pathname = usePathname();
   const i = tabIndex(pathname);
   const bag = int(useCart().data, 'itemCount');
+  // The tapped tab lights up at once, even while its page is still on the way (as the app's bar does): the shopper
+  // sees the tap landed. Tied to the page it was tapped on, so it gives way to the route as soon as that changes.
+  const [tapped, setTapped] = useState<{ on: string; k: number } | null>(null);
   if (i < 0 || (TABS[i]!.href !== pathname && i !== 0)) return null;
+  const shown = tapped && tapped.on === pathname ? tapped.k : i;
   const onDark = false; // the bar follows the theme on every tab, Discover included
   return (
     <nav aria-label="Main" className="fixed inset-x-5 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 md:hidden">
@@ -54,18 +59,29 @@ export function TabBar() {
         <span
           aria-hidden
           className="absolute top-2 h-12 w-[52px] rounded-full transition-[left] duration-[420ms] ease-[var(--sw-ease-atelier)]"
-          style={{ left: `calc(${(i * 100) / TABS.length}% + (${100 / TABS.length}% - 52px) / 2)`, background: onDark ? 'rgba(255,255,255,.14)' : 'color-mix(in srgb, var(--sw-ink) 6%, transparent)' }}
+          style={{ left: `calc(${(shown * 100) / TABS.length}% + (${100 / TABS.length}% - 52px) / 2)`, background: onDark ? 'rgba(255,255,255,.14)' : 'color-mix(in srgb, var(--sw-ink) 6%, transparent)' }}
         />
         {TABS.map((tab, k) => {
-          const sel = k === i;
+          const sel = k === shown;
           const fg = onDark ? (sel ? '#fff' : 'rgba(255,255,255,.6)') : sel ? 'var(--sw-ink)' : 'var(--sw-muted)';
           return (
             <NavLink
               key={tab.href}
               href={tab.href}
-              aria-current={sel ? 'page' : undefined}
+              aria-current={k === i ? 'page' : undefined}
               aria-label={k === 3 && bag > 0 ? `${t(tab.key)}, ${bag} items` : t(tab.key)}
-              onClick={() => sel && window.scrollTo({ top: 0, behavior: 'smooth' })}
+              // Full prefetch + the router cache (next.config staleTimes): switching tabs needs no server round trip.
+              prefetch
+              scroll={false}
+              onClick={() => {
+                if (k === i) {
+                  setTapped(null);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  return;
+                }
+                restoreTabScroll(tab.href);
+                setTapped({ on: pathname, k });
+              }}
               className="relative z-10 flex flex-1 flex-col items-center justify-center"
             >
               <span className="relative transition-transform duration-[240ms] ease-[var(--sw-ease-atelier)]" style={{ transform: sel ? 'scale(1.08)' : 'none', color: fg }}>
