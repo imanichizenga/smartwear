@@ -15,4 +15,5 @@ urlpatterns = [
     path("v1/", include("delivery.urls")),
     path("v1/", include("marketing.urls")),
     path("v1/", include("notifications.urls")),
+    path("v1/", include("social.urls")),
 ]

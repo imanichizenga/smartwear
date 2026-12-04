@@ -14,6 +14,7 @@ import { useCan } from '@/lib/admin-context';
 import { fmtAgo } from '@/lib/format';
 import { SETTINGS_META } from '@/lib/settings-meta';
 import { BrandVersionPanel } from './brand-version';
+import { MetaPanel } from './meta-panel';
 import { SchemaForm, type JsonSchema, type SecretState } from './schema-form';
 
 type Obj = Record<string, never>;
@@ -114,6 +115,7 @@ export function SettingsEditor({ group, initial, integration, currency }: { grou
       <div className={testable ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]' : ''}>
         <fieldset disabled={!canManage} className="min-w-0">
           {group === 'branding' && <BrandVersionPanel value={value} onChange={setValue} />}
+          {(group === 'meta' || group === 'social.instagram' || group === 'social.whatsapp') && <MetaPanel group={group} value={saved.value} dirty={dirty} />}
           <SchemaForm group={group} schema={initial.schema} value={value as Obj} onChange={setValue} meta={meta} secrets={saved.secrets} canReveal={canReveal} currency={currency} />
         </fieldset>
         {testable && (

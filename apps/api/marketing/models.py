@@ -8,7 +8,7 @@ from core.models import TimeStamped, UUIDModel
 SECTION_TYPES = [
     ("category_bar", "Category bar"), ("stories", "Stories row"), ("hero", "Hero carousel"), ("new_in", "New in"), ("collections", "Curated collections"), ("for_you", "For you"),
     ("brand_spotlight", "Brand spotlight"), ("beauty_corner", "Beauty corner"), ("recently_viewed", "Recently viewed"), ("drop_countdown", "Upcoming drop"),
-    ("category_tiles", "Category tiles"), ("product_rail", "Product rail"), ("banner", "Banner"), ("looks_teaser", "Looks teaser"),
+    ("category_tiles", "Category tiles"), ("product_rail", "Product rail"), ("banner", "Banner"), ("looks_teaser", "Looks teaser"), ("posts", "Instagram posts"),
 ]
 
 
@@ -55,6 +55,9 @@ class Story(UUIDModel):
     starts_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
     sort_order = models.IntegerField(default=0)
+    #: editorial = made in Admin; instagram / whatsapp = the system story of a connected account (one per account).
+    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp")], default="editorial", db_index=True)
+    account = models.OneToOneField("social.SocialAccount", null=True, blank=True, on_delete=models.CASCADE, related_name="story")
 
     class Meta:
         ordering = ["sort_order", "-created_at"]
@@ -67,6 +70,9 @@ class StoryItem(models.Model):
     duration_ms = models.PositiveIntegerField(default=5000)
     link = models.JSONField(default=dict, blank=True)
     sort_order = models.IntegerField(default=0)
+    source = models.CharField(max_length=10, default="editorial")
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    social_item = models.OneToOneField("social.SocialItem", null=True, blank=True, on_delete=models.CASCADE, related_name="story_item")
 
     class Meta:
         ordering = ["sort_order", "id"]
@@ -101,6 +107,8 @@ class Look(UUIDModel):
     saves_count = models.PositiveIntegerField(default=0)
     shares_count = models.PositiveIntegerField(default=0)
     views_count = models.PositiveIntegerField(default=0)
+    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp")], default="editorial", db_index=True)
+    social_item = models.OneToOneField("social.SocialItem", null=True, blank=True, on_delete=models.CASCADE, related_name="look")
 
 
 class LookProductTag(models.Model):

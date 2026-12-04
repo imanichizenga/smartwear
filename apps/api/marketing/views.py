@@ -45,7 +45,7 @@ class LooksFeedView(APIView):
             raise ApiError.not_found("Looks")
         cursor, limit = page_params(request, 8, 20)
         # Only looks whose media finished processing — a look without a playable image/video is never shown.
-        qs = Look.objects.filter(published=True, media__status="READY", media__deleted_at__isnull=True).select_related("media")
+        qs = Look.objects.filter(published=True, media__status="READY", media__deleted_at__isnull=True).select_related("media", "social_item__account__avatar")
         if request.query_params.get("department"):
             qs = qs.filter(department__in=[request.query_params["department"], ""])
         rows, nxt = keyset(qs, ["-published_at", "-id"], cursor, limit)
@@ -102,12 +102,9 @@ class StoriesView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        from .services import _live
+        from .services import stories_payload
 
-        user = request_user(request)
-        seen = set(StoryView.objects.filter(user=user).values_list("story_id", flat=True)) if user else set()
-        rows = _live(Story.objects.filter(is_active=True)).select_related("cover", "brand").prefetch_related("items__media").order_by("sort_order")
-        return Response({"items": sorted([story_out(s, s.id in seen) for s in rows], key=lambda x: x["seen"])})
+        return Response({"items": stories_payload(request_user(request), locale_of(request))})
 
 
 class StorySeenView(APIView):
@@ -213,7 +210,7 @@ class AdminStoriesView(APIView):
     permission_classes = [AdminPerm("marketing.manage")]
 
     def get(self, request):
-        return Response({"items": [_story_admin_out(s) for s in Story.objects.select_related("cover", "brand").prefetch_related("items__media").order_by("sort_order")]})
+        return Response({"items": [_story_admin_out(s) for s in Story.objects.filter(source="editorial").select_related("cover", "brand").prefetch_related("items__media").order_by("sort_order")]})
 
     @transaction.atomic
     def post(self, request):
@@ -227,14 +224,14 @@ class AdminStoryView(APIView):
 
     @transaction.atomic
     def patch(self, request, sid):
-        s = Story.objects.filter(id=sid).first()
+        s = Story.objects.filter(id=sid, source="editorial").first()
         if s is None:
             raise ApiError.not_found("Story")
         _apply_story(s, request.data or {})
         return Response(_story_admin_out(s))
 
     def delete(self, request, sid):
-        Story.objects.filter(id=sid).delete()
+        Story.objects.filter(id=sid, source="editorial").delete()
         return Response({"ok": True})
 
 
@@ -309,7 +306,8 @@ class AdminLooksView(APIView):
     permission_classes = [AdminPerm("marketing.manage")]
 
     def get(self, request):
-        return Response({"items": [_look_admin_out(lk) for lk in Look.objects.select_related("media").order_by("-created_at")[:300]]})
+        # Instagram / WhatsApp clips are managed in Admin → Social (the Looks editor keeps to editorial looks).
+        return Response({"items": [_look_admin_out(lk) for lk in Look.objects.filter(source="editorial").select_related("media").order_by("-created_at")[:300]]})
 
     @transaction.atomic
     def post(self, request):

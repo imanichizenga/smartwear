@@ -86,10 +86,7 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
         limit = int(cfg.get("limit", 10))
         out: dict[str, Any] = {"id": str(s.id), "type": s.type, "title": title or None, "subtitle": s.subtitle or None}
         if s.type == "stories":
-            seen = set(StoryView.objects.filter(user=user).values_list("story_id", flat=True)) if user else set()
-            stories = list(_live(Story.objects.filter(is_active=True)).select_related("cover", "brand").prefetch_related("items__media").order_by("sort_order")[:20])
-            out["items"] = [story_out(st, seen=st.id in seen) for st in stories]
-            out["items"].sort(key=lambda x: x["seen"])
+            out["items"] = stories_payload(user, locale, show_social=cfg.get("showSocial", True) is not False, order=cfg.get("order", "social_first"))
             if not out["items"]:
                 continue
         elif s.type in ("hero", "banner"):
@@ -171,6 +168,13 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
                 if cfg.get("tag"):
                     qs = qs.filter(tags__contains=[cfg["tag"]])
                 out["items"] = _cards(qs.order_by({"newest": "-published_at", "price_asc": "min_price"}.get(cfg.get("sort"), "-popularity")), user, locale, limit)
+        elif s.type == "posts":
+            from social.services import account_out, instagram_account, live_posts, posts_payload
+
+            out["items"] = posts_payload(live_posts()[:limit], user, locale)
+            out["account"] = account_out(instagram_account())
+            out["showCaption"] = cfg.get("showCaption", True) is not False
+            out["link"] = {"type": "posts"}
         elif s.type == "looks_teaser":
             out["items"] = [look_out(lk, user, locale, compact=True) for lk in Look.objects.filter(published=True).select_related("media").order_by("-published_at")[:limit]]
         if out.get("items") == [] and s.type not in ("drop_countdown", "brand_spotlight"):
@@ -229,14 +233,66 @@ def banner_out(b: Banner, locale: str = "en") -> dict:
     return {"id": str(b.id), "title": b.title_sw if locale == "sw" and b.title_sw else b.title, "subtitle": b.subtitle or None, "eyebrow": b.eyebrow or None, "media": media_out(b.media), "link": b.link, "ctaLabel": b.cta_label or None, "theme": b.theme}
 
 
-def story_out(s: Story, seen: bool = False) -> dict:
+def _story_items(s: Story) -> list:
+    """Editorial items as they are; social items only while unexpired and their SocialItem is live."""
+    items = list(s.items.all())
+    if s.source == "editorial":
+        return items
+    now = timezone.now()
+    return [i for i in items if (i.expires_at is None or i.expires_at > now)]
+
+
+def story_out(s: Story, seen: bool = False, *, products: dict | None = None) -> dict:
+    """`source`, `account` and per-item `type` / `postedAt` / `expiresAt` / `permalink` / `products` are additive."""
+    from social.services import account_out, show_link
+
+    link_ok = show_link() if s.source == "instagram" else False
+    items = []
+    for i in _story_items(s):
+        si = getattr(i, "social_item", None) if i.social_item_id else None
+        items.append({
+            "id": i.id, "media": media_out(i.media), "caption": i.caption or None, "durationMs": i.duration_ms, "link": i.link or None,
+            "type": i.media.type if i.media_id else "IMAGE", "source": i.source,
+            "postedAt": si.posted_at.isoformat() if si else None, "expiresAt": i.expires_at.isoformat() if i.expires_at else None,
+            "permalink": si.permalink if (si and link_ok and si.permalink) else None,
+            "products": (products or {}).get(str(si.id), []) if si else [],
+        })
     return {"id": str(s.id), "title": s.title, "kind": s.kind, "cover": media_out(s.cover), "brand": {"name": s.brand.name, "slug": s.brand.slug} if s.brand_id else None, "seen": seen,
-            "items": [{"id": i.id, "media": media_out(i.media), "caption": i.caption or None, "durationMs": i.duration_ms, "link": i.link or None} for i in s.items.all()]}
+            "source": s.source, "account": account_out(s.account) if s.account_id else None, "items": items}
+
+
+def stories_payload(user, locale: str = "en", *, show_social: bool = True, order: str = "social_first") -> list[dict]:
+    """Unseen first. Default order: unseen social → unseen editorial → seen social → seen editorial."""
+    from social.services import _product_cards
+
+    seen = set(StoryView.objects.filter(user=user).values_list("story_id", flat=True)) if user else set()
+    qs = _live(Story.objects.filter(is_active=True)).select_related("cover", "brand", "account", "account__avatar").prefetch_related("items__media", "items__social_item__products")
+    if not show_social:
+        qs = qs.filter(source="editorial")
+    stories = list(qs.order_by("sort_order")[:24])
+    social_items = [i.social_item for st in stories for i in st.items.all() if i.social_item_id]
+    products = _product_cards(social_items, user, locale) if social_items else {}
+    out = [story_out(st, seen=st.id in seen, products=products) for st in stories]
+    out = [o for o in out if o["items"] or o["source"] == "editorial"]
+    social_rank = 0 if order == "social_first" else 1
+    out.sort(key=lambda x: (x["seen"], (social_rank if x["source"] != "editorial" else 1 - social_rank)))
+    return out
 
 
 def look_out(lk: Look, user, locale: str = "en", compact: bool = False, reactions: dict | None = None) -> dict:
     out = {"id": str(lk.id), "media": media_out(lk.media), "caption": (lk.caption_sw if locale == "sw" and lk.caption_sw else lk.caption) or None, "credit": lk.credit or None,
            "likes": lk.likes_count, "saves": lk.saves_count, "liked": bool(reactions and (lk.id, "like") in reactions), "saved": bool(reactions and (lk.id, "save") in reactions)}
+    out["source"] = lk.source
+    out["postedAt"] = lk.published_at.isoformat() if lk.published_at else None
+    si = lk.social_item if lk.social_item_id else None
+    if si is not None:
+        from social.services import account_out, show_link
+
+        out["permalink"] = si.permalink if (si.permalink and si.provider == "instagram" and show_link()) else None
+        out["account"] = account_out(si.account)
+    else:
+        out["permalink"] = None
+        out["account"] = None
     if not compact:
         tags = list(lk.tags.select_related("product").all())
         prod_cards = {c["id"]: c for c in _cards(published().filter(id__in=[t.product_id for t in tags]), user, locale, 20)}

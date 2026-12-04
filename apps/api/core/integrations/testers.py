@@ -237,4 +237,117 @@ def configured_state(group: str) -> bool:
         return data["cashOnDeliveryEnabled"] or data["mobileMoneyProvider"] != "none"
     if group == "push":
         return data["provider"] == "expo" or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
+    if group in ("social.instagram", "social.whatsapp") and not data.get("enabled"):
+        return False
     return all(bool(data.get(f)) for f in meta.requiredFields)
+
+
+# ------------------------------------------------------------------ Meta (Instagram + WhatsApp)
+
+def test_meta_app(params: dict) -> dict:
+    from social import meta
+
+    cfg = settings_service.get("meta")
+    if not cfg.appId or not cfg.appSecret:
+        return _result([_check("App credentials", False, "Enter the App ID and App secret from developers.facebook.com/apps")])
+    checks = []
+    try:
+        # An app access token ({app-id}|{app-secret}) resolves the app only when the pair is right.
+        app = meta.Graph(meta.FB_HOST, f"{cfg.appId}|{cfg.appSecret}").get(cfg.appId, fields="id,name")
+        checks.append(_check("App ID + secret", True, f"Meta app “{app.get('name') or app.get('id')}”"))
+    except meta.MetaError as e:
+        checks.append(_check("App ID + secret", False, f"Meta rejected the App ID / secret: {e}"))
+    checks.append(_check("Webhook verify token", bool(cfg.webhookVerifyToken), "Set" if cfg.webhookVerifyToken else "Press Regenerate to create one, then paste it in the Meta console", optional=True))
+    checks.append(_check("Graph API version", True, cfg.graphApiVersion))
+    return _result(checks)
+
+
+def test_instagram(params: dict) -> dict:
+    from django.utils import timezone
+
+    from social import meta
+
+    cfg = settings_service.get("social.instagram")
+    if not cfg.accessToken:
+        return _result([_check("Connection", False, "Not connected — press Connect Instagram (or paste a token)")])
+    g = meta.instagram_graph()
+    checks = []
+    try:
+        if cfg.loginMode == "instagram_login":
+            prof = g.get("me", fields="user_id,username,name,profile_picture_url,media_count,account_type")
+            ig_id = str(prof.get("user_id") or prof.get("id") or "")
+        else:
+            prof = g.get(cfg.igUserId or "me", fields="id,username,name,profile_picture_url,media_count")
+            ig_id = str(prof.get("id") or "")
+        checks.append(_check("Profile", True, f"@{prof.get('username')} · {prof.get('media_count', '?')} posts"))
+        patch = {"username": prof.get("username") or cfg.username, "profilePictureUrl": prof.get("profile_picture_url") or ""}
+        if ig_id and not cfg.igUserId:
+            patch["igUserId"] = ig_id
+        settings_service.update("social.instagram", patch)
+    except meta.MetaError as e:
+        hint = f" Grant {e.missing_permission}." if e.missing_permission else ""
+        return _result([_check("Profile", False, f"{e}{hint}")])
+    if cfg.tokenExpiresAt:
+        from datetime import datetime
+
+        left = (datetime.fromisoformat(cfg.tokenExpiresAt) - timezone.now()).days
+        checks.append(_check("Token", left > 0, f"Expires in {left} days (refreshed automatically under 15)" if left > 0 else "Expired — connect again"))
+    try:
+        page = g.get(f"{meta.ig_user_path()}/media", fields="id,media_type,media_product_type", limit=25)
+        kinds: dict[str, int] = {}
+        for m in page.get("data") or []:
+            k = "clip" if (m.get("media_product_type") == "REELS" or m.get("media_type") == "VIDEO") else "post"
+            kinds[k] = kinds.get(k, 0) + 1
+        checks.append(_check("Media", True, f"Latest 25: {kinds.get('post', 0)} posts, {kinds.get('clip', 0)} clips"))
+    except meta.MetaError as e:
+        checks.append(_check("Media", False, f"{e}" + (f" Grant {e.missing_permission}." if e.missing_permission else "")))
+    if cfg.loginMode == "instagram_login":
+        checks.append(_check("Stories", False, "Instagram Login cannot read stories — switch to Facebook Login to import them", optional=True))
+    else:
+        try:
+            n = len(g.get(f"{meta.ig_user_path()}/stories", fields="id").get("data") or [])
+            checks.append(_check("Stories", True, f"{n} live now"))
+        except meta.MetaError as e:
+            checks.append(_check("Stories", False, f"{e}" + (f" Grant {e.missing_permission}." if e.missing_permission else ""), optional=True))
+    if g.usage.percent:
+        checks.append(_check("Rate limit", g.usage.percent < meta.BACKOFF_PERCENT, f"{g.usage.percent}% of the hourly allowance used", optional=True))
+    return _result(checks)
+
+
+def test_whatsapp(params: dict) -> dict:
+    from social import meta
+    from social.whatsapp import send_test
+
+    cfg = settings_service.get("social.whatsapp")
+    if not cfg.accessToken or not cfg.phoneNumberId:
+        return _result([_check("Credentials", False, "Enter the Phone number ID and the System User access token")])
+    g = meta.whatsapp_graph()
+    checks = []
+    try:
+        ph = g.get(cfg.phoneNumberId, fields="display_phone_number,verified_name,quality_rating")
+        checks.append(_check("Phone number", True, f"{ph.get('verified_name') or ''} {ph.get('display_phone_number') or ''} · quality {ph.get('quality_rating') or 'n/a'}".strip()))
+        if ph.get("display_phone_number") and ph["display_phone_number"] != cfg.displayPhone:
+            settings_service.update("social.whatsapp", {"displayPhone": ph["display_phone_number"]})
+    except meta.MetaError as e:
+        return _result([_check("Phone number", False, f"{e}" + (f" Grant {e.missing_permission}." if e.missing_permission else ""))])
+    if cfg.wabaId:
+        try:
+            apps = g.get(f"{cfg.wabaId}/subscribed_apps").get("data") or []
+            mine = settings_service.get("meta").appId
+            ok = any(str((a.get("whatsapp_business_api_data") or a).get("id")) == str(mine) for a in apps) if mine else bool(apps)
+            checks.append(_check("Webhook subscription", ok, "Our app is subscribed to this WhatsApp account" if ok else "Our app isn't subscribed — subscribe the 'messages' field in the Meta console (WhatsApp → Configuration)"))
+        except meta.MetaError as e:
+            checks.append(_check("Webhook subscription", False, str(e), optional=True))
+    else:
+        checks.append(_check("Webhook subscription", False, "Add the WhatsApp Business Account ID to check the subscription", optional=True))
+    checks.append(_check("Staff senders", bool(cfg.staffNumbers), f"{len(cfg.staffNumbers)} allowlisted" if cfg.staffNumbers else "Add the staff numbers allowed to post", optional=True))
+    if params.get("to"):
+        try:
+            send_test(params["to"])
+            checks.append(_check("Test message", True, "hello_world template sent"))
+        except meta.MetaError as e:
+            checks.append(_check("Test message", False, str(e)))
+    return _result(checks)
+
+
+TESTERS.update({"meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp})

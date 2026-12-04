@@ -531,7 +531,20 @@ class AdminDashboardView(APIView):
             "needsRider": Order.objects.filter(delivery__status__in=["SEARCHING", "OFFERED", "NO_RIDER"]).count(),
             "pendingWholesale": WholesaleApplication.objects.filter(status="PENDING").count(), "pendingReviews": Review.objects.filter(status="PENDING").count(),
             "products": Product.objects.filter(status="PUBLISHED", deleted_at__isnull=True).count(),
+            "social": _social_alerts(),
         })
+
+
+def _social_alerts() -> dict:
+    """Instagram token refresh failing, and social posts waiting for review (dashboard banners)."""
+    from core import settings_service
+    from core.models import IntegrationStatus
+    from social.models import SocialItem
+
+    st = IntegrationStatus.objects.filter(group="social.instagram").first()
+    ig = settings_service.get("social.instagram")
+    failing = bool(ig.enabled and st is not None and not st.ok)
+    return {"instagramFailing": failing, "instagramMessage": st.message if failing else None, "review": SocialItem.objects.filter(status="pending").count(), "failed": SocialItem.objects.filter(status="failed").count()}
 
 
 class AdminReportsView(APIView):

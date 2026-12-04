@@ -8,8 +8,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CalendarClock, ChevronDown, CircleDot, Clock, Eye, EyeOff, GalleryHorizontal, GripVertical, Heart, History, Image as ImageIcon, LayoutGrid, Plus, Rows3, Shapes, Sparkles, Store, Tag, Trash2, Users, Wand2,
-  type LucideIcon,
-} from 'lucide-react';
+  AtSign, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { LoaderA } from '@/components/brand/LoaderA';
 import { ActionButton, Button } from '@/components/ui/button';
@@ -18,6 +17,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { fromLocalInput, RowsSkeleton, toLocalInput } from '@/components/ui/kit';
 import { MediaImage } from '@/components/ui/media-image';
 import { ProductPicker } from '@/components/ui/pickers';
+import { SourceBadge, SourceRing } from '@/components/ui/source-badge';
 import { Card, Chip, PageHeader, Switch } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api';
 import { useBrands, useCategories, useCollections, type ProductRow } from '@/lib/catalog';
@@ -30,7 +30,7 @@ import { BrandName } from '@/components/brand/BrandMark';
 interface Section { id: string; type: string; title: string; titleSw: string | null; subtitle: string | null; config: Record<string, unknown>; sortOrder: number; isActive: boolean; startsAt: string | null; endsAt: string | null; segment: { customerTypes?: string[]; departments?: string[]; signedIn?: boolean } }
 interface BannerLite { id: string; title: string; media: MediaOut; isActive: boolean }
 
-const ICON: Record<string, LucideIcon> = { category_bar: Shapes, stories: CircleDot, hero: GalleryHorizontal, new_in: Sparkles, collections: LayoutGrid, for_you: Heart, brand_spotlight: Tag, beauty_corner: Wand2, recently_viewed: History, drop_countdown: CalendarClock, category_tiles: Rows3, product_rail: Store, banner: ImageIcon, looks_teaser: ImageIcon };
+const ICON: Record<string, LucideIcon> = { category_bar: Shapes, stories: CircleDot, hero: GalleryHorizontal, new_in: Sparkles, collections: LayoutGrid, for_you: Heart, brand_spotlight: Tag, beauty_corner: Wand2, recently_viewed: History, drop_countdown: CalendarClock, category_tiles: Rows3, product_rail: Store, banner: ImageIcon, looks_teaser: ImageIcon, posts: AtSign };
 
 export function HomeBuilder() {
   const qc = useQueryClient();
@@ -231,6 +231,18 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
             {t === 'category_tiles' && (
               <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">{cats.data?.filter((c) => c.depth <= 1).map((c) => <button key={c.id} type="button" onClick={() => toggleId('categoryIds', c.id)} className={cn('h-8 rounded-sm border px-2.5 text-[13px]', ids('categoryIds').includes(c.id) ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface')}>{c.label}</button>)}</div>
             )}
+            {t === 'posts' && (
+              <div className="grid gap-3">
+                <p className="text-[13px] text-muted">Instagram feed posts (single photos and carousels), newest first. Hidden until there are posts — connect Instagram in Settings.</p>
+                <label className="flex items-center gap-2 text-[13px]"><Switch checked={cfg.showCaption !== false} onCheckedChange={(v) => setCfg({ showCaption: v })} label="Show captions" /> Show captions under the cards</label>
+              </div>
+            )}
+            {t === 'stories' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex items-center gap-2 text-[13px]"><Switch checked={cfg.showSocial !== false} onCheckedChange={(v) => setCfg({ showSocial: v })} label="Show social stories" /> Show Instagram stories &amp; WhatsApp status</label>
+                <Field label="Order">{(id) => <Select id={id} value={(cfg.order as string) ?? 'social_first'} onChange={(e) => setCfg({ order: e.target.value })}><option value="social_first">Social first (unseen first)</option><option value="editorial_first">Editorial first (unseen first)</option></Select>}</Field>
+              </div>
+            )}
             {t === 'new_in' && <Field label="Published in the last (days)">{(id) => <Input id={id} inputMode="numeric" value={Number(cfg.days ?? 30)} onChange={(e) => setCfg({ days: Number(e.target.value) || 30 })} className="w-32" />}</Field>}
             {(t === 'beauty_corner' || t === 'product_rail') && <Field label="Category" optional>{(id) => <Select id={id} value={(cfg.categoryId as string) ?? ''} onChange={(e) => setCfg({ categoryId: e.target.value || undefined })}><option value="">{t === 'beauty_corner' ? 'All beauty' : 'Any'}</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select>}</Field>}
             {t === 'product_rail' && (
@@ -277,7 +289,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
 
 /* ------------------------------------------------------------ phone preview (server-rendered feed) */
 interface Card_ { id: string; title: string; brand: { name: string } | null; cover: MediaOut | null; price: { yourPrice: number; currency: string } | null }
-interface PreviewSection { id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string; hasChildren?: boolean })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
+interface PreviewSection { id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string; hasChildren?: boolean; source?: 'editorial' | 'instagram' | 'whatsapp'; slides?: MediaOut[]; slideCount?: number })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
 
 function HomePreview({ seg }: { seg: { customerType: string; signedIn: boolean; locale: string } }) {
   const q = useQuery({ queryKey: ['home-preview', seg], queryFn: () => api<{ sections: PreviewSection[] }>('/admin/home/preview', { body: seg }) });
@@ -304,7 +316,35 @@ function PreviewBlock({ s }: { s: PreviewSection }) {
   const head = s.title && <div className="mb-2 flex items-baseline justify-between px-4"><span className="font-display text-[17px]">{s.title}</span><span className="text-[10px] uppercase tracking-[0.08em] text-muted">View all</span></div>;
   switch (s.type) {
     case 'stories':
-      return <div className="scrollbar-none flex gap-3 overflow-x-auto px-4">{items.map((st) => <div key={st.id} className="w-14 shrink-0 text-center"><div className="rounded-full p-[2px] ring-1 ring-accent"><MediaImage media={st.cover} ratio="1 / 1" className="rounded-full" sizes="56px" /></div><div className="mt-1 truncate text-[9.5px]">{st.title}</div></div>)}</div>;
+      return (
+        <div className="scrollbar-none flex gap-3 overflow-x-auto px-4">
+          {items.map((st) => (
+            <div key={st.id} className="w-14 shrink-0 text-center">
+              <div className="relative">
+                <SourceRing source={st.source ?? 'editorial'}><MediaImage media={st.cover} ratio="1 / 1" className="rounded-full" sizes="56px" /></SourceRing>
+                {st.source && st.source !== 'editorial' && <SourceBadge source={st.source} size={14} className="absolute -bottom-0.5 -right-0.5" />}
+              </div>
+              <div className="mt-1 truncate text-[9.5px]">{st.title}</div>
+            </div>
+          ))}
+        </div>
+      );
+    case 'posts':
+      return (
+        <>
+          {head}
+          <div className="scrollbar-none flex snap-x gap-2 overflow-x-auto px-4">
+            {items.map((p) => (
+              <div key={p.id} className="relative w-[78%] shrink-0 snap-start">
+                <MediaImage media={p.slides?.[0] ?? null} ratio="4 / 5" sizes="240px" rounded="xs" />
+                <SourceBadge source="instagram" size={14} className="absolute right-1.5 top-1.5" />
+                {(p.slideCount ?? 0) > 1 && <span className="absolute left-1.5 top-1.5 rounded-full bg-black/40 px-1.5 text-[9px] text-white">1/{p.slideCount}</span>}
+                {p.caption && <div className="mt-1 line-clamp-2 text-[10px] leading-[13px]">{p.caption}</div>}
+              </div>
+            ))}
+          </div>
+        </>
+      );
     case 'hero': {
       const b = items[0];
       return b ? <div className="relative mx-4"><MediaImage media={b.media} ratio="4 / 5" sizes="300px" /><div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 p-4 text-white"><div className="text-[9px] uppercase tracking-[0.1em]">{b.eyebrow}</div><div className="font-display text-[22px] leading-7">{b.title}</div><div className="mt-2 inline-block border-b border-white text-[11px]">{b.ctaLabel ?? 'Discover'}</div></div><div className="absolute right-3 top-3 flex gap-1">{items.map((x, i) => <span key={x.id} className={cn('h-1 rounded-full bg-white', i === 0 ? 'w-4' : 'w-1 opacity-60')} />)}</div></div> : null;

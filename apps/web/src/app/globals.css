@@ -273,3 +273,20 @@ html { overscroll-behavior-y: none; }
   ::view-transition-old(root), ::view-transition-new(root), ::view-transition-group(*) { animation: none !important; }
   .sw-tab-fade { animation: none; }
 }
+
+/* Social sources — unseen story rings slowly turn their gradient (360° / 6 s); still with Reduce Motion. */
+@property --sw-ring-turn { syntax: '<angle>'; inherits: false; initial-value: 200deg; }
+@keyframes sw-ring-turn { to { --sw-ring-turn: 560deg; } }
+.sw-ring-spin { animation: sw-ring-turn 6s linear infinite; }
+/* Story groups: cube rotation between groups (perspective on the stage). */
+@keyframes sw-cube-in-next { from { transform: rotateY(90deg); transform-origin: left center; } to { transform: rotateY(0); transform-origin: left center; } }
+@keyframes sw-cube-in-prev { from { transform: rotateY(-90deg); transform-origin: right center; } to { transform: rotateY(0); transform-origin: right center; } }
+.sw-cube-next { animation: sw-cube-in-next 300ms var(--sw-ease-atelier) both; backface-visibility: hidden; }
+.sw-cube-prev { animation: sw-cube-in-prev 300ms var(--sw-ease-atelier) both; backface-visibility: hidden; }
+/* Posts rail carousel hint: one gentle cross-fade to slide 2 and back. */
+@keyframes sw-post-hint { 0%, 100% { opacity: 0; } 30%, 70% { opacity: 1; } }
+.sw-post-hint { animation: sw-post-hint 1.8s var(--sw-ease-atelier) 1 both; }
+@media (prefers-reduced-motion: reduce) {
+  .sw-ring-spin, .sw-post-hint { animation: none; }
+  .sw-cube-next, .sw-cube-prev { animation: sw-fade-in 200ms both; }
+}

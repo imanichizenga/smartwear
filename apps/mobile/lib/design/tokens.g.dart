@@ -7,7 +7,7 @@ import 'package:flutter/painting.dart';
 /// Colour scheme for one theme — the only colours screens may use.
 @immutable
 class SwColors {
-  const SwColors({required this.ink, required this.canvas, required this.surface, required this.surfaceRaised, required this.muted, required this.subtle, required this.hairline, required this.accent, required this.accentSoft, required this.blush, required this.success, required this.successSoft, required this.warning, required this.warningSoft, required this.danger, required this.dangerSoft, required this.info, required this.overlay, required this.scrim, required this.onInk, required this.onAccent, required this.mapClient, required this.mapRider, required this.mapOffice, required this.mapRing, required this.mapRoute, required this.mapRouteSecondary});
+  const SwColors({required this.ink, required this.canvas, required this.surface, required this.surfaceRaised, required this.muted, required this.subtle, required this.hairline, required this.accent, required this.accentSoft, required this.blush, required this.success, required this.successSoft, required this.warning, required this.warningSoft, required this.danger, required this.dangerSoft, required this.info, required this.overlay, required this.scrim, required this.onInk, required this.onAccent, required this.mapClient, required this.mapRider, required this.mapOffice, required this.mapRing, required this.mapRoute, required this.mapRouteSecondary, required this.instagramRing, required this.whatsappRing});
   final Color ink;
   final Color canvas;
   final Color surface;
@@ -35,6 +35,8 @@ class SwColors {
   final Color mapRing;
   final Color mapRoute;
   final Color mapRouteSecondary;
+  final Color instagramRing;
+  final Color whatsappRing;
 
   static const light = SwColors(
     ink: Color(0xFF0B0B0C),
@@ -64,6 +66,8 @@ class SwColors {
     mapRing: Color(0xFFFFFFFF),
     mapRoute: Color(0xFF0B0B0C),
     mapRouteSecondary: Color(0xFFB8955A),
+    instagramRing: Color(0xFFE1306C),
+    whatsappRing: Color(0xFF25D366),
   );
   static const dark = SwColors(
     ink: Color(0xFFF5F2EC),
@@ -93,9 +97,17 @@ class SwColors {
     mapRing: Color(0xFFFFFFFF),
     mapRoute: Color(0xFFF5F2EC),
     mapRouteSecondary: Color(0xFFD1B07A),
+    instagramRing: Color(0xFFE1306C),
+    whatsappRing: Color(0xFF25D366),
   );
 
-  static SwColors lerp(SwColors a, SwColors b, double t) => SwColors(ink: Color.lerp(a.ink, b.ink, t)!, canvas: Color.lerp(a.canvas, b.canvas, t)!, surface: Color.lerp(a.surface, b.surface, t)!, surfaceRaised: Color.lerp(a.surfaceRaised, b.surfaceRaised, t)!, muted: Color.lerp(a.muted, b.muted, t)!, subtle: Color.lerp(a.subtle, b.subtle, t)!, hairline: Color.lerp(a.hairline, b.hairline, t)!, accent: Color.lerp(a.accent, b.accent, t)!, accentSoft: Color.lerp(a.accentSoft, b.accentSoft, t)!, blush: Color.lerp(a.blush, b.blush, t)!, success: Color.lerp(a.success, b.success, t)!, successSoft: Color.lerp(a.successSoft, b.successSoft, t)!, warning: Color.lerp(a.warning, b.warning, t)!, warningSoft: Color.lerp(a.warningSoft, b.warningSoft, t)!, danger: Color.lerp(a.danger, b.danger, t)!, dangerSoft: Color.lerp(a.dangerSoft, b.dangerSoft, t)!, info: Color.lerp(a.info, b.info, t)!, overlay: Color.lerp(a.overlay, b.overlay, t)!, scrim: Color.lerp(a.scrim, b.scrim, t)!, onInk: Color.lerp(a.onInk, b.onInk, t)!, onAccent: Color.lerp(a.onAccent, b.onAccent, t)!, mapClient: Color.lerp(a.mapClient, b.mapClient, t)!, mapRider: Color.lerp(a.mapRider, b.mapRider, t)!, mapOffice: Color.lerp(a.mapOffice, b.mapOffice, t)!, mapRing: Color.lerp(a.mapRing, b.mapRing, t)!, mapRoute: Color.lerp(a.mapRoute, b.mapRoute, t)!, mapRouteSecondary: Color.lerp(a.mapRouteSecondary, b.mapRouteSecondary, t)!);
+  static SwColors lerp(SwColors a, SwColors b, double t) => SwColors(ink: Color.lerp(a.ink, b.ink, t)!, canvas: Color.lerp(a.canvas, b.canvas, t)!, surface: Color.lerp(a.surface, b.surface, t)!, surfaceRaised: Color.lerp(a.surfaceRaised, b.surfaceRaised, t)!, muted: Color.lerp(a.muted, b.muted, t)!, subtle: Color.lerp(a.subtle, b.subtle, t)!, hairline: Color.lerp(a.hairline, b.hairline, t)!, accent: Color.lerp(a.accent, b.accent, t)!, accentSoft: Color.lerp(a.accentSoft, b.accentSoft, t)!, blush: Color.lerp(a.blush, b.blush, t)!, success: Color.lerp(a.success, b.success, t)!, successSoft: Color.lerp(a.successSoft, b.successSoft, t)!, warning: Color.lerp(a.warning, b.warning, t)!, warningSoft: Color.lerp(a.warningSoft, b.warningSoft, t)!, danger: Color.lerp(a.danger, b.danger, t)!, dangerSoft: Color.lerp(a.dangerSoft, b.dangerSoft, t)!, info: Color.lerp(a.info, b.info, t)!, overlay: Color.lerp(a.overlay, b.overlay, t)!, scrim: Color.lerp(a.scrim, b.scrim, t)!, onInk: Color.lerp(a.onInk, b.onInk, t)!, onAccent: Color.lerp(a.onAccent, b.onAccent, t)!, mapClient: Color.lerp(a.mapClient, b.mapClient, t)!, mapRider: Color.lerp(a.mapRider, b.mapRider, t)!, mapOffice: Color.lerp(a.mapOffice, b.mapOffice, t)!, mapRing: Color.lerp(a.mapRing, b.mapRing, t)!, mapRoute: Color.lerp(a.mapRoute, b.mapRoute, t)!, mapRouteSecondary: Color.lerp(a.mapRouteSecondary, b.mapRouteSecondary, t)!, instagramRing: Color.lerp(a.instagramRing, b.instagramRing, t)!, whatsappRing: Color.lerp(a.whatsappRing, b.whatsappRing, t)!);
+}
+
+/// Story-ring gradient stops per social source (same in both themes).
+abstract final class SwSourceGradients {
+  static const instagramRing = <Color>[Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFFD62976), Color(0xFFD62976), Color(0xFF962FBF)];
+  static const whatsappRing = <Color>[Color(0xFF25D366), Color(0xFF128C7E)];
 }
 
 /// 8-pt grid.

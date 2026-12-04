@@ -10,9 +10,11 @@ import '../../core/providers.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
+import '../../ui/social.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
 import 'category_bar.dart';
+import '../social/posts.dart' show PostsRailSection;
 import '../../brand/animated_webp.dart';
 import '../../brand/brand.dart';
 import '../../brand/wordmark.dart';
@@ -150,6 +152,7 @@ class HomeSection extends ConsumerWidget {
       'brand_spotlight' => s.obj('brand') == null ? const SizedBox.shrink() : _BrandSpotlight(brand: s.obj('brand')!, items: s.list('items'), title: title),
       'beauty_corner' => _BeautyCorner(title: title ?? ref.s('home.beautyCorner'), categories: s.list('categories'), items: s.list('items')),
       'looks_teaser' => _LooksTeaser(title: title, items: s.list('items')),
+      'posts' => PostsRailSection(section: s),
       'banner' => s.list('items').isEmpty ? const SizedBox.shrink() : _Hero(items: s.list('items').take(1).toList(), autoAdvance: Duration.zero),
       _ => const SizedBox.shrink(),
     };
@@ -174,22 +177,35 @@ class _Stories extends ConsumerWidget {
         itemBuilder: (context, i) {
           final st = items[i];
           final seen = st.flag('seen');
-          return PressableLink(
-            semanticLabel: st.str('title'),
-            loaderOverlay: false,
-            onTap: () => openStory(context, items, i),
-            child: SizedBox(
-              width: 68,
-              child: Column(children: [
-                Container(
+          final source = sourceOf(st);
+          final label = storyLabel(ref.s, st);
+          final ring = source == SocialSource.editorial
+              // Editorial bubbles keep today's look exactly.
+              ? Container(
                   width: 68,
                   height: 68,
                   padding: const EdgeInsets.all(2.5),
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: seen ? c.hairline : c.accent, width: 1.5)),
                   child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)),
-                ),
+                )
+              : SizedBox.square(
+                  dimension: 68,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Positioned.fill(child: SourceRing(source: source, seen: seen, child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)))),
+                    Positioned(right: -1, bottom: -1, child: SourceBadge(source)),
+                  ]),
+                );
+          return PressableLink(
+            key: ValueKey('story-${st.str('id')}'),
+            semanticLabel: source == SocialSource.editorial ? label : ref.s('social.storyFrom', {'name': label}),
+            loaderOverlay: false,
+            onTap: () => openStory(context, items, i),
+            child: SizedBox(
+              width: 68,
+              child: Column(children: [
+                Bump(value: st.list('items').length, scale: 0.12, child: ring),
                 const SizedBox(height: SwSpace.s2),
-                Text(st.str('title'), style: context.type.caption.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(label, style: context.type.caption.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
               ]),
             ),
           );

@@ -9,7 +9,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { palette, space, radii, fontSizes, lineHeights, letterSpacing, textStyles, durations, easings, springs, pressScale } from '../../../packages/design-tokens/src/index';
+import { palette, sourceGradients, space, radii, fontSizes, lineHeights, letterSpacing, textStyles, durations, easings, springs, pressScale } from '../../../packages/design-tokens/src/index';
 import { A_GEOMETRY, LOADER_PHASES, LOADER_LOOP_MS, LOADER_EASING, LOADER_SIZES, LOADER_STROKE, LOADER_STITCH_STROKE, LOADER_NEEDLE_RADIUS, BREATHE_SCALE, REDUCED_MOTION_PULSE } from '../../../packages/brand/src/loader';
 import { ROJ_ASSETS, ROJ_MOBILE_BASE } from '../../../packages/brand/src/roomofjeans';
 import { GOLD, GOLD_RAMP_BRIGHT, GOLD_RAMP_DEEP, WORDMARK_SWEEP_MS } from '../../../packages/brand/src/gold';
@@ -45,6 +45,7 @@ const dstr = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").re
   b += '\n  static const light = SwColors(\n' + keys.map((k) => `    ${k}: ${hex(palette[k].light)},`).join('\n') + '\n  );\n';
   b += '  static const dark = SwColors(\n' + keys.map((k) => `    ${k}: ${hex(palette[k].dark)},`).join('\n') + '\n  );\n';
   b += `\n  static SwColors lerp(SwColors a, SwColors b, double t) => SwColors(${keys.map((k) => `${k}: Color.lerp(a.${k}, b.${k}, t)!`).join(', ')});\n}\n\n`;
+  b += '/// Story-ring gradient stops per social source (same in both themes).\nabstract final class SwSourceGradients {\n' + Object.entries(sourceGradients).map(([k, v]) => `  static const ${k} = <Color>[${v.map(hex).join(', ')}];`).join('\n') + '\n}\n\n';
   b += '/// 8-pt grid.\nabstract final class SwSpace {\n' + Object.entries(space).map(([k, v]) => `  static const double s${String(k).replace('.', '_')} = ${v};`).join('\n') + '\n}\n\n';
   b += 'abstract final class SwRadius {\n' + Object.entries(radii).map(([k, v]) => `  static const double ${k} = ${v === 9999 ? 999 : v};`).join('\n') + '\n}\n\n';
   b += 'abstract final class SwFontSize {\n' + Object.entries(fontSizes).map(([k, v]) => `  static const double ${id(k.replace('2xl', 'x2l').replace('3xl', 'x3l').replace('4xl', 'x4l'))} = ${v};`).join('\n') + '\n}\n\n';

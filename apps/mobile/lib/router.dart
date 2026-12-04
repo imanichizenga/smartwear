@@ -26,6 +26,7 @@ import 'features/profile/profile_screen.dart';
 import 'features/profile/wholesale_screen.dart';
 import 'features/profile/wishlist_screen.dart';
 import 'features/search/search_screen.dart';
+import 'features/social/posts.dart';
 import 'features/shell/shell.dart';
 import 'features/shell/splash.dart';
 
@@ -136,6 +137,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (c, s) => ProductListScreen(category: s.pathParameters['slug'], title: s.uri.queryParameters['title'], params: s.uri.queryParameters),
       ),
+      GoRoute(path: '/posts', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const PostsScreen()),
+      GoRoute(path: '/post/:id', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => PostScreen(id: s.pathParameters['id']!)),
       GoRoute(
         path: '/collection/:slug',
         parentNavigatorKey: rootNavigatorKey,

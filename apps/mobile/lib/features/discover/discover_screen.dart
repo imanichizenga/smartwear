@@ -11,6 +11,7 @@ import '../../core/api.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
+import '../../ui/social.dart';
 import '../home/home_screen.dart' show ProductRail;
 import '../shared/nav.dart';
 
@@ -456,6 +457,10 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
           right: 88,
           bottom: bottom,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (sourceOf(widget.look) != SocialSource.editorial) ...[
+              _SourceChip(look: widget.look),
+              const SizedBox(height: SwSpace.s3),
+            ],
             if (widget.look.strN('caption') != null) Text(widget.look.str('caption'), style: context.type.displayS.copyWith(color: on.ink), maxLines: 3, overflow: TextOverflow.ellipsis),
             if (widget.look.strN('credit') != null) Padding(padding: const EdgeInsets.only(top: SwSpace.s1), child: Text(widget.look.str('credit'), style: context.type.caption.copyWith(color: on.muted))),
             if (products.isNotEmpty) ...[
@@ -471,6 +476,31 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
         ),
       ]),
     );
+  }
+}
+
+/// Frosted "badge · @handle · 2h" above a social clip's caption; opens the permalink when the server sends one.
+class _SourceChip extends ConsumerWidget {
+  const _SourceChip({required this.look});
+  final Json look;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final source = sourceOf(look);
+    final handle = look.obj('account')?.strN('handle');
+    final who = source == SocialSource.whatsapp ? ref.s('social.whatsapp') : (handle != null ? '@$handle' : ref.s('social.instagram'));
+    final ago = socialAgo(ref.s, look.strN('postedAt'));
+    final link = look.strN('permalink');
+    final chip = FrostedPill(
+      padding: const EdgeInsets.fromLTRB(3, 3, SwSpace.s3, 3),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        SourceBadge(source, size: 18, border: false),
+        const SizedBox(width: SwSpace.s2),
+        Flexible(child: Text(ago.isEmpty ? who : '$who · $ago', maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ]),
+    );
+    if (link == null) return chip;
+    return PressableLink(semanticLabel: ref.s('social.viewOnInstagram'), loaderOverlay: false, onTap: () => openPermalink(link), child: chip);
   }
 }
 

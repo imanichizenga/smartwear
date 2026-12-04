@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, ClipboardList, FolderTree, Gauge, Home, Image as ImageIcon, LayoutGrid, Map, MapPin, Megaphone, MessageCircle, Package,
+  AtSign, BarChart3, Boxes, ClipboardList, FolderTree, Gauge, Home, Image as ImageIcon, LayoutGrid, Map, MapPin, Megaphone, MessageCircle, Package,
   RotateCcw, Ruler, ScrollText, Settings, Star, Store, Tag, Ticket, Users, UsersRound, Bike, HandCoins, Wallet, type LucideIcon,
 } from 'lucide-react';
 
@@ -9,6 +9,8 @@ export interface NavItem {
   icon: LucideIcon;
   perm: string;
   keywords?: string;
+  /** Live count shown beside the label (e.g. social posts waiting for review). */
+  badge?: 'socialReview';
 }
 export interface NavGroup {
   label: string;
@@ -54,6 +56,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/marketing/home', label: 'Home layout', icon: Home, perm: 'marketing.manage', keywords: 'sections builder' },
       { href: '/marketing/looks', label: 'Looks & stories', icon: ImageIcon, perm: 'marketing.manage', keywords: 'feed reels' },
+      { href: '/marketing/social', label: 'Social', icon: AtSign, perm: 'marketing.manage', keywords: 'instagram whatsapp status reels posts review', badge: 'socialReview' },
       { href: '/marketing/promos', label: 'Promo codes', icon: Ticket, perm: 'marketing.manage', keywords: 'discounts coupons' },
       { href: '/marketing/campaigns', label: 'Campaigns', icon: Megaphone, perm: 'marketing.manage', keywords: 'push sms' },
     ],

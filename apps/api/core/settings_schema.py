@@ -432,6 +432,70 @@ class Search(BaseModel):
     blocklist: list[str] = Field([], description="Words that never appear in trending or suggestions")
 
 
+class MetaApp(BaseModel):
+    """One Meta App (developers.facebook.com/apps) serves both Instagram and WhatsApp."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    appId: str = ""
+    appSecret: str = ""
+    graphApiVersion: str = Field("v27.0", pattern=r"^v\d{2,3}\.\d$", description="Graph API version used for every Meta call")
+    webhookVerifyToken: str = Field("", description="Paste into the Meta console webhook settings; regenerate any time")
+
+
+class InstagramAutoPublish(BaseModel):
+    stories: bool = True
+    posts: bool = True
+    clips: bool = Field(False, description="Off: new clips wait in Admin → Social → Review")
+
+
+class SocialInstagram(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    enabled: bool = False
+    loginMode: Literal["instagram_login", "facebook_login"] = Field("instagram_login", description="Instagram Login: no Facebook Page needed (stories need Facebook Login)")
+    igUserId: str = ""
+    username: str = Field("", description="Filled by Test connection")
+    profilePictureUrl: str = ""
+    accessToken: str = ""
+    tokenExpiresAt: str | None = Field(None, description="Filled when connecting or refreshing")
+    pageId: str = Field("", description="Facebook Login only: the Page the Instagram account is linked to")
+    importStories: bool = True
+    importPosts: bool = True
+    importClips: bool = True
+    autoPublish: InstagramAutoPublish = InstagramAutoPublish()
+    pollPostsMinutes: int = Field(10, ge=2, le=240)
+    pollStoriesMinutes: int = Field(5, ge=2, le=60)
+    skipHashtag: str = Field("#noapp", description="Posts with this hashtag are never shown in the app")
+    productCodePattern: str = Field(r"#?ROJ-?(\d{3,6})", description="Regex; group 1 is matched to a product SKU or code")
+    showSourceLink: bool = Field(True, description="Show 'View on Instagram' in the app")
+
+    @field_validator("productCodePattern")
+    @classmethod
+    def _valid_regex(cls, v: str) -> str:
+        import re
+
+        try:
+            re.compile(v)
+        except re.error as e:
+            raise ValueError(f"Not a valid pattern: {e}") from e
+        return v
+
+
+class SocialWhatsApp(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    enabled: bool = False
+    wabaId: str = ""
+    phoneNumberId: str = ""
+    displayPhone: str = Field("", description="Filled by Test connection")
+    accessToken: str = Field("", description="Permanent System User token (whatsapp_business_messaging + whatsapp_business_management)")
+    staffNumbers: list[str] = Field([], description="Only these senders can post (E.164, e.g. +255712345678, or WhatsApp user IDs)")
+    defaultKind: Literal["status", "discover"] = "status"
+    statusHours: int = Field(24, ge=1, le=72)
+    autoPublish: bool = True
+    replyConfirmations: bool = True
+
+
 SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "storage.s3": StorageS3,
     "sms.beem": SmsBeem,
@@ -450,6 +514,9 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "localization": Localization,
     "loyalty": Loyalty,
     "search": Search,
+    "meta": MetaApp,
+    "social.instagram": SocialInstagram,
+    "social.whatsapp": SocialWhatsApp,
 }
 
 SECRET_FIELDS: dict[str, list[str]] = {
@@ -460,6 +527,9 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "push": ["expoAccessToken", "fcmServiceAccountJson", "apnsKeyP8"],
     "payments": ["snippeApiKey", "snippeWebhookSecret", "beemCheckoutApiKey", "beemCheckoutSecretKey", "beemCheckoutCallbackSecret"],
     "media": ["backgroundCleanup.apiKey"],
+    "meta": ["appSecret", "webhookVerifyToken"],
+    "social.instagram": ["accessToken"],
+    "social.whatsapp": ["accessToken"],
 }
 
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
@@ -475,6 +545,8 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "payments": ["cashOnDeliveryEnabled", "cashOnDeliveryMaxAmount", "mobileMoneyProvider", "cardProvider"],
     "loyalty": "*",
     "search": ["trending"],
+    "social.instagram": ["enabled", "username", "showSourceLink"],
+    "social.whatsapp": ["enabled"],
 }
 
 
@@ -495,4 +567,7 @@ INTEGRATIONS = [
     IntegrationMeta(group="maps.google", title="Google Maps Platform", description="Places Autocomplete (New), Geocoding and Routes — all proxied by the API.", consoleUrl="https://console.cloud.google.com/google/maps-apis", docsUrl="https://developers.google.com/maps/documentation", requiredFields=["serverApiKey"]),
     IntegrationMeta(group="push", title="Push notifications", description="Expo Push or FCM/APNs credentials.", consoleUrl="https://expo.dev/accounts", docsUrl="https://docs.expo.dev/push-notifications/overview/", requiredFields=["provider"]),
     IntegrationMeta(group="payments", title="Payments", description="Cash on delivery and mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halotel) via Snippe.", consoleUrl="https://snippe.sh/dashboard/payments/transactions", docsUrl="https://docs.snippe.sh/docs/2026-01-25/payments", requiredFields=[]),
+    IntegrationMeta(group="meta", title="Meta App", description="One app for Instagram and WhatsApp: App ID, App secret (signs webhooks) and the webhook verify token.", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://business.facebook.com/settings", requiredFields=["appId", "appSecret"]),
+    IntegrationMeta(group="social.instagram", title="Instagram", description="Posts → Home 'From our Instagram', Reels → Discover, Stories → the Stories row (red ring).", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://developers.facebook.com/docs/instagram-platform", requiredFields=["igUserId", "accessToken"]),
+    IntegrationMeta(group="social.whatsapp", title="WhatsApp Business", description="Photos and videos staff send to the shop's number become WhatsApp status (green ring) or Discover clips.", consoleUrl="https://business.facebook.com/settings/system-users", docsUrl="https://developers.facebook.com/docs/whatsapp/cloud-api", requiredFields=["phoneNumberId", "accessToken"]),
 ]

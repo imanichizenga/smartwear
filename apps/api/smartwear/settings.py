@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "delivery",
     "marketing",
     "notifications",
+    "social",
 ]
 
 MIDDLEWARE = [

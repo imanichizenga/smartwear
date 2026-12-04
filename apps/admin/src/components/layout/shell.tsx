@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import { DropdownMenu } from 'radix-ui';
 import { ChevronsLeft, LogOut, Menu, Monitor, Moon, Search, Sun, X } from 'lucide-react';
@@ -22,6 +23,9 @@ function isActive(path: string, href: string) {
 
 function Sidebar({ groups, collapsed, onToggle, onNavigate }: { groups: NavGroup[]; collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
   const path = usePathname();
+  const wantsSocial = groups.some((g) => g.items.some((i) => i.badge === 'socialReview'));
+  const social = useQuery({ queryKey: ['social-overview'], queryFn: () => api<{ review: number }>('/admin/social/overview'), enabled: wantsSocial, refetchInterval: 120_000, staleTime: 60_000 });
+  const badgeFor = (b?: string) => (b === 'socialReview' ? (social.data?.review ?? 0) : 0);
   return (
     <nav aria-label="Main" className="flex h-full flex-col">
       <div className={cn('flex h-16 shrink-0 items-center gap-3 px-5', collapsed && 'justify-center px-0')}>
@@ -36,6 +40,7 @@ function Sidebar({ groups, collapsed, onToggle, onNavigate }: { groups: NavGroup
               {g.items.map((it) => {
                 const active = isActive(path, it.href);
                 const Icon = it.icon;
+                const count = badgeFor(it.badge);
                 return (
                   <li key={it.href}>
                     <AppLink
@@ -51,7 +56,8 @@ function Sidebar({ groups, collapsed, onToggle, onNavigate }: { groups: NavGroup
                       )}
                     >
                       {!collapsed && <span className="truncate">{it.label}</span>}
-                      {active && !collapsed && <span className="ml-auto size-1.5 rounded-full bg-accent" aria-hidden />}
+                      {count > 0 && !collapsed && <span className="ml-auto rounded-full bg-accent-soft px-1.5 text-[11px] font-semibold tabular text-ink" aria-label={`${count} to review`}>{count}</span>}
+                      {active && !collapsed && count === 0 && <span className="ml-auto size-1.5 rounded-full bg-accent" aria-hidden />}
                     </AppLink>
                   </li>
                 );

@@ -32,6 +32,19 @@ export const palette = {
   mapRing: { light: '#FFFFFF', dark: '#FFFFFF' },
   mapRoute: { light: '#0B0B0C', dark: '#F5F2EC' },
   mapRouteSecondary: { light: '#B8955A', dark: '#D1B07A' },
+  // Social sources — ONLY for story rings, the tiny source badges and the viewer progress accent (never buttons/text).
+  // Solid fallbacks; the gradients are in `sourceGradients` below.
+  instagramRing: { light: '#E1306C', dark: '#E1306C' },
+  whatsappRing: { light: '#25D366', dark: '#25D366' },
+} as const;
+
+/**
+ * Story-ring gradients per source. Instagram is red-dominant like its story rings: the magenta-red stop is repeated so it
+ * fills the largest arc. Same in light and dark.
+ */
+export const sourceGradients = {
+  instagramRing: ['#FEDA75', '#FA7E1E', '#D62976', '#D62976', '#D62976', '#962FBF'],
+  whatsappRing: ['#25D366', '#128C7E'],
 } as const;
 
 export type ColorToken = keyof typeof palette;

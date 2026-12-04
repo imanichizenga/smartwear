@@ -10,6 +10,8 @@ import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
 import { ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
 import { PLink } from '@/components/ui/plink';
 import { openStories } from '@/components/home/stories';
+import { PostsSection } from '@/components/social/posts';
+import { SourceBadge, SourceRing, sourceOf, storyLabel } from '@/components/social/social';
 import { SwImage } from '@/components/ui/sw-image';
 import { api } from '@/lib/api';
 import { useHome, useNow, usePending, useReducedMotion, useT, useWishlist } from '@/lib/hooks';
@@ -135,6 +137,8 @@ function HomeSection({ s, t }: { s: Json; t: (k: string, v?: Record<string, stri
       return obj(s, 'brand') ? <BrandSpotlight brand={obj(s, 'brand')!} items={items} title={title} /> : null;
     case 'beauty_corner':
       return items.length ? <BeautyCorner title={title ?? t('home.beautyCorner')} categories={list(s, 'categories')} items={items} /> : null;
+    case 'posts':
+      return items.length ? <PostsSection s={s} /> : null;
     case 'looks_teaser':
       return items.length ? <LooksTeaser title={title ?? t('looks.shopThisLook')} items={items} /> : null;
     default:
@@ -190,19 +194,36 @@ export function RailWithArrows({ items, cardWidth = 156 }: { items: Json[]; card
 /* ------------------------------------------------------------------ stories */
 
 function Stories({ items }: { items: Json[] }) {
+  const t = useT();
   if (!items.length) return null;
   return (
     <div className="sw-rail gap-4 px-5 pt-3 md:px-0 md:pt-6">
-      {items.map((st, i) => (
-        <button key={str(st, 'id')} type="button" onClick={() => openStories(items, i)} className="press flex w-[68px] flex-col items-center md:w-[84px]" aria-label={str(st, 'title')}>
-          <span className="block size-[68px] rounded-full p-[2.5px] md:size-[84px]" style={{ border: `1.5px solid ${flag(st, 'seen') ? 'var(--sw-hairline)' : 'var(--sw-accent)'}` }}>
-            <span className="block h-full w-full overflow-hidden rounded-full">
-              <SwImage media={obj(st, 'cover')} aspect={1} rounded="rounded-full" sizes="168px" />
-            </span>
-          </span>
-          <span className="t-caption mt-2 w-full truncate text-center text-ink">{str(st, 'title')}</span>
-        </button>
-      ))}
+      {items.map((st, i) => {
+        const source = sourceOf(st);
+        const label = storyLabel(t, st);
+        const seen = flag(st, 'seen');
+        return (
+          <button key={str(st, 'id')} type="button" onClick={() => openStories(items, i)} className="press flex w-[68px] flex-col items-center md:w-[84px]" aria-label={source === 'editorial' ? label : t('social.storyFrom', { name: label })}>
+            {source === 'editorial' ? (
+              <span className="block size-[68px] rounded-full p-[2.5px] md:size-[84px]" style={{ border: `1.5px solid ${seen ? 'var(--sw-hairline)' : 'var(--sw-accent)'}` }}>
+                <span className="block h-full w-full overflow-hidden rounded-full">
+                  <SwImage media={obj(st, 'cover')} aspect={1} rounded="rounded-full" sizes="168px" />
+                </span>
+              </span>
+            ) : (
+              <span className="relative block size-[68px] md:size-[84px]">
+                <SourceRing source={source} seen={seen} className="h-full w-full">
+                  <span className="block h-full w-full overflow-hidden rounded-full">
+                    <SwImage media={obj(st, 'cover')} aspect={1} rounded="rounded-full" sizes="168px" />
+                  </span>
+                </SourceRing>
+                <SourceBadge source={source} className="absolute -bottom-px -right-px" />
+              </span>
+            )}
+            <span className="t-caption mt-2 w-full truncate text-center text-ink">{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

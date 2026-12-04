@@ -20,6 +20,7 @@ interface Dashboard {
   pendingWholesale: number;
   pendingReviews: number;
   products: number;
+  social?: { instagramFailing: boolean; instagramMessage: string | null; review: number; failed: number };
 }
 
 function delta(now: number, before: number) {
@@ -48,7 +49,12 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader eyebrow={greeting} title="Today at SmartWear" />
-      {(d.needsRider > 0 || d.pendingWholesale > 0 || d.pendingReviews > 0) && (
+      {d.social?.instagramFailing && (
+        <AppLink href="/settings/social.instagram" icon={<AlertTriangle strokeWidth={1.5} />} className="mb-3 flex h-auto min-h-10 w-full rounded-sm bg-danger-soft px-3 py-2 text-[13px] font-semibold text-danger">
+          Instagram import is failing — {d.social.instagramMessage ?? 'reconnect Instagram'}
+        </AppLink>
+      )}
+      {(d.needsRider > 0 || d.pendingWholesale > 0 || d.pendingReviews > 0 || (d.social?.review ?? 0) > 0) && (
         <div className="mb-6 flex flex-wrap gap-2">
           {d.needsRider > 0 && (
             <AppLink href="/dispatch" icon={<AlertTriangle strokeWidth={1.5} />} className="h-9 rounded-sm bg-warning-soft px-3 text-[13px] font-semibold text-warning">
@@ -58,6 +64,11 @@ export default async function DashboardPage() {
           {d.pendingWholesale > 0 && (
             <AppLink href="/customers?tab=wholesale" icon={<ArrowUpRight strokeWidth={1.5} />} className="h-9 rounded-sm bg-accent-soft px-3 text-[13px] font-semibold">
               {d.pendingWholesale} wholesale {d.pendingWholesale === 1 ? 'application' : 'applications'}
+            </AppLink>
+          )}
+          {(d.social?.review ?? 0) > 0 && (
+            <AppLink href="/marketing/social?status=pending" icon={<ArrowUpRight strokeWidth={1.5} />} className="h-9 rounded-sm bg-accent-soft px-3 text-[13px] font-semibold">
+              {d.social!.review} social {d.social!.review === 1 ? 'post' : 'posts'} to review
             </AppLink>
           )}
           {d.pendingReviews > 0 && (

@@ -11,6 +11,7 @@ import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLin
 import { openSheet, toast } from '@/components/ui/overlay';
 import { StreamVideo } from '@/components/ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
+import { FrostedPill, SourceBadge, socialAgo, sourceOf } from '@/components/social/social';
 import { api } from '@/lib/api';
 import { usePending, useT } from '@/lib/hooks';
 import { useBrand } from '@/lib/brand';
@@ -255,6 +256,7 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
         <Action icon={<Icon icon={Ic.share2} size={26} />} label={t('common.share')} onPress={() => void share()} />
       </div>
       <div className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] left-5 right-[88px] md:bottom-6" onClick={(e) => e.stopPropagation()}>
+        {sourceOf(look) !== 'editorial' && <SourceChip look={look} />}
         {strN(look, 'caption') && <p className="t-display-s line-clamp-3 text-ink">{str(look, 'caption')}</p>}
         {strN(look, 'credit') && <p className="t-caption mt-1 text-muted">{str(look, 'credit')}</p>}
         {products.length > 0 && (
@@ -277,6 +279,23 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
       </div>
     </div>
   );
+}
+
+/** Frosted "badge · @handle · 2h" above a social clip's caption; links to the permalink when the server sends one. */
+function SourceChip({ look }: { look: Json }) {
+  const t = useT();
+  const source = sourceOf(look);
+  const handle = strN(obj(look, 'account') ?? {}, 'handle');
+  const who = source === 'whatsapp' ? t('social.whatsapp') : handle ? `@${handle}` : t('social.instagram');
+  const ago = socialAgo(t, strN(look, 'postedAt'));
+  const chip = (
+    <FrostedPill className="mb-3 py-1 pl-1 pr-3">
+      <SourceBadge source={source} size={18} border={false} />
+      {ago ? `${who} · ${ago}` : who}
+    </FrostedPill>
+  );
+  const link = strN(look, 'permalink');
+  return link ? <a href={link} target="_blank" rel="noreferrer" aria-label={t('social.viewOnInstagram')} className="inline-block">{chip}</a> : chip;
 }
 
 function Action({ icon, label, aria, onPress }: { icon: React.ReactNode; label: string; aria?: string; onPress: () => unknown }) {

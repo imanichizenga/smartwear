@@ -20,4 +20,8 @@ app.conf.beat_schedule = {
     "abandoned-payments": {"task": "commerce.tasks.expire_unpaid_orders", "schedule": 300.0},
     "reconcile-snippe": {"task": "commerce.tasks.reconcile_snippe_payments", "schedule": 120.0},
     "reconcile-snippe-payouts": {"task": "commerce.tasks.reconcile_snippe_payouts", "schedule": 300.0},
+    # Instagram / WhatsApp: the dispatcher runs each sync when its admin-set interval has passed, and expires stories.
+    "social-dispatch": {"task": "social.tasks.dispatch", "schedule": 60.0},
+    "social-deleted": {"task": "social.tasks.detect_deleted", "schedule": crontab(minute=25)},
+    "social-tokens": {"task": "social.tasks.refresh_tokens", "schedule": crontab(minute=10, hour=4)},
 }
