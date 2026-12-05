@@ -1,6 +1,26 @@
 # ROOM OF JEANS — CATEGORIES MENU IN THE HOME HEADER (fix prompt)
 
-> Paste this into the coding agent working in `imanichizenga/smartwear`. Written against `main` at `1f4f56c` (Dec 5, 2026). Scope: **only the Home header and how categories are opened**, in the Flutter app (`apps/mobile`) and the customer web app (`apps/web`), plus the small API/admin pieces listed. Do not touch anything else. Reference mock-up: `docs/prompts/assets/header-categories-menu.png`.
+> Paste this into the coding agent working in `imanichizenga/smartwear`. Written against `main` at `1f4f56c` (Dec 5, 2026). Scope: **only the Home header and how categories are opened**, in the Flutter app (`apps/mobile`) and the customer web app (`apps/web`), plus the small API/admin pieces listed. Do not touch anything else.
+
+---
+
+## START HERE: LOOK AT THE MOCK-UP FIRST
+
+**Before reading further, open the image `docs/prompts/assets/header-categories-menu.png` with your Read tool and study it.** It is the visual spec for this task. Match its layout, proportions, grouping and states. Where this text and the image disagree, the text wins on behaviour and the image wins on look.
+
+What each panel shows (left to right):
+
+1. **"1 · Today"**: the current header. The bell (circled in red) is removed. The chips row (dashed outline) under the header is removed from Home.
+2. **"2 · New header"**: logo + gold wordmark, then the wishlist heart with its count, then the **hanger button with a tiny ⌄ caret** (dashed outline) where the bell was. The stories row now sits directly under the header. The **Profile tab carries a small gold dot** for unread notifications.
+3. **"3 · Tap the hanger"** (gold frame = the main design):
+   - the button turns into a **black circle with an ×**, and the page dims slightly;
+   - a **floating rounded card** grows from the top-right under the button;
+   - it has a small caps label "SHOP BY CATEGORY", then row groups split by thin dividers: **Women ›, Men ›, Kids ›** | **Shoes, Bags, Accessories, Beauty ›** | **New in, Sale, All categories**;
+   - each row has a line icon on the left; the **›** appears only on categories that have subcategories;
+   - the "Shoes" row shows the pressed state: its icon is replaced by **our gold loader** while the list loads.
+4. **"4 · Tap 'Women ›'"**: the menu has closed and the **existing subcategory drawer** is open (title "Women", ×, 3-column image grid, New in / Best sellers / Sale chips, black "View all Women →" button).
+
+The strip at the bottom compares the chosen **hanger + ⌄ icon** (recommended, implement this) with a "Shop ⌄" pill (**not** chosen; it squeezes the wordmark on 360 dp phones).
 
 ---
 
