@@ -335,7 +335,7 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
             {item.error && <p className="rounded-sm bg-danger-soft px-3 py-2 text-[13px] text-danger">{item.error}</p>}
             {item.kind !== 'story' && (
               <div className="flex items-center justify-between gap-3 rounded-sm border border-hairline px-3 py-2 text-[13px]">
-                <span className="text-muted">{item.kind === 'clip' ? 'Shown in Discover' : 'Shown on Home → From our Instagram'}</span>
+                <span className="text-muted">{item.kind === 'clip' ? 'Shown in Discover' : 'Shown on Home → posts rail'}</span>
                 <ActionButton size="sm" variant="ghost" icon={<ArrowLeftRight strokeWidth={1.5} />} onAction={() => patch({ kind: item.kind === 'clip' ? 'post' : 'clip' }, item.kind === 'clip' ? 'Moved to posts' : 'Moved to clips')}>
                   Move to {item.kind === 'clip' ? 'posts' : 'clips'}
                 </ActionButton>

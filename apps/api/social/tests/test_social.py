@@ -271,7 +271,7 @@ def test_public_payloads_are_additive(configured, ingest, fake_meta, api, custom
 
     HomeSection.objects.all().delete()  # migrations add their own sections
     HomeSection.objects.create(type="stories", sort_order=0, config={})
-    HomeSection.objects.create(type="posts", sort_order=1, title="From our Instagram", config={"limit": 5})
+    HomeSection.objects.create(type="posts", sort_order=1, title="Our posts", config={"limit": 5})
     fake_meta.media = [ig("C1", mtype="CAROUSEL_ALBUM", caption="Carousel", children=[{"id": "a", "media_type": "IMAGE", "media_url": "https://scontent.cdninstagram.com/a.jpg"}, {"id": "b", "media_type": "IMAGE", "media_url": "https://scontent.cdninstagram.com/b.jpg"}])]
     fake_meta.stories = [ig("S1", product="STORY")]
     sync_media()

@@ -11,16 +11,11 @@ const WEB = process.env.WEB_URL ?? 'http://localhost:3001';
 test.describe('customer web', () => {
   test.use({ viewport: { width: 390, height: 844 }, baseURL: WEB });
 
-  test('Home shows the Instagram posts rail after the hero and opens a post', async ({ page }) => {
+  test('Home shows the social posts rail (no heading, source-coloured cards) and opens a post', async ({ page }) => {
     await page.goto('/');
-    const heading = page.getByRole('heading', { name: 'From our Instagram' });
-    await expect(heading).toBeVisible({ timeout: 30_000 });
-    // The rail sits right after the hero.
-    const order = await page.evaluate(() => {
-      const h = [...document.querySelectorAll('h2')].map((x) => x.textContent ?? '');
-      return h.findIndex((x) => x.includes('From our Instagram'));
-    });
-    expect(order).toBeGreaterThanOrEqual(0);
+    // No "From our Instagram" heading any more: the rail is a labelled region whose cards carry their source's colours.
+    await expect(page.getByRole('region', { name: 'Our posts' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('From our Instagram')).toHaveCount(0);
     const card = page.locator('a[href^="/post/"]').first();
     const href = await card.getAttribute('href');
     await card.click();

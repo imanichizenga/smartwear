@@ -642,7 +642,6 @@ export const en = {
   'social.slides': 'Slide {{index}} of {{count}}',
   'social.carousel': 'Carousel post, {{count}} photos',
   'social.inThisPost': 'In this post',
-  'social.moreFromInstagram': 'More from our Instagram',
   'social.posts.title': 'Our posts',
   'social.posts.empty': 'New posts are on their way.',
   'social.post.notFound': 'This post is no longer available.',

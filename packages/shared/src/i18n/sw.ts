@@ -326,7 +326,6 @@ export const sw: Partial<Record<keyof typeof en, string>> = {
   'social.slides': 'Picha {{index}} kati ya {{count}}',
   'social.carousel': 'Chapisho lenye picha {{count}}',
   'social.inThisPost': 'Katika chapisho hili',
-  'social.moreFromInstagram': 'Zaidi kutoka Instagram yetu',
   'social.posts.title': 'Machapisho yetu',
   'social.posts.empty': 'Machapisho mapya yanakuja.',
   'social.post.notFound': 'Chapisho hili halipatikani tena.',
