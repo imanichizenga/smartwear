@@ -20,13 +20,26 @@ const _prefStyle = 'sw.categoryBarStyle';
 /// Opens a category's product list: prefetch the first page (≤1.5 s, while the tapped control shows the gold
 /// loader), then push. Returns once the route is on its way, so the control comes back to normal.
 Future<void> openCategory(BuildContext context, WidgetRef ref, {required String slug, required String title, Map<String, String> params = const {}}) async {
+  await prefetchCategory(ref, slug, params: params);
+  if (!context.mounted) return;
+  unawaited(context.push(categoryLocation(slug, title, params)));
+}
+
+/// The first page of a category's list, waited for ≤1.5 s (the header menu shows its loader meanwhile).
+Future<void> prefetchCategory(WidgetRef ref, String slug, {Map<String, String> params = const {}}) async {
   try {
     await ref.read(productListProvider(categoryQuery(slug, params: params)).future).timeout(const Duration(milliseconds: 1500));
   } catch (_) {
     // Slow or offline: the list page shows its own skeleton / error.
   }
-  if (!context.mounted) return;
-  unawaited(context.push(Uri(path: '/c/$slug', queryParameters: {'title': title, ...params}).toString()));
+}
+
+String categoryLocation(String slug, String title, [Map<String, String> params = const {}]) => Uri(path: '/c/$slug', queryParameters: {'title': title, ...params}).toString();
+
+/// Style the inline category row was last shown in (`menu` = none), so the cold-start skeleton matches.
+void rememberCategoryBarStyle(WidgetRef ref, String style) {
+  final prefs = ref.read(prefsProvider);
+  if (prefs.getString(_prefStyle) != style) prefs.setString(_prefStyle, style);
 }
 
 /// Home's compact category row, right under the header. `chips` (default): 36 dp rounded pills, "All" first;
@@ -250,7 +263,10 @@ class CategoryBarSkeleton extends ConsumerWidget {
   const CategoryBarSkeleton({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final circles = ref.read(prefsProvider).getString(_prefStyle) == 'circles';
+    final style = ref.read(prefsProvider).getString(_prefStyle);
+    // Menu (the default) has no inline row: the stories skeleton sits right under the header.
+    if (style != 'chips' && style != 'circles') return const SizedBox.shrink();
+    final circles = style == 'circles';
     const widths = [56.0, 84.0, 72.0, 96.0, 80.0, 88.0];
     return SizedBox(
       height: circles ? 84 : 52,

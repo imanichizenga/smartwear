@@ -99,7 +99,17 @@ export function DiscoverScreen() {
       ) : (
         <div ref={scroller} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain scrollbar-none" aria-label={t('tab.discover')}>
           {items.map((l, i) => (
-            <section key={str(l, 'id')} className="relative flex h-full snap-start snap-always items-center justify-center md:py-4">
+            <section key={str(l, 'id')} className="relative flex h-full snap-start snap-always items-center justify-center md:overflow-hidden md:py-2">
+              {/* Desktop: the look fills the height (9:16) and its own photo, blurred, fills the sides — a theatre, not
+                  a small card on an empty page. */}
+              {Math.abs(i - index) <= 1 && (
+                <div aria-hidden className="pointer-events-none absolute inset-0 hidden md:block">
+                  <div className="absolute inset-[-8%] scale-110 opacity-75 blur-3xl saturate-150 dark:opacity-50">
+                    <SwImage media={obj(l, 'media')} aspect={null} rounded="" sizes="200px" />
+                  </div>
+                  <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 30%, color-mix(in srgb, var(--sw-canvas) 55%, transparent) 100%)' }} />
+                </div>
+              )}
               {Math.abs(i - index) <= 2 ? <LookPage look={l} active={visible && i === index} near={Math.abs(i - index) === 1} /> : <div className="h-full w-full md:aspect-[9/16] md:w-auto" />}
             </section>
           ))}
@@ -118,7 +128,7 @@ export function DiscoverScreen() {
 
 function DiscoverSkeleton() {
   return (
-    <div className="relative h-full md:mx-auto md:my-4 md:aspect-[9/16] md:h-[calc(100%-32px)] md:overflow-hidden md:rounded-md">
+    <div className="relative h-full md:mx-auto md:my-2 md:aspect-[9/16] md:h-[calc(100%-16px)] md:overflow-hidden md:rounded-md">
       <SkeletonLoader />
       <Skeleton h="100%" r={0} className="absolute inset-0" />
       <div className="absolute bottom-[calc(108px+env(safe-area-inset-bottom))] right-3 flex flex-col gap-5 md:bottom-6">
@@ -194,8 +204,8 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden md:aspect-[9/16] md:w-auto md:rounded-md" onClick={onTap}>
-      <SwImage media={media} aspect={null} rounded="" sizes="(min-width:768px) 480px, 100vw" priority={active} />
+    <div className="relative h-full w-full overflow-hidden md:aspect-[9/16] md:w-auto md:rounded-md md:shadow-[0_30px_80px_rgba(0,0,0,.28)]" onClick={onTap}>
+      <SwImage media={media} aspect={null} rounded="" sizes="(min-width:768px) 600px, 100vw" priority={active} />
       {isVideo && videoUrl && !failed && (
         <StreamVideo
           ref={video}

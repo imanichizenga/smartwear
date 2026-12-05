@@ -5,6 +5,8 @@ from . import views as v
 urlpatterns = [
     path("push-tokens", v.PushTokenView.as_view()),
     path("me/notifications", v.InboxView.as_view()),
+    path("me/notifications/unread-count", v.UnreadCountView.as_view()),
+    path("notifications/unread-count", v.UnreadCountView.as_view()),
     path("chat/threads", v.ThreadsView.as_view()),
     path("chat/support", v.SupportHubView.as_view()),
     path("chat/threads/<uuid:tid>/messages", v.ThreadMessagesView.as_view()),

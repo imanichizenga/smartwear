@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { setUnread } from '@/lib/unread';
+import { useEffect, useRef, useState } from 'react';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showPlacePicker } from '@/components/checkout/place-picker';
@@ -525,11 +526,16 @@ export function NotificationsScreen() {
   const [settings, setSettings] = useState(false);
   const q = useQuery({ queryKey: ['me', 'inbox'], queryFn: () => api.get<Json>('/me/notifications'), enabled: signedIn });
   const unread = int(q.data, 'unread');
+  // The Profile dot and row badge follow the inbox's exact number.
+  useEffect(() => {
+    if (q.data) setUnread(qc, unread);
+  }, [q.data, unread, qc]);
   const markRead = async (ids?: string[]) => {
     const cur = q.data;
     if (cur) qc.setQueryData(['me', 'inbox'], { ...cur, items: list(cur, 'items').map((n) => (!ids || ids.includes(str(n, 'id')) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)), unread: ids ? Math.max(0, unread - ids.length) : 0 });
     try {
-      await api.post('/me/notifications', ids ? { ids } : { all: true });
+      const r = await api.post<Json>('/me/notifications', ids ? { ids } : { all: true });
+      if (typeof r?.unread === 'number') setUnread(qc, r.unread);
     } catch (e) {
       if (cur) qc.setQueryData(['me', 'inbox'], cur);
       toast(errorMessage(e, t), { error: true });

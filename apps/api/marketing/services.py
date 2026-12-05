@@ -184,6 +184,9 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
 
 
 QUICK_FILTERS = ("new_in", "best_sellers", "sale")
+BAR_STYLES = ("menu", "chips", "circles")  # menu (default): no inline row; the items feed the Home header's categories menu
+MENU_LINKS = ("new_in", "sale", "all_categories")
+DEPARTMENTS = ("women", "men", "kids")
 
 
 def _bar_node(n: dict) -> dict:
@@ -221,12 +224,48 @@ def category_bar(cfg: dict, locale: str) -> dict[str, Any]:
     items = [_bar_node(n) for n in (prune(x) for x in picked) if n]
     quick = cfg.get("quickFilters")
     return {
-        "style": cfg.get("style") if cfg.get("style") in ("chips", "circles") else "chips",
+        "style": cfg.get("style") if cfg.get("style") in BAR_STYLES else "menu",
+        "menuGroups": menu_groups(cfg, items, locale),
         "showAll": cfg.get("showAll", True) is not False,
         "showLabel": bool(cfg.get("showLabel")),
         "quickFilters": [q for q in (quick if isinstance(quick, list) else QUICK_FILTERS) if q in QUICK_FILTERS],
         "items": items,
     }
+
+
+def menu_groups(cfg: dict, items: list[dict], locale: str) -> list[dict]:
+    """The header menu's groups, in order: {label, items: [{kind: category, …node} | {kind: link, key}]}.
+    Admin's `menuGroups` ([{label, labelSw, categoryIds}]) + `menuLinks`; by default departments (Women, Men, Kids),
+    then the other roots, then the quick links. A category not placed in any admin group is appended to the last
+    category group, so nothing silently disappears."""
+    by_id = {n["id"]: n for n in items}
+    links = cfg.get("menuLinks")
+    links = [k for k in (links if isinstance(links, list) else MENU_LINKS) if k in MENU_LINKS]
+    groups: list[dict] = []
+    conf = cfg.get("menuGroups")
+    if isinstance(conf, list) and conf:
+        placed: set[str] = set()
+        for g in conf:
+            if not isinstance(g, dict):
+                continue
+            ids = [i for i in (g.get("categoryIds") or []) if i in by_id and i not in placed]
+            placed.update(ids)
+            label = (g.get("labelSw") if locale == "sw" and g.get("labelSw") else g.get("label")) or None
+            groups.append({"label": label, "items": [{"kind": "category", **by_id[i]} for i in ids]})
+        rest = [n for n in items if n["id"] not in placed]
+        if rest:
+            if groups:
+                groups[-1]["items"].extend({"kind": "category", **n} for n in rest)
+            else:
+                groups.append({"label": None, "items": [{"kind": "category", **n} for n in rest]})
+    else:
+        dept = sorted((n for n in items if n["slug"].lower() in DEPARTMENTS), key=lambda n: DEPARTMENTS.index(n["slug"].lower()))
+        other = [n for n in items if n["slug"].lower() not in DEPARTMENTS]
+        groups = [{"label": None, "items": [{"kind": "category", **n} for n in g]} for g in (dept, other)]
+    groups = [g for g in groups if g["items"]]
+    if links:
+        groups.append({"label": None, "items": [{"kind": "link", "key": k} for k in links]})
+    return groups
 
 
 def banner_out(b: Banner, locale: str = "en") -> dict:

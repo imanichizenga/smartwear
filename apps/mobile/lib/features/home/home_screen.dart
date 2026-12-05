@@ -13,6 +13,7 @@ import '../../ui/kit.dart';
 import '../../ui/social.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
+import 'categories_menu.dart';
 import 'category_bar.dart';
 import '../social/posts.dart' show PostsRailSection;
 import '../../brand/animated_webp.dart';
@@ -35,10 +36,14 @@ class HomeScreen extends ConsumerWidget {
             const _HomeHeader(),
             ...home.when(
               // Sections rise in, top to bottom, the first time Home builds (and as later ones scroll into view).
-              data: (h) => [
+              data: (h) {
+                final bar = h.list('sections').where((s) => s.str('type') == 'category_bar').firstOrNull;
+                rememberCategoryBarStyle(ref, bar?.str('style', 'menu') ?? 'none');
+                return [
                 for (final (i, s) in h.list('sections').indexed)
                   SliverToBoxAdapter(child: Reveal(key: ValueKey(s.str('id')), index: i.clamp(0, 4), offset: 18, child: HomeSection(section: s))),
-              ],
+                ];
+              },
               loading: () => [const SliverToBoxAdapter(child: _HomeSkeleton())],
               error: (e, _) => [
                 SliverFillRemaining(hasScrollBody: false, child: Center(child: LoadError(error: e, onRetry: () => ref.invalidate(homeProvider)))),
@@ -62,7 +67,8 @@ class _HomeHeader extends ConsumerWidget {
       pinned: true,
       toolbarHeight: 56,
       backgroundColor: context.sw.canvas.withValues(alpha: 0.94),
-      // Logo + wordmark on the left; wishlist (with its count) and notifications on the right.
+      // Logo + wordmark on the left; wishlist (with its count) and the categories menu (hanger) on the right.
+      // Notifications live in Profile (the tab carries a dot while anything is unread).
       centerTitle: false,
       automaticallyImplyLeading: false,
       titleSpacing: SwSpace.s4,
@@ -72,7 +78,7 @@ class _HomeHeader extends ConsumerWidget {
       ]),
       actions: [
         const _WishlistButton(),
-        SwIconButton(icon: Ic.bell, semanticLabel: ref.s('notifications.title'), onPressed: () => context.push('/notifications')),
+        const CategoriesMenuButton(key: ValueKey('categories-menu-button')),
         const SizedBox(width: SwSpace.s2),
       ],
     );
@@ -136,7 +142,8 @@ class HomeSection extends ConsumerWidget {
     final s = section;
     final title = s.strN('title');
     return switch (s.str('type')) {
-      'category_bar' => CategoryBar(section: s),
+      // Menu (default): the categories live in the header's hanger menu; chips / circles bring the row back.
+      'category_bar' => s.str('style', 'menu') == 'menu' ? const SizedBox.shrink() : CategoryBar(section: s),
       'stories' => _Stories(items: s.list('items')),
       'hero' => _Hero(items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
       'new_in' || 'product_rail' || 'recently_viewed' => s.list('items').isEmpty
@@ -676,7 +683,7 @@ class _HomeSkeleton extends StatelessWidget {
   const _HomeSkeleton();
   @override
   Widget build(BuildContext context) {
-    // Same rhythm as the real top of Home: category bar (pills or circles, as last shown), stories, hero.
+    // Same rhythm as the real top of Home: category bar (only if it was last shown inline), stories, hero.
     return SkeletonLoading(top: 260, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const CategoryBarSkeleton(),
       Padding(

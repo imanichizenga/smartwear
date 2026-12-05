@@ -14,6 +14,8 @@ import { Bump } from '../ui/kit';
 import { LinkPendingIcon, NavLink } from '../ui/nav-link';
 import { PendingSwap } from '../ui/button';
 import { restoreTabScroll } from './tab-fade';
+import { CategoriesMenuButton } from '../home/categories-menu';
+import { useUnread } from '@/lib/unread';
 
 const TABS: { href: string; icon: IconType; key: string }[] = [
   { href: '/', icon: Ic.house, key: 'tab.home' },
@@ -23,6 +25,11 @@ const TABS: { href: string; icon: IconType; key: string }[] = [
   { href: '/profile', icon: Ic.user, key: 'tab.profile' },
 ];
 const tabIndex = (p: string) => (p === '/' ? 0 : TABS.findIndex((t, i) => i > 0 && (p === t.href || p.startsWith(`${t.href}/`))));
+
+/** 6 px accent dot (unread notifications on Profile), scaling in and out like the badges. */
+function Dot({ on, className }: { on: boolean; className?: string }) {
+  return <span aria-hidden data-unread-dot={on} className={cn('pointer-events-none absolute size-1.5 rounded-full bg-accent transition-transform duration-[240ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]', className)} style={{ transform: on ? 'scale(1)' : 'scale(0)' }} />;
+}
 
 function Badge({ n, className }: { n: number; className?: string }) {
   return (
@@ -40,6 +47,7 @@ export function TabBar() {
   const pathname = usePathname();
   const i = tabIndex(pathname);
   const bag = int(useCart().data, 'itemCount');
+  const unread = useUnread();
   // The tapped tab lights up at once, even while its page is still on the way (as the app's bar does): the shopper
   // sees the tap landed. Tied to the page it was tapped on, so it gives way to the route as soon as that changes.
   const [tapped, setTapped] = useState<{ on: string; k: number } | null>(null);
@@ -70,7 +78,7 @@ export function TabBar() {
               key={tab.href}
               href={tab.href}
               aria-current={k === i ? 'page' : undefined}
-              aria-label={k === 3 && bag > 0 ? `${t(tab.key)}, ${bag} items` : t(tab.key)}
+              aria-label={[k === 3 && bag > 0 ? `${t(tab.key)}, ${bag} items` : t(tab.key), k === 4 && unread > 0 ? t('notifications.unreadCount', { count: unread }) : ''].filter(Boolean).join(', ')}
               // Full prefetch + the router cache (next.config staleTimes): switching tabs needs no server round trip.
               prefetch
               scroll={false}
@@ -88,8 +96,12 @@ export function TabBar() {
               <span className="relative transition-transform duration-[240ms] ease-[var(--sw-ease-atelier)]" style={{ transform: sel ? 'scale(1.08)' : 'none', color: fg }}>
                 <LinkPendingIcon icon={<Icon icon={tab.icon} size={22} />} />
                 {k === 3 && <Badge n={bag} className="-right-2 -top-1" />}
+                {k === 4 && <Dot on={unread > 0} className="-right-[3px] -top-px" />}
               </span>
-              <span className="mt-[5px] h-1 rounded-full bg-accent transition-[width] duration-[240ms]" style={{ width: sel ? 4 : 0 }} />
+              {/* Every tab is labelled — the same words as the app's bar and the desktop top bar. */}
+              <span aria-hidden className="mt-[3px] max-w-full truncate text-[10.5px] leading-[1.2] tracking-[0.01em] transition-colors duration-[240ms]" style={{ color: fg, fontWeight: sel ? 700 : 500 }}>
+                {t(tab.key)}
+              </span>
             </NavLink>
           );
         })}
@@ -98,7 +110,7 @@ export function TabBar() {
   );
 }
 
-/** Tablet / desktop: the same five destinations in a frosted top bar, plus wishlist and notifications. */
+/** Tablet / desktop: the same five destinations (labelled) in a frosted top bar, plus wishlist and the categories menu. */
 export function TopBar() {
   const t = useT();
   const pathname = usePathname();
@@ -107,6 +119,7 @@ export function TopBar() {
   const i = tabIndex(pathname);
   const bag = int(useCart().data, 'itemCount');
   const wish = useWishlist().data?.size ?? 0;
+  const unread = useUnread();
   const { signedIn } = useSession();
   const brand = useBrand();
   const fg = dark ? '#F5F2EC' : 'var(--sw-ink)';
@@ -129,14 +142,16 @@ export function TopBar() {
                 key={tab.href}
                 href={tab.href}
                 aria-current={sel ? 'page' : undefined}
-                className={cn('t-title-s relative flex h-10 items-center gap-2 rounded-full px-4 transition-colors duration-[240ms] lg:px-5', sel ? 'shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'hover:opacity-100')}
+                className={cn('t-title-s relative flex h-10 items-center gap-1.5 rounded-full px-3 transition-colors duration-[240ms] lg:gap-2 lg:px-5', sel ? 'shadow-[0_1px_2px_rgba(0,0,0,.06)]' : 'hover:opacity-100')}
                 style={{ background: sel ? (dark ? 'rgba(255,255,255,.14)' : 'var(--sw-surface)') : 'transparent', color: sel ? fg : dark ? 'rgba(245,242,236,.65)' : 'var(--sw-muted)' }}
               >
                 <span className="relative">
                   <LinkPendingIcon icon={<Icon icon={tab.icon} size={18} />} size="xs" />
                   {k === 3 && <Badge n={bag} className="-right-2.5 -top-1.5" />}
+                  {k === 4 && <Dot on={unread > 0} className="-right-1 -top-0.5" />}
                 </span>
-                <span className="hidden lg:inline">{t(tab.key)}</span>
+                <span>{t(tab.key)}</span>
+                {k === 4 && unread > 0 && <span className="sr-only">, {t('notifications.unreadCount', { count: unread })}</span>}
               </NavLink>
             );
           })}
@@ -146,9 +161,7 @@ export function TopBar() {
             <LinkPendingIcon icon={<Icon icon={Ic.heart} size={20} />} />
             <Badge n={wish} className="right-0.5 top-0.5" />
           </NavLink>
-          <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
-            <LinkPendingIcon icon={<Icon icon={Ic.bell} size={20} />} />
-          </NavLink>
+          <CategoriesMenuButton variant="desktop" />
         </div>
       </div>
     </header>

@@ -11,7 +11,8 @@
     "build": "next build",
     "start": "next start --port 3040",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@smartwear/brand": "workspace:*",

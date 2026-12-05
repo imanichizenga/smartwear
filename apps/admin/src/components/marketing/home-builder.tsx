@@ -28,6 +28,70 @@ import type { MediaOut } from '@/lib/types';
 import { BrandName } from '@/components/brand/BrandMark';
 
 interface Section { id: string; type: string; title: string; titleSw: string | null; subtitle: string | null; config: Record<string, unknown>; sortOrder: number; isActive: boolean; startsAt: string | null; endsAt: string | null; segment: { customerTypes?: string[]; departments?: string[]; signedIn?: boolean } }
+interface MenuGroup { label?: string; labelSw?: string; categoryIds: string[] }
+const MENU_LINKS = [['new_in', 'New in'], ['sale', 'Sale'], ['all_categories', 'All categories']] as const;
+const DEPARTMENTS = ['women', 'men', 'kids'];
+
+/**
+ * The header menu's groups (split by thin dividers in the app): drag a category onto another group — or click it to
+ * move it to the next group — and toggle the quick links shown last. Defaults mirror the API: departments, then
+ * the other categories.
+ */
+function MenuGroupsEditor({ cfg, setCfg, cats }: { cfg: Record<string, unknown>; setCfg: (c: Record<string, unknown>) => void; cats: { id: string; name: string }[] }) {
+  const [over, setOver] = useState<number | null>(null);
+  const saved = cfg.menuGroups as MenuGroup[] | undefined;
+  const groups: MenuGroup[] = saved?.length
+    ? saved
+    : [
+        { categoryIds: DEPARTMENTS.map((d) => cats.find((c) => c.name.toLowerCase() === d)?.id).filter((x): x is string => !!x) },
+        { categoryIds: cats.filter((c) => !DEPARTMENTS.includes(c.name.toLowerCase())).map((c) => c.id) },
+      ];
+  const placed = new Set(groups.flatMap((g) => g.categoryIds));
+  // Categories nobody placed land in the last group (the API does the same), so nothing silently disappears.
+  const shown = groups.map((g, i) => (i === groups.length - 1 ? { ...g, categoryIds: [...g.categoryIds, ...cats.filter((c) => !placed.has(c.id)).map((c) => c.id)] } : g));
+  const name = (id: string) => cats.find((c) => c.id === id)?.name;
+  const save = (next: MenuGroup[]) => setCfg({ menuGroups: next });
+  const move = (id: string, to: number) => save(shown.map((g, i) => ({ ...g, categoryIds: i === to ? [...g.categoryIds.filter((x) => x !== id), id] : g.categoryIds.filter((x) => x !== id) })));
+  const links = (cfg.menuLinks as string[] | undefined) ?? MENU_LINKS.map(([k]) => k);
+  return (
+    <Field label="Menu groups" help="Groups appear top to bottom, split by thin dividers. Drag a category to another group (or click it to move it down a group).">
+      {() => (
+        <div className="grid gap-2">
+          {shown.map((g, gi) => (
+            <div
+              key={gi}
+              onDragOver={(e) => { e.preventDefault(); setOver(gi); }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) move(id, gi); }}
+              className={cn('grid gap-2 rounded-sm border p-2.5', over === gi ? 'border-ink bg-blush/40' : 'border-hairline')}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Group {gi + 1}</span>
+                <Input aria-label={`Group ${gi + 1} label`} placeholder="Label (optional)" value={g.label ?? ''} onChange={(e) => save(shown.map((x, i) => (i === gi ? { ...x, label: e.target.value || undefined } : x)))} className="h-8 max-w-48 text-[13px]" />
+                <Input aria-label={`Group ${gi + 1} Swahili label`} placeholder="Swahili label" value={g.labelSw ?? ''} onChange={(e) => save(shown.map((x, i) => (i === gi ? { ...x, labelSw: e.target.value || undefined } : x)))} className="h-8 max-w-48 text-[13px]" />
+                {shown.length > 1 && g.categoryIds.length === 0 && <button type="button" onClick={() => save(shown.filter((_, i) => i !== gi))} className="ml-auto text-[12px] text-muted underline">Remove</button>}
+              </div>
+              <div className="flex min-h-8 flex-wrap gap-1.5">
+                {g.categoryIds.map((id) => name(id) && (
+                  <button key={id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', id)} onClick={() => move(id, (gi + 1) % shown.length)} className="inline-flex h-8 cursor-grab items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 text-[13px]">
+                    <GripVertical className="size-3 text-muted" strokeWidth={1.5} />{name(id)}
+                  </button>
+                ))}
+                {g.categoryIds.length === 0 && <span className="self-center text-[12px] text-muted">Drop categories here</span>}
+              </div>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => save([...shown, { categoryIds: [] }])}><Plus className="size-3.5" strokeWidth={1.5} /> Add group</Button>
+            <span className="ml-2 text-[12px] text-muted">Quick links (last group):</span>
+            {MENU_LINKS.map(([k, label]) => <button key={k} type="button" onClick={() => setCfg({ menuLinks: links.includes(k) ? links.filter((x) => x !== k) : MENU_LINKS.map(([x]) => x).filter((x) => x === k || links.includes(x)) })} className={cn('h-8 rounded-full border px-3 text-[13px]', links.includes(k) ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface')}>{label}</button>)}
+          </div>
+        </div>
+      )}
+    </Field>
+  );
+}
+
 interface BannerLite { id: string; title: string; media: MediaOut; isActive: boolean }
 
 const ICON: Record<string, LucideIcon> = { category_bar: Shapes, stories: CircleDot, hero: GalleryHorizontal, new_in: Sparkles, collections: LayoutGrid, for_you: Heart, brand_spotlight: Tag, beauty_corner: Wand2, recently_viewed: History, drop_countdown: CalendarClock, category_tiles: Rows3, product_rail: Store, banner: ImageIcon, looks_teaser: ImageIcon, posts: AtSign };
@@ -193,9 +257,9 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
             {t === 'category_bar' && (
               <div className="grid gap-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Style">{(id) => <Select id={id} value={(cfg.style as string) ?? 'chips'} onChange={(e) => setCfg({ style: e.target.value })}><option value="chips">Chips — compact rounded pills (recommended)</option><option value="circles">Circles — small photos with a caption</option></Select>}</Field>
+                  <Field label="Style" help="Menu: categories open from the hanger button in the Home header (no row under it). Chips or circles bring the row back; the header button stays.">{(id) => <Select id={id} value={(cfg.style as string) ?? 'menu'} onChange={(e) => setCfg({ style: e.target.value })}><option value="menu">Menu (in header) — recommended</option><option value="chips">Chips — compact rounded pills under the header</option><option value="circles">Circles — small photos with a caption</option></Select>}</Field>
                   <div className="grid gap-2 self-end pb-1 text-[13px]">
-                    <label className="flex items-center gap-2"><Switch checked={cfg.showAll !== false} onCheckedChange={(v) => setCfg({ showAll: v })} label="Show All first" /> Start with “All”</label>
+                    {cfg.style !== undefined && cfg.style !== 'menu' && <label className="flex items-center gap-2"><Switch checked={cfg.showAll !== false} onCheckedChange={(v) => setCfg({ showAll: v })} label="Show All first" /> Start with “All”</label>}
                     <label className="flex items-center gap-2"><Switch checked={!!cfg.showEmpty} onCheckedChange={(v) => setCfg({ showEmpty: v })} label="Show empty categories" /> Show categories with no products yet</label>
                     {cfg.style === 'circles' && <label className="flex items-center gap-2"><Switch checked={!!cfg.showLabel} onCheckedChange={(v) => setCfg({ showLabel: v })} label="Show label" /> Show the small “Categories” label</label>}
                   </div>
@@ -215,6 +279,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
                     </div>
                   )}
                 </Field>
+                {(cfg.style ?? 'menu') === 'menu' && <MenuGroupsEditor cfg={cfg} setCfg={setCfg} cats={(cats.data ?? []).filter((c) => (ids('categoryIds').length ? ids('categoryIds').includes(c.id) : c.depth === 0))} />}
                 <Field label="Quick filters in the drawer" help="Shortcuts shown above the subcategories when a shopper opens a category.">
                   {() => {
                     const all = [['new_in', 'New in'], ['best_sellers', 'Best sellers'], ['sale', 'Sale']] as const;
@@ -289,7 +354,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
 
 /* ------------------------------------------------------------ phone preview (server-rendered feed) */
 interface Card_ { id: string; title: string; brand: { name: string } | null; cover: MediaOut | null; price: { yourPrice: number; currency: string } | null }
-interface PreviewSection { id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string; hasChildren?: boolean; source?: 'editorial' | 'instagram' | 'whatsapp'; slides?: MediaOut[]; slideCount?: number })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
+interface PreviewSection { style?: string; id: string; type: string; title: string | null; subtitle: string | null; items?: (Card_ & { media?: MediaOut; name?: string; caption?: string; ctaLabel?: string; eyebrow?: string; hasChildren?: boolean; source?: 'editorial' | 'instagram' | 'whatsapp'; slides?: MediaOut[]; slideCount?: number })[]; drop?: { title: string; subtitle: string | null; launchesAt: string | null; cover: MediaOut | null }; brand?: { name: string; story: string | null; cover: MediaOut | null } }
 
 function HomePreview({ seg }: { seg: { customerType: string; signedIn: boolean; locale: string } }) {
   const q = useQuery({ queryKey: ['home-preview', seg], queryFn: () => api<{ sections: PreviewSection[] }>('/admin/home/preview', { body: seg }) });
@@ -352,6 +417,7 @@ function PreviewBlock({ s }: { s: PreviewSection }) {
     case 'collections':
       return <>{head}<div className="scrollbar-none flex gap-2 overflow-x-auto px-4">{items.map((c) => <div key={c.id} className="relative w-40 shrink-0"><MediaImage media={c.cover} ratio="4 / 5" sizes="160px" rounded="xs" /><div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 p-2 font-display text-[14px] text-white">{c.title}</div></div>)}</div></>;
     case 'category_bar':
+      if ((s.style ?? 'menu') === 'menu') return <div className="mx-4 rounded-sm border border-dashed border-hairline px-3 py-2 text-[10.5px] text-muted">Categories open from the hanger button in the header · {items.length} categories</div>;
       return (
         <div className="scrollbar-none flex gap-1.5 overflow-x-auto px-4">
           <span className="flex h-7 shrink-0 items-center rounded-full bg-ink px-3 text-[10.5px] font-semibold text-on-ink">All</span>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useUnread } from '@/lib/unread';
 import { useEffect, useState } from 'react';
 import { Avatar, ProfileRow, RowGroup } from '@/components/profile/kit';
 import { SwButton, SwIconButton } from '@/components/ui/button';
@@ -80,7 +81,7 @@ export function ProfileScreen() {
           <div>
             <Reveal index={2} className="px-5 pt-6 md:px-0">
               <RowGroup>
-                <ProfileRow icon={Ic.bell} label={t('profile.notifications')} onPress={go('/notifications')} />
+                <ProfileRow icon={Ic.bell} label={t('profile.notifications')} trailing={<UnreadBadge />} onPress={go('/notifications')} />
                 <ProfileRow icon={Ic.globe} label={t('profile.language')} trailing={<span className="t-body-s text-muted">{locale === 'sw' ? 'Kiswahili' : 'English'}</span>} onPress={language} />
                 <ProfileRow icon={Ic.sunMoon} label={t('profile.theme')} trailing={<span className="t-body-s text-muted">{t(`profile.theme.${theme}`)}</span>} onPress={themeSheet} />
                 <ProfileRow icon={Ic.messageCircle} label={t('profile.help')} onPress={go('/support')} />
@@ -169,5 +170,21 @@ function Loyalty() {
         {next && <p className="t-caption mt-2 text-muted">{t('profile.toNextTier', { points: int(next, 'minPoints') - points, tier: str(next, 'name') })}</p>}
       </div>
     </div>
+  );
+}
+
+/** Count badge on the Notifications row while anything is unread (scales in and out like the tab badges). */
+function UnreadBadge() {
+  const t = useT();
+  const n = useUnread();
+  return (
+    <span
+      className="flex h-5 min-w-5 items-center justify-center rounded-[10px] bg-accent px-1.5 text-[11px] font-bold leading-none text-on-accent transition-transform duration-[240ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+      style={{ transform: n > 0 ? 'scale(1)' : 'scale(0)' }}
+      data-testid="notifications-unread"
+    >
+      <span aria-hidden>{n > 99 ? '99+' : n}</span>
+      {n > 0 && <span className="sr-only">{t('notifications.unreadCount', { count: n })}</span>}
+    </span>
   );
 }

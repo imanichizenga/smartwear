@@ -7,7 +7,7 @@ import { AppBar } from '@/components/shell/app-shell';
 import { PendingSwap, SwButton } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
-import { ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
+import { Bump, ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
 import { PLink } from '@/components/ui/plink';
 import { openStories } from '@/components/home/stories';
 import { PostsSection } from '@/components/social/posts';
@@ -20,6 +20,8 @@ import { linkHref, useAppNav } from '@/lib/nav';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { BrandLogo } from '@/components/brand/logo';
 import { BrandWordmark } from '@/components/brand/wordmark';
+import { CategoriesMenuButton } from '@/components/home/categories-menu';
+import { CategoryBarRow } from '@/components/home/category-bar';
 
 /** Home is whatever the admin's Home Layout builder says, in order. */
 export function HomeScreen({ initial }: { initial?: Json | null }) {
@@ -54,7 +56,8 @@ function HomeHeader() {
   const count = useWishlist().data?.size ?? 0;
   const [wishPending, runWish] = usePending();
   // `contents`: the wrapper adds no box, so the sticky AppBar pins to the page (as the app's pinned header does)
-  // instead of scrolling away with a 56 px wrapper. Logo + wordmark on the left; wishlist and notifications right.
+  // instead of scrolling away with a 56 px wrapper. Logo + wordmark on the left; wishlist and the categories menu
+  // (hanger) right. Notifications live in Profile (the tab carries a dot while anything is unread).
   return (
     <div className="contents md:hidden">
       <AppBar
@@ -86,9 +89,7 @@ function HomeHeader() {
                 </span>
               </span>
             </button>
-            <NavLink href="/notifications" aria-label={t('notifications.title')} className="flex size-11 items-center justify-center">
-              <LinkPendingIcon icon={<Icon icon={Ic.bell} size={22} />} />
-            </NavLink>
+            <CategoriesMenuButton />
           </>
         }
       />
@@ -100,6 +101,9 @@ function HomeSection({ s, t }: { s: Json; t: (k: string, v?: Record<string, stri
   const title = strN(s, 'title');
   const items = list(s, 'items');
   switch (str(s, 'type')) {
+    case 'category_bar':
+      // Menu (default): the categories live in the header's hanger menu; chips / circles bring the row back.
+      return str(s, 'style', 'menu') === 'menu' ? null : <CategoryBarRow section={s} />;
     case 'stories':
       return <Stories items={items} />;
     case 'hero':
@@ -212,11 +216,14 @@ function Stories({ items }: { items: Json[] }) {
               </span>
             ) : (
               <span className="relative block size-[68px] md:size-[84px]">
-                <SourceRing source={source} seen={seen} className="h-full w-full">
-                  <span className="block h-full w-full overflow-hidden rounded-full">
-                    <SwImage media={obj(st, 'cover')} aspect={1} rounded="rounded-full" sizes="168px" />
-                  </span>
-                </SourceRing>
+                {/* A new item arriving pops the bubble (the app's Bump). */}
+                <Bump value={list(st, 'items').length} className="h-full w-full">
+                  <SourceRing source={source} seen={seen} className="h-full w-full">
+                    <span className="block h-full w-full overflow-hidden rounded-full">
+                      <SwImage media={obj(st, 'cover')} aspect={1} rounded="rounded-full" sizes="168px" />
+                    </span>
+                  </SourceRing>
+                </Bump>
                 <SourceBadge source={source} className="absolute -bottom-px -right-px" />
               </span>
             )}

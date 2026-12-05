@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Home header categories menu (docs/prompts/HEADER_CATEGORIES_MENU_PROMPT.md): the hanger replaces the bell on
+ * phones and desktop; the menu is keyboard navigable; parents open the subcategory drawer; leaves show our loader
+ * in the row and then navigate. Needs a Home whose category bar has Women (with subcategories) and Shoes.
+ */
+const phone = { width: 390, height: 844 };
+const desktop = { width: 1440, height: 900 };
+
+async function home(page: Page, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await page.addInitScript(() => localStorage.setItem('sw.categoriesHintSeen', '1'));
+  await page.goto('/');
+  return page.getByRole('button', { name: 'Categories', exact: true }).locator('visible=true');
+}
+
+test('no bell in the phone header or the desktop top bar', async ({ page }) => {
+  for (const vp of [phone, desktop]) {
+    const hanger = await home(page, vp);
+    await expect(hanger).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Notifications' }).locator('visible=true')).toHaveCount(0);
+  }
+});
+
+test('menu opens from the button, is keyboard navigable, Escape closes it', async ({ page }) => {
+  const hanger = await home(page, phone);
+  await hanger.click();
+  const menu = page.getByRole('menu', { name: 'Categories' });
+  await expect(menu).toBeVisible();
+  await expect(hanger).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByText('Shop by category')).toBeVisible();
+  const items = menu.getByRole('menuitem');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(hanger).toBeFocused();
+  await expect(hanger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Women › closes the menu and opens the subcategory drawer', async ({ page }) => {
+  const hanger = await home(page, phone);
+  await hanger.click();
+  await page.getByRole('menuitem', { name: /^Women, has subcategories/ }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByRole('heading', { name: 'Women' })).toBeVisible();
+  await expect(drawer.getByRole('link', { name: /View all Women/ })).toBeVisible();
+});
+
+test('Shoes shows our loader in the row, then navigates', async ({ page }) => {
+  const hanger = await home(page, phone);
+  await hanger.click();
+  const shoes = page.getByRole('menuitem', { name: /^Shoes/ });
+  // Leaf when the payload says so; with subcategories it opens the drawer like Women.
+  if ((await shoes.getAttribute('aria-haspopup')) === 'dialog') test.skip(true, 'Shoes has subcategories in this data');
+  await shoes.click();
+  await expect(shoes.locator('[data-pending="true"]')).toBeVisible();
+  await page.waitForURL(/\/c\/shoes/);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('the drawer is a centred dialog on desktop', async ({ page }) => {
+  const hanger = await home(page, desktop);
+  await hanger.click();
+  await page.getByRole('menuitem', { name: /^Women, has subcategories/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toBeVisible();
+  const box = (await drawer.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(720);
+  expect(Math.abs(box.x + box.width / 2 - desktop.width / 2)).toBeLessThan(4);
+});

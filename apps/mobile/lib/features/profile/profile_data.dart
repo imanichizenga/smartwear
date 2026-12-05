@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/providers.dart';
+import '../../core/unread.dart';
 
 /// Saved products as cards (`GET /wishlist?expand=products`), newest first.
 final wishlistProductsProvider = FutureProvider.autoDispose<List<Json>>((ref) async {
@@ -20,7 +21,11 @@ final inboxProvider = AsyncNotifierProvider.autoDispose<InboxNotifier, Json>(Inb
 
 class InboxNotifier extends AsyncNotifier<Json> {
   @override
-  Future<Json> build() => ref.read(apiProvider).get<Json>('/me/notifications');
+  Future<Json> build() async {
+    final r = await ref.read(apiProvider).get<Json>('/me/notifications');
+    ref.read(unreadCountProvider.notifier).set(r.integer('unread'));
+    return r;
+  }
 
   Future<void> markRead({List<String>? ids}) async {
     final cur = state.value;
@@ -31,11 +36,16 @@ class InboxNotifier extends AsyncNotifier<Json> {
         'items': [for (final n in cur.list('items')) if (ids == null || ids.contains(n.str('id'))) {...n, 'readAt': n['readAt'] ?? now} else n],
         'unread': ids == null ? 0 : (cur.integer('unread') - ids.length).clamp(0, 1 << 30),
       });
+      ref.read(unreadCountProvider.notifier).set(state.value!.integer('unread'));
     }
     try {
-      await ref.read(apiProvider).post<Json>('/me/notifications', ids == null ? {'all': true} : {'ids': ids});
+      final r = await ref.read(apiProvider).post<Json>('/me/notifications', ids == null ? {'all': true} : {'ids': ids});
+      if (r['unread'] is num) ref.read(unreadCountProvider.notifier).set(r.integer('unread'));
     } on ApiException {
-      if (cur != null) state = AsyncData(cur);
+      if (cur != null) {
+        state = AsyncData(cur);
+        ref.read(unreadCountProvider.notifier).set(cur.integer('unread'));
+      }
       rethrow;
     }
   }

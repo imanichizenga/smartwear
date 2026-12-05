@@ -70,6 +70,7 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
   const [progress, setProgress] = useState(0);
   const [held, setHeld] = useState(false);
   const [buffering, setBuffering] = useState(false);
+  const [drag, setDrag] = useState(0);
   const paused = useRef(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -190,7 +191,16 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
     <div data-theme="dark" className="fixed inset-0 z-[85] flex items-center justify-center bg-canvas [perspective:1200px]" style={{ animation: 'sw-fade-in 240ms both' }} role="dialog" aria-modal="true" aria-label={storyLabel(t, st)}>
       <div
         key={story}
-        className={cn('relative h-full w-full overflow-hidden md:h-[min(92dvh,860px)] md:w-auto md:rounded-md', dir === 'next' && 'sw-cube-next', dir === 'prev' && 'sw-cube-prev')}
+        className={cn('relative h-full w-full overflow-hidden md:h-[min(92dvh,860px)] md:w-auto md:rounded-md', dir === 'next' && 'sw-cube-next', dir === 'prev' && 'sw-cube-prev', drag > 0 && 'rounded-md')}
+        // Swipe down follows the finger and shrinks the story (as in the app); release past 90 px closes.
+        style={drag > 0 ? { transform: `translateY(${drag}px) scale(${1 - Math.min(drag / window.innerHeight, 1) * 0.15})` } : { transition: 'transform 200ms var(--sw-ease-atelier)' }}
+        onTouchMove={(e) => {
+          const s0 = touch.current;
+          const t0 = e.touches[0];
+          if (!s0 || !t0) return;
+          const dy = t0.clientY - s0.y;
+          if (dy > 0 && dy > Math.abs(t0.clientX - s0.x)) setDrag(dy);
+        }}
         onPointerDown={() => hold(true)}
         onPointerUp={() => hold(false)}
         onPointerLeave={() => paused.current && hold(false)}
@@ -200,6 +210,7 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
           const x1 = e.changedTouches[0]?.clientX;
           const y1 = e.changedTouches[0]?.clientY;
           touch.current = null;
+          setDrag(0);
           if (!s0 || x1 == null || y1 == null) return;
           const dx = x1 - s0.x;
           const dy = y1 - s0.y;
@@ -227,6 +238,14 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
               onError={() => next()}
             />
           )}
+          {/* One item ahead only: buffer the next video so the tap starts instantly. */}
+          {(() => {
+            const n = items[item + 1];
+            const m = n ? obj(n, 'media') : null;
+            return m && str(m, 'type') === 'VIDEO' ? (
+              <StreamVideo key={`pre${story}-${item + 1}`} hls={strN(m, 'hlsUrl')} mp4={strN(m, 'url')} poster={strN(m, 'posterUrl')} active={false} near muted className="hidden" />
+            ) : null;
+          })()}
           <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,14,16,.5), rgba(14,14,16,0) 20%, rgba(14,14,16,0) 60%, rgba(14,14,16,.7))' }} />
           <button type="button" aria-label="Previous" className="absolute inset-y-0 left-0 w-1/3" onClick={prev} />
           <button type="button" aria-label="Next" className="absolute inset-y-0 right-0 w-2/3" onClick={next} />

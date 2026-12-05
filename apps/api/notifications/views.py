@@ -41,6 +41,20 @@ class PushTokenView(APIView):
         return Response({"ok": True})
 
 
+def unread_count(user) -> int:
+    """Cheap: served by the (user, read_at) index."""
+    return Notification.objects.filter(user=user, read_at__isnull=True).count()
+
+
+class UnreadCountView(APIView):
+    """GET → {unread}. The Profile tab dot and the Notifications row badge (the Home bell is gone)."""
+
+    permission_classes = [IsAppUser]
+
+    def get(self, request):
+        return Response({"unread": unread_count(request.user.user)})
+
+
 class InboxView(APIView):
     permission_classes = [IsAppUser]
 
@@ -50,7 +64,7 @@ class InboxView(APIView):
         if request.query_params.get("type"):
             qs = qs.filter(type=request.query_params["type"])
         rows, nxt = keyset(qs, ["-created_at", "-id"], cursor, limit)
-        return Response({"items": [notification_out(n) for n in rows], "nextCursor": nxt, "unread": Notification.objects.filter(user=request.user.user, read_at__isnull=True).count()})
+        return Response({"items": [notification_out(n) for n in rows], "nextCursor": nxt, "unread": unread_count(request.user.user)})
 
     def post(self, request):
         """Mark read: {ids: [...]} or {all: true}"""
@@ -58,7 +72,10 @@ class InboxView(APIView):
         if not request.data.get("all"):
             qs = qs.filter(id__in=request.data.get("ids") or [])
         n = qs.update(read_at=timezone.now())
-        return Response({"marked": n, "unread": Notification.objects.filter(user=request.user.user, read_at__isnull=True).count()})
+        unread = unread_count(request.user.user)
+        if n:
+            broadcast(f"user.{request.user.user.id}", {"type": "notifications.unread", "unread": unread})
+        return Response({"marked": n, "unread": unread})
 
 
 def message_out(m: ChatMessage) -> dict:

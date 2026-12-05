@@ -53,6 +53,7 @@ class FixtureApi extends Api {
       _ when path.startsWith('/social/posts/') => _fx('social_post'),
       '/search/suggest' => _fx('suggest'),
       '/cart' => _fx('cart'),
+      '/notifications/unread-count' => {'unread': 2},
       '/me' => _fx('me'),
       '/me/orders' => _fx('orders'),
       '/me/loyalty' => _fx('loyalty'),
@@ -141,6 +142,14 @@ final shots = <Shot>[
   const Shot('14-home-small', '/', width: 360, height: 780, textScale: 1.3),
   const Shot('15-category-drawer-small', '/', width: 360, height: 780, textScale: 1.3, after: _openWomen),
   const Shot('16-home-posts', '/', height: 1700),
+  // Header categories menu: Home closed, menu open, drawer — 390 / 360 wide, text 1.0 / 1.3 (before = chips row).
+  for (final w in [390.0, 360.0])
+    for (final ts in [1.0, 1.3]) ...[
+      Shot('hm-${w.round()}-${(ts * 10).round()}-1-home', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen),
+      Shot('hm-${w.round()}-${(ts * 10).round()}-2-menu', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen, after: _openMenu),
+      Shot('hm-${w.round()}-${(ts * 10).round()}-3-drawer', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen, after: _openWomen),
+    ],
+  const Shot('hm-390-10-4-hint', '/'),
   const Shot('17-story-instagram', '/', after: _openIgStory),
   const Shot('18-post-viewer', '/post/33333333-3333-4333-8333-333333333330', height: 1500),
   const Shot('19-posts-grid', '/posts'),
@@ -171,9 +180,20 @@ final shots = <Shot>[
   const Shot('98-rider-earnings', '/rider/earnings'),
 ];
 
+const _hintSeen = {'sw.categoriesHintSeen': true};
+
+/// The hanger opens the menu (after); before the change there is no hanger and nothing happens.
+Future<void> _openMenu(WidgetTester t) async {
+  final hanger = find.bySemanticsLabel('Categories');
+  if (hanger.evaluate().isEmpty) return;
+  await t.tap(hanger.first, warnIfMissed: false);
+  await _settle(t, rounds: 4);
+}
+
 const _recent = {'sw.recentSearches': ['linen dress', 'gold hoops', 'kanga skirt']};
 
 Future<void> _openWomen(WidgetTester t) async {
+  await _openMenu(t);
   await t.tap(find.text('Women').first, warnIfMissed: false);
   await _settle(t, rounds: 6);
 }

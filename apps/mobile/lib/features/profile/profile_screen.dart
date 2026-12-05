@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
 import '../../core/providers.dart';
+import '../../core/unread.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
@@ -47,7 +48,7 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: SwSpace.s6),
         ],
         Reveal(index: 2, child: RowGroup(margin: const EdgeInsets.symmetric(horizontal: SwSpace.s5), children: [
-          ProfileRow(icon: Ic.bell, label: s('profile.notifications'), onTap: () => context.push('/notifications')),
+          ProfileRow(icon: Ic.bell, label: s('profile.notifications'), trailing: const _UnreadBadge(), onTap: () => context.push('/notifications')),
           ProfileRow(icon: Ic.globe, label: s('profile.language'), trailing: Text(ref.watch(localeProvider) == 'sw' ? 'Kiswahili' : 'English', style: context.type.bodyS.copyWith(color: c.muted)), onTap: () => _language(context, ref)),
           ProfileRow(icon: Ic.sunMoon, label: s('profile.theme'), trailing: Text(s('profile.theme.${ref.watch(themeModeProvider).name}'), style: context.type.bodyS.copyWith(color: c.muted)), onTap: () => _theme(context, ref)),
           ProfileRow(icon: Ic.messageCircle, label: s('profile.help'), onTap: () => context.push('/support')),
@@ -202,6 +203,34 @@ class _Loyalty extends ConsumerWidget {
             ),
         ]),
       ),
+      ),
+    );
+  }
+}
+
+
+/// Count badge on the Notifications row while anything is unread (same scale-in as the tab badges).
+class _UnreadBadge extends ConsumerWidget {
+  const _UnreadBadge();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.sw;
+    final n = ref.watch(unreadCountProvider);
+    return Semantics(
+      label: n > 0 ? ref.s('notifications.unreadCount', {'count': '$n'}) : null,
+      child: AnimatedScale(
+        scale: n > 0 ? 1 : 0,
+        duration: context.reduceMotion ? Duration.zero : SwMotion.base,
+        curve: Curves.easeOutBack,
+        child: Container(
+          key: const ValueKey('notifications-unread'),
+          constraints: const BoxConstraints(minWidth: 20),
+          height: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(10)),
+          child: ExcludeSemantics(child: Text(n > 99 ? '99+' : '$n', style: context.type.caption.copyWith(fontSize: 11, height: 1, color: c.onAccent, fontWeight: FontWeight.w700))),
+        ),
       ),
     );
   }

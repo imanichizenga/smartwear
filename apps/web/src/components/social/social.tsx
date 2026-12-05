@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sourceGradients } from '@smartwear/design-tokens';
 import type { Translate } from '@/lib/i18n';
 import { str, strN, obj, type Json } from '@/lib/json';
@@ -87,8 +87,18 @@ export function SourceBadge({ source, size = 16, border = true, className, label
 /** 2.5 px ring + 2.5 px canvas gap. Unseen social rings slowly rotate (CSS, off with prefers-reduced-motion). */
 export function SourceRing({ source, seen, children, className, width = 2.5 }: { source: SocialSource; seen: boolean; children: ReactNode; className?: string; width?: number }) {
   const spin = !seen && source !== 'editorial';
+  const ref = useRef<HTMLSpanElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
+  // Paused while offscreen (the app's TickerMode does the same).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !spin) return;
+    const io = new IntersectionObserver((e) => setOnScreen(e[0]?.isIntersecting ?? true));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [spin]);
   return (
-    <span className={cn('block rounded-full', spin && 'sw-ring-spin', className)} style={{ padding: width, background: ringBackground(source, seen) }}>
+    <span ref={ref} className={cn('block rounded-full', spin && 'sw-ring-spin', className)} style={{ padding: width, background: ringBackground(source, seen), animationPlayState: onScreen ? undefined : 'paused' }}>
       <span className="block h-full w-full rounded-full bg-canvas" style={{ padding: width }}>
         {children}
       </span>
@@ -123,7 +133,7 @@ export function SocialCaption({ text, lines = 3, className, t, expandable = true
 /** Small frosted pill for dark media. */
 export function FrostedPill({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cn('t-label-s inline-flex items-center gap-1.5 rounded-full px-2 py-[3px] text-[#F5F2EC] backdrop-blur-md', className)} style={{ background: 'rgba(14,14,16,.38)' }}>
+    <span className={cn('t-label-s inline-flex items-center gap-1.5 rounded-full normal-case px-2 py-[3px] text-[#F5F2EC] backdrop-blur-md', className)} style={{ background: 'rgba(14,14,16,.38)' }}>
       {children}
     </span>
   );

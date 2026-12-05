@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
 import '../../core/providers.dart';
+import '../../core/unread.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
@@ -21,6 +22,7 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.s;
     final bagCount = ref.watch(cartProvider).value?.integer('itemCount') ?? 0;
+    final unread = ref.watch(unreadCountProvider);
     final tabs = [
       (Ic.house, s('tab.home')),
       (Ic.compass, s('tab.discover')),
@@ -67,6 +69,8 @@ class AppShell extends ConsumerWidget {
                             label: tabs[i].$2,
                             selected: i == shell.currentIndex,
                             badge: i == 3 ? bagCount : 0,
+                            dot: i == 4 && unread > 0,
+                            dotLabel: i == 4 && unread > 0 ? s('notifications.unreadCount', {'count': '$unread'}) : null,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               ref.read(tabEventsProvider.notifier).tap(i, reselect: i == shell.currentIndex);
@@ -87,11 +91,15 @@ class AppShell extends ConsumerWidget {
 }
 
 class _Tab extends StatelessWidget {
-  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap, this.badge = 0});
+  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap, this.badge = 0, this.dot = false, this.dotLabel});
   final IconData icon;
   final String label;
   final bool selected;
   final int badge;
+
+  /// A 6 dp accent dot (unread notifications on Profile), scaling in and out like the badge.
+  final bool dot;
+  final String? dotLabel;
   final VoidCallback onTap;
 
   @override
@@ -101,7 +109,7 @@ class _Tab extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      label: badge > 0 ? '$label, $badge items' : label,
+      label: [badge > 0 ? '$label, $badge items' : label, ?dotLabel].join(', '),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -139,9 +147,33 @@ class _Tab extends StatelessWidget {
                 ),
               ),
             ),
+            Positioned(
+              right: -3,
+              top: -1,
+              child: AnimatedScale(
+                key: const ValueKey('tab-dot'),
+                scale: dot ? 1 : 0,
+                duration: context.reduceMotion ? Duration.zero : SwMotion.base,
+                curve: Curves.easeOutBack,
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: context.sw.accent, shape: BoxShape.circle),
+                ),
+              ),
+            ),
           ]),
-          const SizedBox(height: 5),
-          AnimatedContainer(duration: SwMotion.base, width: selected ? 4 : 0, height: 4, decoration: BoxDecoration(color: context.sw.accent, shape: BoxShape.circle)),
+          const SizedBox(height: 3),
+          // Every tab is labelled (same words as the web tab bar); large text is capped so the bar keeps its height.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: AnimatedDefaultTextStyle(
+              duration: context.reduceMotion ? Duration.zero : SwMotion.base,
+              curve: SwMotion.atelier,
+              style: context.type.caption.copyWith(fontSize: 10.5, height: 1.2, letterSpacing: 0.1, color: selected ? fg : dim, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+            ),
+          ),
         ]),
       ),
     );

@@ -51,7 +51,9 @@ def notify(user, key: str, variables: dict[str, Any] | None = None, *, data: dic
         from .realtime import broadcast
 
         if n:
-            broadcast(f"user.{user.id}", {"type": "notification", "notification": notification_out(n)})
+            unread = Notification.objects.filter(user=user, read_at__isnull=True).count()
+            broadcast(f"user.{user.id}", {"type": "notification", "notification": notification_out(n), "unread": unread})
+            broadcast(f"user.{user.id}", {"type": "notifications.unread", "unread": unread})
     except Exception:  # noqa: BLE001
         pass
     return n
