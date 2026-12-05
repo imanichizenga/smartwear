@@ -11,7 +11,7 @@ import { HeartIcon, ParticleBurst, PriceTag, Skeleton, SwatchDots, SwChip, toneO
 import { PLink } from '../ui/plink';
 import { SwImage } from '../ui/sw-image';
 
-function WishButton({ active, onPress, label }: { active: boolean; onPress: () => void; label: string }) {
+export function WishButton({ active, onPress, label }: { active: boolean; onPress: () => void; label: string }) {
   const [burst, setBurst] = useState(0);
   return (
     <button

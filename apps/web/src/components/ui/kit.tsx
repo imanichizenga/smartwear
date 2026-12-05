@@ -38,11 +38,12 @@ export function SwChip({ label, tone = 'neutral', icon, className }: { label: st
 }
 
 /** Toggleable filter / choice chip (filters, quiz answers, sizes in sheets). */
-export function ChoiceChip({ label, selected, onPress, leading, className }: { label: string; selected: boolean; onPress: () => void; leading?: ReactNode; className?: string }) {
+export function ChoiceChip({ label, selected, onPress, leading, trailing, ariaLabel, className }: { label: string; selected: boolean; onPress: () => void; leading?: ReactNode; trailing?: ReactNode; ariaLabel?: string; className?: string }) {
   return (
     <button
       type="button"
       aria-pressed={selected}
+      aria-label={ariaLabel}
       onClick={onPress}
       className={cn('press inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 py-2 transition-colors duration-150', selected ? 'border-ink bg-ink text-on-ink' : 'border-hairline bg-surface text-ink hover:border-[color-mix(in_srgb,var(--sw-ink)_35%,transparent)]', className)}
     >
@@ -50,6 +51,7 @@ export function ChoiceChip({ label, selected, onPress, leading, className }: { l
       <span className="t-title-s whitespace-nowrap" style={{ fontWeight: 500 }}>
         {label}
       </span>
+      {trailing}
     </button>
   );
 }
@@ -477,10 +479,11 @@ export const TextArea = forwardRef<HTMLTextAreaElement, FieldBase & Omit<Textare
 });
 
 /** Rounded search field used on Search and in the place picker. */
-export const SearchBar = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { trailing?: ReactNode }>(function SearchBar({ trailing, className, ...rest }, ref) {
+export const SearchBar = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { trailing?: ReactNode; busy?: boolean }>(function SearchBar({ trailing, busy, className, ...rest }, ref) {
   return (
     <div className={cn('flex h-12 items-center rounded-full border border-hairline bg-surface pl-4 pr-1 transition-colors focus-within:border-[color-mix(in_srgb,var(--sw-ink)_45%,transparent)]', className)}>
-      <Icon icon={Ic.search} size={18} className="shrink-0 text-muted" />
+      {/* The search icon becomes our loader while a slow request is out. */}
+      <span className="flex size-[18px] shrink-0 items-center justify-center">{busy ? <ALoader size="xs" /> : <Icon icon={Ic.search} size={18} className="text-muted" />}</span>
       <input ref={ref} type="search" enterKeyHint="search" className="t-body-m h-full min-w-0 flex-1 bg-transparent px-3 text-ink outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden" {...rest} />
       {trailing}
     </div>
