@@ -351,3 +351,129 @@ def test_tokens_never_public(configured, api):
     assert "ig-token" not in blob and "wa-token" not in blob and APP_SECRET not in blob and "17841" not in blob
     assert cfg["social_instagram"] == {"enabled": True, "username": "roomofjeans", "showSourceLink": True}
     assert meta.redact("https://x/?access_token=abc123&x=1") == "https://x/?access_token=[redacted]&x=1"
+
+
+# ------------------------------------------------------------------ facebook page
+
+PAGE = "PG1"
+
+
+class FakeFacebook:
+    """A Facebook Page's posts / videos / reels / stories edges, plus photo and video lookups by id."""
+
+    def __init__(self):
+        self.posts: list[dict] = []
+        self.reels: list[dict] = []
+        self.videos: list[dict] = []
+        self.stories: list[dict] = []
+        self.lookups: list[str] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        edges = {f"/{PAGE}/posts": self.posts, f"/{PAGE}/video_reels": self.reels, f"/{PAGE}/videos": self.videos, f"/{PAGE}/stories": self.stories}
+        for suffix, rows in edges.items():
+            if path.endswith(suffix):
+                return httpx.Response(200, json={"data": rows, "paging": {"cursors": {"after": None}}})
+        if path.endswith(f"/{PAGE}"):
+            return httpx.Response(200, json={"id": PAGE, "name": "Room of Jeans", "followers_count": 1200, "picture": {"data": {"url": "https://scontent.xx.fbcdn.net/p.jpg"}}})
+        oid = path.rsplit("/", 1)[1]
+        self.lookups.append(oid)
+        if oid.startswith("V"):
+            return httpx.Response(200, json={"id": oid, "source": f"https://video.xx.fbcdn.net/{oid}.mp4"})
+        return httpx.Response(200, json={"id": oid, "images": [{"width": 720, "source": f"https://scontent.xx.fbcdn.net/{oid}-720.jpg"}, {"width": 2048, "source": f"https://scontent.xx.fbcdn.net/{oid}-2048.jpg"}]})
+
+
+@pytest.fixture
+def facebook(monkeypatch):
+    settings_service.update("social.facebook", {"enabled": True, "pageId": PAGE, "pageName": "Room of Jeans", "accessToken": "fb-token"})
+    fb = FakeFacebook()
+    t = httpx.MockTransport(fb.handler)
+    monkeypatch.setattr(meta, "facebook_graph", lambda transport_=None: meta.Graph(meta.FB_HOST, "fb-token", transport=t))
+    return fb
+
+
+def fb_photo(pid, *, msg="", album=None, ts=None):
+    def att(i):
+        return {"media_type": "photo", "type": "photo", "media": {"image": {"src": f"https://scontent.xx.fbcdn.net/{i}-s.jpg"}}, "target": {"id": i}}
+
+    a = {"media_type": "album", "type": "album", "subattachments": {"data": [att(i) for i in album]}} if album else att(f"F{pid}")
+    return {"id": f"{PAGE}_{pid}", "message": msg, "created_time": (ts or timezone.now()).isoformat(), "permalink_url": f"https://www.facebook.com/{PAGE}/posts/{pid}", "attachments": {"data": [a]}}
+
+
+def test_facebook_page_becomes_posts_clips_and_stories(configured, facebook, ingest, api):
+    from social.facebook import sync_media, sync_stories
+
+    facebook.posts = [
+        fb_photo("1", msg="New denim drop #ROJ-0142"),
+        fb_photo("2", msg="The edit", album=["A1", "A2", "A3"]),
+        {"id": f"{PAGE}_3", "message": "A video post", "created_time": timezone.now().isoformat(), "attachments": {"data": [{"media_type": "video", "target": {"id": "V9"}}]}},
+        {"id": f"{PAGE}_4", "message": "Just text", "created_time": timezone.now().isoformat()},
+    ]
+    reel = {"id": "V1", "description": "Reel", "created_time": timezone.now().isoformat(), "permalink_url": "/roomofjeans/videos/V1/", "source": "https://video.xx.fbcdn.net/V1-list.mp4"}
+    facebook.reels = [reel]
+    facebook.videos = [reel, {"id": "V2", "description": "Uploaded", "created_time": timezone.now().isoformat(), "permalink_url": "/roomofjeans/videos/V2/", "source": "https://video.xx.fbcdn.net/V2.mp4"}]
+    facebook.stories = [{"post_id": "ST1", "status": "PUBLISHED", "creation_time": str(int(timezone.now().timestamp())), "media_type": "photo", "media_id": "P77", "url": "https://www.facebook.com/stories/ST1"}]
+
+    out = sync_media()
+    assert out["posts"]["new"] == 2 and out["clips"]["new"] == 2  # the video post, the text post and the duplicate reel skip
+    assert sync_stories()["new"] == 1
+
+    photo, album = SocialItem.objects.get(external_id=f"{PAGE}_1"), SocialItem.objects.get(external_id=f"{PAGE}_2")
+    assert photo.kind == album.kind == "post" and photo.status == album.status == "live"
+    assert album.media.count() == 3
+    # Full-size files were fetched by id, not the scaled previews from the listing.
+    assert all("-2048.jpg" in u["url"] for u in ingest if "scontent" in u["url"])
+    clip = SocialItem.objects.get(external_id="V1")
+    assert clip.kind == "clip" and clip.status == "pending" and clip.permalink == "https://www.facebook.com/roomofjeans/videos/V1/"
+    story = SocialItem.objects.get(provider="facebook", kind="story")
+    assert story.status == "live" and story.expires_at == story.posted_at + timedelta(hours=24)
+    st = Story.objects.get(source="facebook")
+    assert st.title == "Room of Jeans" and st.items.count() == 1
+
+    HomeSection.objects.all().delete()
+    HomeSection.objects.create(type="stories", sort_order=0, config={})
+    HomeSection.objects.create(type="posts", sort_order=1, config={"limit": 5})
+    home = api.get("/v1/home").json()["sections"]
+    assert home[0]["items"][0]["source"] == "facebook"
+    posts = home[1]
+    assert posts["sources"] == ["facebook"] and {p["source"] for p in posts["items"]} == {"facebook"}
+    assert posts["items"][0]["permalink"].startswith("https://www.facebook.com/")
+
+    # Publishing the clip puts it in Discover, credited to the Page.
+    from social.services import set_status
+
+    set_status(clip, "live")
+    look = Look.objects.get(social_item=clip)
+    assert look.source == "facebook" and look.credit == "Room of Jeans"
+
+
+def test_facebook_resync_is_idempotent_and_detects_deletes(configured, facebook, ingest):
+    from social.facebook import detect_deleted, sync_media
+
+    facebook.posts = [fb_photo("1", msg="One"), fb_photo("2", msg="Two")]
+    sync_media()
+    facebook.posts = [fb_photo("1", msg="One, edited"), fb_photo("2", msg="Two")]
+    assert sync_media()["posts"]["new"] == 0
+    assert SocialItem.objects.get(external_id=f"{PAGE}_1").caption == "One, edited"
+    facebook.posts = [fb_photo("1", msg="One, edited")]
+    assert detect_deleted()["deleted"] == 1
+    assert SocialItem.objects.get(external_id=f"{PAGE}_2").status == "deleted"
+
+
+def test_facebook_off_or_unconnected_skips(configured, facebook):
+    from social.facebook import sync_media
+
+    settings_service.update("social.facebook", {"enabled": False})
+    assert sync_media() == {"skipped": "Facebook import is off"}
+
+
+def test_facebook_tester(configured, facebook, super_client):
+    r = super_client.post("/v1/admin/settings/social.facebook/test", {}, format="json").json()
+    assert r["ok"], r
+    assert any("Room of Jeans" in c["message"] for c in r["checks"])
+    assert settings_service.get("social.facebook").pictureUrl.endswith("p.jpg")
+
+
+def test_facebook_token_never_public(configured, facebook, api):
+    cfg = api.get("/v1/config/public").json()
+    assert "fb-token" not in json.dumps(cfg)

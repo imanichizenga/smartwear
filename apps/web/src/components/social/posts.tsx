@@ -15,15 +15,18 @@ import { api } from '@/lib/api';
 import { useReducedMotion, useT } from '@/lib/hooks';
 import { int, list, obj, str, strN, type Json } from '@/lib/json';
 import { useBack } from '@/lib/nav';
-import { FrostedPill, SocialCaption, SourceBadge, socialAgo } from './social';
+import { FrostedPill, SocialCaption, SourceBadge, socialAgo, sourceGradient, sourceOf, viewOnKey } from './social';
 
 /* ================================================================== Home section */
 
-/** Home → "From our Instagram": scroll-snap rail; 78% cards on phones, 3–4 visible on desktop with arrows. */
+/**
+ * Home posts rail (Instagram + Facebook): no heading — each card is framed in its source's colours, like the story
+ * rings, so where it came from reads at a glance. Scroll-snap; 78% cards on phones, 3–4 visible on desktop with
+ * arrows; the last tile opens every post.
+ */
 export function PostsSection({ s }: { s: Json }) {
   const t = useT();
   const items = list(s, 'items');
-  const handle = strN(obj(s, 'account') ?? {}, 'handle') ?? strN(obj(items[0] ?? {}, 'account') ?? {}, 'handle');
   const showCaption = s.showCaption !== false;
   const ref = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ start: true, end: false });
@@ -43,14 +46,7 @@ export function PostsSection({ s }: { s: Json }) {
   const go = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: 'smooth' });
   if (!items.length) return null;
   return (
-    <section>
-      <SectionHeader title={strN(s, 'title') ?? t('social.posts.title')} viewAllHref="/posts" />
-      {handle && (
-        <p className="t-caption -mt-2 mb-4 flex items-center gap-2 px-5 text-muted md:px-0">
-          <SourceBadge source="instagram" size={14} border={false} />
-          {t('social.handleSource', { handle })}
-        </p>
-      )}
+    <section aria-label={t('social.posts.title')} className="pt-2">
       <div className="group/rail relative">
         <div ref={ref} className="sw-rail snap-x snap-mandatory gap-3 scroll-px-5 px-5 md:scroll-px-0 md:px-0">
           {items.map((p, i) => (
@@ -58,6 +54,17 @@ export function PostsSection({ s }: { s: Json }) {
               <PostCard post={p} showCaption={showCaption} focused={i === focused} />
             </div>
           ))}
+          <div className="w-[min(40vw,160px)] shrink-0 snap-start md:w-[160px]">
+            <PLink href="/posts" label={t('social.viewAllPosts')} className="block">
+              <span className="flex aspect-[4/5] flex-col items-center justify-center gap-3 rounded-md border border-hairline bg-surface p-3 text-center">
+                <span className="flex -space-x-1.5">
+                  {(['instagram', 'facebook'] as const).map((src) => <SourceBadge key={src} source={src} size={26} />)}
+                </span>
+                <span className="t-label-s text-ink">{t('social.viewAllPosts')}</span>
+                <Icon icon={Ic.arrowRight} size={18} />
+              </span>
+            </PLink>
+          </div>
         </div>
         {(['prev', 'next'] as const).map((k) => (
           <button
@@ -86,6 +93,7 @@ export function PostCard({ post, showCaption = true, focused = false }: { post: 
   const count = int(post, 'slideCount', slides.length);
   const products = list(post, 'products');
   const caption = strN(post, 'caption');
+  const source = sourceOf(post);
   const [hint, setHint] = useState(false);
   const done = useRef(false);
   const press = usePostPress(post);
@@ -102,7 +110,9 @@ export function PostCard({ post, showCaption = true, focused = false }: { post: 
   return (
     <div onPointerDownCapture={press.down} onKeyDownCapture={(e) => e.key === 'Enter' && press.down()}>
     <PLink href={`/post/${str(post, 'id')}`} label={[count > 1 ? t('social.carousel', { count }) : '', caption ?? ''].filter(Boolean).join('. ')}>
-      <div className="relative overflow-hidden rounded-md">
+      {/* The source's colours frame the photo (2 px, like a story ring). */}
+      <div className="rounded-[14px] p-[2px]" style={{ background: source === 'editorial' ? 'var(--sw-hairline)' : sourceGradient(source) }}>
+      <div className="relative overflow-hidden rounded-[12px] bg-canvas">
         {/* Only the pressed card carries the shared name: its photo morphs into the viewer's first slide. */}
         <ViewTransition name={press.morph ? `post-${str(post, 'id')}` : undefined} share="auto" default="none">
           <SwImage media={slides[0] ?? null} aspect={4 / 5} rounded="" sizes="(min-width:768px) 25vw, 78vw" />
@@ -113,7 +123,8 @@ export function PostCard({ post, showCaption = true, focused = false }: { post: 
           </div>
         )}
         {count > 1 && <FrostedPill className="absolute left-2 top-2">{t('social.slideOf', { index: hint ? 2 : 1, count })}</FrostedPill>}
-        <SourceBadge source="instagram" className="absolute right-2 top-2" />
+        <SourceBadge source={source} className="absolute right-2 top-2" />
+      </div>
       </div>
       {showCaption && caption && <SocialCaption text={caption} lines={2} expandable={false} t={t} className="t-body-s mt-3 text-ink" />}
       <div className="mt-2 flex items-center">
@@ -165,7 +176,9 @@ export function PostScreen({ id, initial }: { id: string; initial?: Json | null 
       </main>
     );
   }
+  const source = sourceOf(p);
   const handle = strN(obj(p, 'account') ?? {}, 'handle');
+  const who = source === 'facebook' ? (strN(obj(p, 'account') ?? {}, 'name') ?? t('social.facebook')) : handle ? `@${handle}` : t('social.instagram');
   const permalink = strN(p, 'permalink');
   const products = list(p, 'products');
   const more = list(p, 'more');
@@ -188,12 +201,12 @@ export function PostScreen({ id, initial }: { id: string; initial?: Json | null 
           titleClass="t-title-s"
           title={
             <span className="flex items-center gap-2">
-              <SourceBadge source="instagram" size={18} border={false} />
-              <span className="truncate">{handle ? `@${handle}` : t('social.instagram')}</span>
+              <SourceBadge source={source} size={18} border={false} />
+              <span className="truncate">{who}</span>
               <span className="t-caption text-muted">{socialAgo(t, strN(p, 'postedAt'))}</span>
             </span>
           }
-          actions={permalink ? <a href={permalink} target="_blank" rel="noreferrer" className="t-label-s link-accent px-3 py-3 text-ink">{t('social.viewOnInstagram')}</a> : undefined}
+          actions={permalink ? <a href={permalink} target="_blank" rel="noreferrer" className="t-label-s link-accent px-3 py-3 text-ink">{t(viewOnKey(source))}</a> : undefined}
         />
         <div className="md:grid md:grid-cols-[1.1fr_1fr] md:gap-10 md:pt-6">
           <Slides post={p} />
@@ -209,7 +222,7 @@ export function PostScreen({ id, initial }: { id: string; initial?: Json | null 
         </div>
         {more.length > 0 && (
           <section>
-            <SectionHeader title={t('social.moreFromInstagram')} viewAllHref="/posts" />
+            <SectionHeader title={t('social.moreFromSocial')} viewAllHref="/posts" />
             <div className="px-5 md:px-0"><PostsGrid items={more} replace /></div>
           </section>
         )}
@@ -312,6 +325,7 @@ function GridTile({ post: p, replace }: { post: Json; replace?: boolean }) {
           <SwImage media={slides[0] ?? null} aspect={1} rounded="" sizes="(min-width:768px) 320px, 33vw" />
         </ViewTransition>
         {count > 1 && <span className="absolute right-2 top-2 text-[#F5F2EC] drop-shadow"><Icon icon={Ic.copy} size={16} /></span>}
+        <SourceBadge source={sourceOf(p)} size={16} className="absolute bottom-2 left-2" />
       </PLink>
     </div>
   );
@@ -327,7 +341,7 @@ export function PostsScreen() {
     getNextPageParam: (last) => strN(last, 'nextCursor'),
   });
   const items = (q.data?.pages ?? []).flatMap((p) => list(p, 'items'));
-  const handle = strN(obj(q.data?.pages[0] ?? {}, 'account') ?? {}, 'handle');
+  const sources = [...new Set(items.map((p) => sourceOf(p)).filter((x) => x !== 'editorial'))];
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
@@ -339,7 +353,7 @@ export function PostsScreen() {
   return (
     <main className="min-h-dvh pb-16">
       <div className="sw-container max-w-[960px]">
-        <AppBar onBack={back} title={<span className="flex items-center gap-2"><SourceBadge source="instagram" size={18} border={false} />{handle ? `@${handle}` : t('social.posts.title')}</span>} />
+        <AppBar onBack={back} title={<span className="flex items-center gap-2"><span className="flex -space-x-1">{(sources.length ? sources : ['instagram' as const]).map((src) => <SourceBadge key={src} source={src} size={18} />)}</span>{t('social.posts.title')}</span>} />
         {q.isPending ? (
           <div className="grid grid-cols-3 gap-0.5 md:gap-1">{Array.from({ length: 12 }, (_, i) => <Skeleton key={i} aspect={1} r={0} />)}</div>
         ) : q.isError && !items.length ? (

@@ -3463,7 +3463,7 @@
   {
    "id": "44444444-4444-4444-8444-444444444444",
    "type": "posts",
-   "title": "From our Instagram",
+   "title": null,
    "subtitle": null,
    "items": [
     {
@@ -4129,102 +4129,15 @@
     },
     {
      "id": "33333333-3333-4333-8333-333333333331",
-     "source": "instagram",
+     "source": "facebook",
      "caption": "The linen edit — breathable, easy, made for Dar heat. #newin #linen",
      "postedAt": "2026-12-04T07:00:00+03:00",
-     "permalink": "https://www.instagram.com/p/ROJ1/",
+     "permalink": "https://www.facebook.com/roomofjeans/posts/1",
      "account": {
-      "provider": "instagram",
-      "handle": "roomofjeans",
-      "name": "Room Of Jeans",
-      "avatar": {
-       "id": "3d45977a-c641-4e25-b15e-807c0ae9aae4",
-       "type": "IMAGE",
-       "status": "READY",
-       "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w960.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=9798da316cc634d29f68bebe8144c10dde027d4b2f22db5bf4c0d0a34cd000a0",
-       "sources": {
-        "avif": [
-         {
-          "width": 320,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w320.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=77a0ae38e77ffd4ca74ef5e89444951bf827abc800f8ded1d0610d9e8275c4b6"
-         },
-         {
-          "width": 640,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w640.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=eb9f848def0899d0bd8f250b8bc22b62a7b25be2e2d84919d2fd5964e2f57022"
-         },
-         {
-          "width": 960,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w960.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=07ed58d62cd0ef78fa3d5f618eaa046057faa29c88f6222e157b8b395104d44f"
-         },
-         {
-          "width": 1280,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1280.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=a96434052bf23e4c33fc7f88abb2b2b3c7746d0ee9dd2927b6ae902756e92acb"
-         },
-         {
-          "width": 1920,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1920.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=39b33892d4bfc12fbde283828a9ef556c3d84bc5cb7da13c11b3bb45416d4dc9"
-         }
-        ],
-        "webp": [
-         {
-          "width": 320,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w320.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=37489e6583aee1f2c1848a3f36a69171c826c317c06bbe9eb7d41ded655b60be"
-         },
-         {
-          "width": 640,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w640.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=aae21ab996723819373efad5167a2f95a1cac2b4fe016a31ae3c3e773e05a591"
-         },
-         {
-          "width": 960,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w960.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=d95a19a7e14ab9d6384a5e34724cf2858c863edc54b61e1879c8c9d9f65904ec"
-         },
-         {
-          "width": 1280,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1280.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=6be2c5472e25b080e49f850f216cfa8149ab4e542ec3908e2d99f8440a664bd1"
-         },
-         {
-          "width": 1920,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1920.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=aa45f3155c83c549a3782178688ea043b2b5017ffc780b3961ad347c88beaf14"
-         }
-        ],
-        "jpeg": [
-         {
-          "width": 320,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w320.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=cf5c816f5b6c39cb07b6654c7d6eb87e8ae27c01fe3b8abb1d90dd8eea99f9af"
-         },
-         {
-          "width": 640,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w640.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=fab6949befe2f7fa942fc0984c64cd02fab7b531ebddf3780fd1fd001b4fc3d1"
-         },
-         {
-          "width": 960,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w960.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=9798da316cc634d29f68bebe8144c10dde027d4b2f22db5bf4c0d0a34cd000a0"
-         },
-         {
-          "width": 1280,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=d3c44a93a399c98c04226895dbd2e7cd8820ebac84f219f99f34ba4c18f195ab"
-         },
-         {
-          "width": 1920,
-          "url": "http://localhost:9000/smartwear-media/media/2026/11/1a1a87e50b223d45/w1920.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=ce960e4ac3b55d3f686926acb7c3dc545c83b1818587c3a79d9f1e1114de12e8"
-         }
-        ]
-       },
-       "posterUrl": null,
-       "previewUrl": null,
-       "hlsUrl": null,
-       "blurhash": "LXKKTQ^I9uIW~AE2Fziy-pozt7w]",
-       "thumbhash": "pAgKJYYKRHgvaom8mbd6dk9M9uJy",
-       "dominantColor": "#9C9884",
-       "width": 2000,
-       "height": 1333,
-       "durationMs": null,
-       "waveform": null,
-       "alt": "New in",
-       "focalX": 0.5,
-       "focalY": 0.4,
-       "role": null
-      }
+      "provider": "facebook",
+      "handle": null,
+      "name": "Room of Jeans",
+      "avatar": null
      },
      "slides": [
       {
@@ -5878,7 +5791,11 @@
    "showCaption": true,
    "link": {
     "type": "posts"
-   }
+   },
+   "sources": [
+    "facebook",
+    "instagram"
+   ]
   },
   {
    "id": "aed3f2dd-5cc7-48db-94e6-d1898b3697a3",

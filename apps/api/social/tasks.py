@@ -35,8 +35,40 @@ def dispatch() -> dict:
         if cfg.importStories and _due("ig-stories", cfg.pollStoriesMinutes):
             sync_instagram_stories.delay()
             ran["stories"] = True
+    fb = settings_service.get("social.facebook")
+    if fb.enabled and fb.accessToken and fb.pageId:
+        if _due("fb-media", fb.pollPostsMinutes):
+            sync_facebook_media.delay()
+            ran["fbMedia"] = True
+        if fb.importStories and _due("fb-stories", fb.pollStoriesMinutes):
+            sync_facebook_stories.delay()
+            ran["fbStories"] = True
     expire.delay()
     return ran
+
+
+@shared_task(ignore_result=True)
+def sync_facebook_media() -> dict:
+    from .facebook import sync_media
+    from .meta import MetaError
+
+    try:
+        return sync_media()
+    except MetaError as e:
+        logger.warning("facebook media sync failed: %s", e)
+        return {"error": str(e)}
+
+
+@shared_task(ignore_result=True)
+def sync_facebook_stories() -> dict:
+    from .facebook import sync_stories
+    from .meta import MetaError
+
+    try:
+        return sync_stories()
+    except MetaError as e:
+        logger.warning("facebook stories sync failed: %s", e)
+        return {"error": str(e)}
 
 
 @shared_task(ignore_result=True)
@@ -72,13 +104,17 @@ def expire() -> int:
 
 @shared_task(ignore_result=True)
 def detect_deleted() -> dict:
+    from .facebook import detect_deleted as run_fb
     from .meta import MetaError
     from .sync import detect_deleted as run
 
-    try:
-        return run()
-    except MetaError as e:
-        return {"error": str(e)}
+    out = {}
+    for name, fn in (("instagram", run), ("facebook", run_fb)):
+        try:
+            out[name] = fn()
+        except MetaError as e:
+            out[name] = {"error": str(e)}
+    return out
 
 
 @shared_task(ignore_result=True)
@@ -111,7 +147,7 @@ def ingest_item_task(self, item_id: str) -> str:
     if item is None or item.status not in ("processing", "failed"):
         return "skip"
     try:
-        if self.request.retries or item.provider == "whatsapp" or not item.media.exclude(source_url="").exists():
+        if self.request.retries or item.provider in ("whatsapp", "facebook") or not item.media.exclude(source_url="").exists():
             refresh_urls(item)  # temporary links: get fresh ones before every attempt
         ingest_item(item, bearer=media_bearer(item))
         if item.provider == "whatsapp":

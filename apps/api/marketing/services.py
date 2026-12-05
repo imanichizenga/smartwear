@@ -173,6 +173,7 @@ def render_home(user, locale: str = "en", *, profile: dict | None = None) -> dic
 
             out["items"] = posts_payload(live_posts()[:limit], user, locale)
             out["account"] = account_out(instagram_account())
+            out["sources"] = sorted({i["source"] for i in out["items"]})  # the rail is branded by colour, per source
             out["showCaption"] = cfg.get("showCaption", True) is not False
             out["link"] = {"type": "posts"}
         elif s.type == "looks_teaser":
@@ -285,7 +286,7 @@ def story_out(s: Story, seen: bool = False, *, products: dict | None = None) -> 
     """`source`, `account` and per-item `type` / `postedAt` / `expiresAt` / `permalink` / `products` are additive."""
     from social.services import account_out, show_link
 
-    link_ok = show_link() if s.source == "instagram" else False
+    link_ok = show_link(s.source)
     items = []
     for i in _story_items(s):
         si = getattr(i, "social_item", None) if i.social_item_id else None
@@ -327,7 +328,7 @@ def look_out(lk: Look, user, locale: str = "en", compact: bool = False, reaction
     if si is not None:
         from social.services import account_out, show_link
 
-        out["permalink"] = si.permalink if (si.permalink and si.provider == "instagram" and show_link()) else None
+        out["permalink"] = si.permalink if (si.permalink and show_link(si.provider)) else None
         out["account"] = account_out(si.account)
     else:
         out["permalink"] = None

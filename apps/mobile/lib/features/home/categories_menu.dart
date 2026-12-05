@@ -17,6 +17,14 @@ import '../shared/nav.dart';
 import 'category_bar.dart';
 
 const _prefHint = 'sw.categoriesHintSeen';
+const _prefOpened = 'sw.categoriesOpened';
+
+/// Nudges shown this app session (the hanger swings at most [_maxNudges] times per launch).
+int _nudgesThisSession = 0;
+const _maxNudges = 3;
+
+@visibleForTesting
+void resetCategoriesNudge() => _nudgesThisSession = 0;
 
 /* ------------------------------------------------------------------ data */
 
@@ -91,12 +99,20 @@ class CategoriesMenuButton extends ConsumerStatefulWidget {
   ConsumerState<CategoriesMenuButton> createState() => _CategoriesMenuButtonState();
 }
 
-class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> {
+class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> with SingleTickerProviderStateMixin {
   final _key = GlobalKey();
   _MenuRoute? _route;
   bool _waiting = false;
   OverlayEntry? _hint;
   Timer? _hintTimer;
+
+  /// The nudge: the hanger swings from its hook like a hanger knocked on a rail (a damped pendulum), the caret dips
+  /// and a soft gold halo breathes once. Until the shopper has opened the menu it runs up to 3 times per session
+  /// (2.2 s after Home appears, then every 10 s while Home stays in front); afterwards one quiet swing per session.
+  /// Reduce Motion: the halo fades in and out only. Paused offscreen (TickerMode), cancelled on any tap.
+  late final AnimationController _nudge = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+  Timer? _nudgeTimer;
+  bool _halo = true;
 
   bool get _open => _route != null;
 
@@ -104,16 +120,47 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> {
   void initState() {
     super.initState();
     final prefs = ref.read(prefsProvider);
+    var first = const Duration(milliseconds: 2200);
     if (prefs.getBool(_prefHint) != true) {
       prefs.setBool(_prefHint, true);
       WidgetsBinding.instance.addPostFrameCallback((_) => _showHint());
+      first = const Duration(seconds: 5); // after the one-time hint has had its moment
     }
+    _scheduleNudge(first);
   }
 
   @override
   void dispose() {
     _hideHint();
+    _nudgeTimer?.cancel();
+    _nudge.dispose();
     super.dispose();
+  }
+
+  /* -- nudge */
+
+  bool get _openedBefore => ref.read(prefsProvider).getBool(_prefOpened) == true;
+
+  void _scheduleNudge(Duration after) {
+    _nudgeTimer?.cancel();
+    final limit = _openedBefore ? 1 : _maxNudges;
+    if (_nudgesThisSession >= limit) return;
+    _nudgeTimer = Timer(after, _runNudge);
+  }
+
+  Future<void> _runNudge() async {
+    if (!mounted || _open || _waiting || _hint != null) return _scheduleNudge(const Duration(seconds: 10));
+    // Only while Home is the screen in front (not under a pushed page or a sheet).
+    if (ModalRoute.of(context)?.isCurrent == false || !TickerMode.valuesOf(context).enabled) return _scheduleNudge(const Duration(seconds: 10));
+    _nudgesThisSession++;
+    setState(() => _halo = !_openedBefore);
+    await _nudge.forward(from: 0).orCancel.catchError((_) {});
+    if (mounted) _scheduleNudge(const Duration(seconds: 10));
+  }
+
+  void _stopNudge() {
+    _nudgeTimer?.cancel();
+    if (_nudge.isAnimating) _nudge.value = 0;
   }
 
   /* -- one-time hint: "Categories are here", 4 s or any tap */
@@ -179,6 +226,9 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> {
 
   Future<void> _toggle() async {
     _hideHint();
+    _stopNudge();
+    final prefs = ref.read(prefsProvider);
+    if (prefs.getBool(_prefOpened) != true) prefs.setBool(_prefOpened, true); // convinced: no more nudging
     if (_open) {
       _close();
       return;
@@ -258,7 +308,22 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> {
             dimension: 44,
             child: _waiting
                 ? const Center(child: ALoader(size: ALoaderSize.xs))
-                : CustomPaint(painter: _HangerPainter(color: c.ink)),
+                : AnimatedBuilder(
+                    animation: _nudge,
+                    builder: (context, _) {
+                      final t = _nudge.value;
+                      final moving = !reduce && _nudge.isAnimating;
+                      return CustomPaint(
+                        painter: _HangerPainter(
+                          color: c.ink,
+                          swing: moving ? _swing(t) : 0,
+                          caretDy: moving ? _caretDip(t) : 0,
+                          halo: _halo && _nudge.isAnimating ? math.sin(math.pi * t) : 0,
+                          haloColor: c.accent,
+                        ),
+                      );
+                    },
+                  ),
           );
     return Semantics(
       button: true,
@@ -289,11 +354,22 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> {
   }
 }
 
+/// Damped pendulum (radians): ±14° falling to rest over the nudge, about two and a half swings.
+double _swing(double t) => 0.24 * math.exp(-3.2 * t) * math.sin(2 * math.pi * 2.4 * t);
+
+/// The caret dips 2 dp twice in the first half, as if pointing down at the menu.
+double _caretDip(double t) => t < 0.5 ? 2.0 * math.sin(math.pi * 4 * t).abs() : 0;
+
 /// The hanger glyph, drawn at Lucide-300 weight (1.5 on a 24 grid): hook loop on top, then the shoulders; a
-/// 9 dp chevron-down caret bottom-right inside the same 44 dp box says "opens a menu".
+/// 9 dp chevron-down caret bottom-right inside the same 44 dp box says "opens a menu". [swing] rotates the body
+/// about the hook, [caretDy] moves the caret down, [halo] (0–1) paints a soft gold disc behind.
 class _HangerPainter extends CustomPainter {
-  const _HangerPainter({required this.color});
+  const _HangerPainter({required this.color, this.swing = 0, this.caretDy = 0, this.halo = 0, this.haloColor});
   final Color color;
+  final double swing;
+  final double caretDy;
+  final double halo;
+  final Color? haloColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -302,6 +378,10 @@ class _HangerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
+    if (halo > 0 && haloColor != null) {
+      final r = size.width / 2 * (0.62 + 0.38 * halo);
+      canvas.drawCircle(size.center(Offset.zero), r, Paint()..color = haloColor!.withValues(alpha: 0.22 * halo));
+    }
     // Hanger: 23 dp, a little left of centre so the caret has room.
     const g = 23.0;
     final k = g / 24;
@@ -309,6 +389,12 @@ class _HangerPainter extends CustomPainter {
     canvas.save();
     canvas.translate(o.dx, o.dy);
     canvas.scale(k);
+    if (swing != 0) {
+      // Pivot at the top of the hook, where a hanger hangs from the rail.
+      canvas.translate(12, 3);
+      canvas.rotate(swing);
+      canvas.translate(-12, -3);
+    }
     p.strokeWidth = 1.5;
     final hook = Path()
       ..addArc(Rect.fromCircle(center: const Offset(12, 5.5), radius: 2.5), math.pi, math.pi * 1.5)
@@ -327,7 +413,7 @@ class _HangerPainter extends CustomPainter {
     // Caret: 9 dp wide, bottom-right.
     p.strokeWidth = 1.4;
     final cx = size.width / 2 + g / 2 - 1.5;
-    final cy = size.height / 2 + g / 2 - 3.5;
+    final cy = size.height / 2 + g / 2 - 3.5 + caretDy;
     final caret = Path()
       ..moveTo(cx - 3.2, cy - 1.6)
       ..lineTo(cx, cy + 1.6)
@@ -336,7 +422,7 @@ class _HangerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HangerPainter old) => old.color != color;
+  bool shouldRepaint(_HangerPainter old) => old.color != color || old.swing != swing || old.caretDy != caretDy || old.halo != halo;
 }
 
 /// Small ink tooltip under the button with an arrow; any tap anywhere dismisses it (and still goes through).

@@ -13,6 +13,7 @@ import 'package:smartwear/brand/a_loader.dart';
 import 'package:smartwear/core/api.dart';
 import 'package:smartwear/core/providers.dart';
 import 'package:smartwear/features/home/category_bar.dart';
+import 'package:smartwear/features/home/categories_menu.dart' show resetCategoriesNudge;
 import 'package:smartwear/features/product/product_list_screen.dart';
 import 'package:smartwear/router.dart';
 import 'package:smartwear/ui/icons.dart';
@@ -82,11 +83,12 @@ class _SignedIn extends SessionNotifier {
   Future<void> restore() async {}
 }
 
-Future<(ProviderContainer, _Api)> _pump(WidgetTester t, {String style = 'menu', int unread = 0, bool hintSeen = true}) async {
+Future<(ProviderContainer, _Api)> _pump(WidgetTester t, {String style = 'menu', int unread = 0, bool hintSeen = true, bool opened = false}) async {
+  resetCategoriesNudge();
   t.view.physicalSize = const Size(390 * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
-  SharedPreferences.setMockInitialValues({'sw.welcomed': true, 'sw.categoriesHintSeen': hintSeen});
+  SharedPreferences.setMockInitialValues({'sw.welcomed': true, 'sw.categoriesHintSeen': hintSeen, 'sw.categoriesOpened': opened});
   final prefs = await SharedPreferences.getInstance();
   final api = _Api(TokenStore(), home: _home(style: style), unread: unread);
   final c = ProviderContainer(overrides: [
@@ -207,6 +209,32 @@ void main() {
   testWidgets('no dot when everything is read', (t) async {
     final (c, _) = await _pump(t);
     expect(t.widget<AnimatedScale>(find.byKey(const ValueKey('tab-dot')).last).scale, 0);
+    await _teardown(t, c);
+  });
+
+  testWidgets('the hanger swings with a gold halo to invite a tap; opening the menu stops it for good', (t) async {
+    final (c, _) = await _pump(t);
+    dynamic painter() => (t.widget(find.descendant(of: _hanger, matching: find.byType(CustomPaint)).first) as CustomPaint).painter;
+    expect(painter().swing, 0.0);
+    await t.pump(const Duration(milliseconds: 1600)); // 2.2 s after Home appeared, with the settle time
+    await t.pump(const Duration(milliseconds: 300));
+    expect((painter().swing as double).abs(), greaterThan(0.01));
+    expect(painter().halo as double, greaterThan(0));
+    await t.pump(const Duration(milliseconds: 1500));
+    expect(painter().swing, 0.0); // back at rest
+    await t.tap(_hanger);
+    await _settle(t, rounds: 3);
+    expect(c.read(prefsProvider).getBool('sw.categoriesOpened'), isTrue);
+    await _teardown(t, c);
+  });
+
+  testWidgets('after the menu has been opened once, the swing is quiet (no halo)', (t) async {
+    final (c, _) = await _pump(t, opened: true);
+    dynamic painter() => (t.widget(find.descendant(of: _hanger, matching: find.byType(CustomPaint)).first) as CustomPaint).painter;
+    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump(const Duration(milliseconds: 300));
+    expect((painter().swing as double).abs(), greaterThan(0.01));
+    expect(painter().halo, 0.0);
     await _teardown(t, c);
   });
 

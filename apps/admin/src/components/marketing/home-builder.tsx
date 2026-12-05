@@ -17,7 +17,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { fromLocalInput, RowsSkeleton, toLocalInput } from '@/components/ui/kit';
 import { MediaImage } from '@/components/ui/media-image';
 import { ProductPicker } from '@/components/ui/pickers';
-import { SourceBadge, SourceRing } from '@/components/ui/source-badge';
+import { SOURCE_RING, SourceBadge, SourceRing } from '@/components/ui/source-badge';
 import { Card, Chip, PageHeader, Switch } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api';
 import { useBrands, useCategories, useCollections, type ProductRow } from '@/lib/catalog';
@@ -298,7 +298,7 @@ function SectionDialog({ edit, setEdit, types, onSave, onDelete }: { edit: Parti
             )}
             {t === 'posts' && (
               <div className="grid gap-3">
-                <p className="text-[13px] text-muted">Instagram feed posts (single photos and carousels), newest first. Hidden until there are posts — connect Instagram in Settings.</p>
+                <p className="text-[13px] text-muted">Instagram and Facebook posts (photos, carousels and albums), newest first. No heading in the app: each card carries its source’s colours (pink–orange for Instagram, blue for Facebook). Hidden until there are posts — connect a source in Settings.</p>
                 <label className="flex items-center gap-2 text-[13px]"><Switch checked={cfg.showCaption !== false} onCheckedChange={(v) => setCfg({ showCaption: v })} label="Show captions" /> Show captions under the cards</label>
               </div>
             )}
@@ -397,16 +397,22 @@ function PreviewBlock({ s }: { s: PreviewSection }) {
     case 'posts':
       return (
         <>
-          {head}
-          <div className="scrollbar-none flex snap-x gap-2 overflow-x-auto px-4">
-            {items.map((p) => (
+          {/* No heading: each card is framed in its source's colours, like the story rings. */}
+          <div className="scrollbar-none flex snap-x gap-2 overflow-x-auto px-4 pt-2">
+            {items.map((p) => {
+              const src = ((p as { source?: string }).source === 'facebook' ? 'facebook' : 'instagram') as 'instagram' | 'facebook';
+              const stops = SOURCE_RING[src].stops;
+              return (
               <div key={p.id} className="relative w-[78%] shrink-0 snap-start">
-                <MediaImage media={p.slides?.[0] ?? null} ratio="4 / 5" sizes="240px" rounded="xs" />
-                <SourceBadge source="instagram" size={14} className="absolute right-1.5 top-1.5" />
+                <div className="rounded-[7px] p-[2px]" style={{ background: `linear-gradient(45deg, ${stops.join(', ')})` }}>
+                  <MediaImage media={p.slides?.[0] ?? null} ratio="4 / 5" sizes="240px" rounded="xs" />
+                </div>
+                <SourceBadge source={src} size={14} className="absolute right-1.5 top-1.5" />
                 {(p.slideCount ?? 0) > 1 && <span className="absolute left-1.5 top-1.5 rounded-full bg-black/40 px-1.5 text-[9px] text-white">1/{p.slideCount}</span>}
                 {p.caption && <div className="mt-1 line-clamp-2 text-[10px] leading-[13px]">{p.caption}</div>}
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       );

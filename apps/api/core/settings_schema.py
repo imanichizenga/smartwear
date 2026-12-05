@@ -433,7 +433,7 @@ class Search(BaseModel):
 
 
 class MetaApp(BaseModel):
-    """One Meta App (developers.facebook.com/apps) serves both Instagram and WhatsApp."""
+    """One Meta App (developers.facebook.com/apps) serves Instagram, Facebook and WhatsApp."""
     model_config = ConfigDict(str_strip_whitespace=True)
 
     appId: str = ""
@@ -496,6 +496,31 @@ class SocialWhatsApp(BaseModel):
     replyConfirmations: bool = True
 
 
+class FacebookAutoPublish(BaseModel):
+    stories: bool = True
+    posts: bool = True
+    clips: bool = Field(False, description="Off: new videos and reels wait in Admin → Social → Review")
+
+
+class SocialFacebook(BaseModel):
+    """The shop's Facebook Page: posts → Home posts rail, videos + reels → Discover, Page stories → the Stories row
+    (blue ring). The skip hashtag and product-code pattern are shared with Instagram."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    enabled: bool = False
+    pageId: str = Field("", description="Facebook Page ID (Page → About → Page transparency, or Meta Business Suite)")
+    pageName: str = Field("", description="Filled by Test connection")
+    pictureUrl: str = ""
+    accessToken: str = Field("", description="Page access token from a System User (pages_show_list + pages_read_engagement + pages_read_user_content)")
+    importStories: bool = True
+    importPosts: bool = True
+    importClips: bool = True
+    autoPublish: FacebookAutoPublish = FacebookAutoPublish()
+    pollPostsMinutes: int = Field(10, ge=2, le=240)
+    pollStoriesMinutes: int = Field(5, ge=2, le=60)
+    showSourceLink: bool = Field(True, description="Show 'View on Facebook' in the app")
+
+
 SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "storage.s3": StorageS3,
     "sms.beem": SmsBeem,
@@ -517,6 +542,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "meta": MetaApp,
     "social.instagram": SocialInstagram,
     "social.whatsapp": SocialWhatsApp,
+    "social.facebook": SocialFacebook,
 }
 
 SECRET_FIELDS: dict[str, list[str]] = {
@@ -530,6 +556,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "meta": ["appSecret", "webhookVerifyToken"],
     "social.instagram": ["accessToken"],
     "social.whatsapp": ["accessToken"],
+    "social.facebook": ["accessToken"],
 }
 
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
@@ -547,6 +574,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "search": ["trending"],
     "social.instagram": ["enabled", "username", "showSourceLink"],
     "social.whatsapp": ["enabled"],
+    "social.facebook": ["enabled", "pageName", "showSourceLink"],
 }
 
 
@@ -567,7 +595,8 @@ INTEGRATIONS = [
     IntegrationMeta(group="maps.google", title="Google Maps Platform", description="Places Autocomplete (New), Geocoding and Routes — all proxied by the API.", consoleUrl="https://console.cloud.google.com/google/maps-apis", docsUrl="https://developers.google.com/maps/documentation", requiredFields=["serverApiKey"]),
     IntegrationMeta(group="push", title="Push notifications", description="Expo Push or FCM/APNs credentials.", consoleUrl="https://expo.dev/accounts", docsUrl="https://docs.expo.dev/push-notifications/overview/", requiredFields=["provider"]),
     IntegrationMeta(group="payments", title="Payments", description="Cash on delivery and mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halotel) via Snippe.", consoleUrl="https://snippe.sh/dashboard/payments/transactions", docsUrl="https://docs.snippe.sh/docs/2026-01-25/payments", requiredFields=[]),
-    IntegrationMeta(group="meta", title="Meta App", description="One app for Instagram and WhatsApp: App ID, App secret (signs webhooks) and the webhook verify token.", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://business.facebook.com/settings", requiredFields=["appId", "appSecret"]),
+    IntegrationMeta(group="meta", title="Meta App", description="One app for Instagram, Facebook and WhatsApp: App ID, App secret (signs webhooks) and the webhook verify token.", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://business.facebook.com/settings", requiredFields=["appId", "appSecret"]),
     IntegrationMeta(group="social.instagram", title="Instagram", description="Posts → Home 'From our Instagram', Reels → Discover, Stories → the Stories row (red ring).", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://developers.facebook.com/docs/instagram-platform", requiredFields=["igUserId", "accessToken"]),
+    IntegrationMeta(group="social.facebook", title="Facebook Page", description="Page posts → the Home posts rail, videos and reels → Discover, Page stories → the Stories row (blue ring).", consoleUrl="https://business.facebook.com/settings/system-users", docsUrl="https://developers.facebook.com/docs/pages-api", requiredFields=["pageId", "accessToken"]),
     IntegrationMeta(group="social.whatsapp", title="WhatsApp Business", description="Photos and videos staff send to the shop's number become WhatsApp status (green ring) or Discover clips.", consoleUrl="https://business.facebook.com/settings/system-users", docsUrl="https://developers.facebook.com/docs/whatsapp/cloud-api", requiredFields=["phoneNumberId", "accessToken"]),
 ]

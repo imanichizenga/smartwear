@@ -11,7 +11,7 @@ import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLin
 import { openSheet, toast } from '@/components/ui/overlay';
 import { StreamVideo } from '@/components/ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
-import { FrostedPill, SourceBadge, socialAgo, sourceOf } from '@/components/social/social';
+import { FrostedPill, SourceBadge, socialAgo, sourceOf, viewOnKey } from '@/components/social/social';
 import { api } from '@/lib/api';
 import { usePending, useT } from '@/lib/hooks';
 import { useBrand } from '@/lib/brand';
@@ -296,7 +296,7 @@ function SourceChip({ look }: { look: Json }) {
   const t = useT();
   const source = sourceOf(look);
   const handle = strN(obj(look, 'account') ?? {}, 'handle');
-  const who = source === 'whatsapp' ? t('social.whatsapp') : handle ? `@${handle}` : t('social.instagram');
+  const who = source === 'whatsapp' ? t('social.whatsapp') : source === 'facebook' ? (strN(obj(look, 'account') ?? {}, 'name') ?? t('social.facebook')) : handle ? `@${handle}` : t('social.instagram');
   const ago = socialAgo(t, strN(look, 'postedAt'));
   const chip = (
     <FrostedPill className="mb-3 py-1 pl-1 pr-3">
@@ -305,7 +305,7 @@ function SourceChip({ look }: { look: Json }) {
     </FrostedPill>
   );
   const link = strN(look, 'permalink');
-  return link ? <a href={link} target="_blank" rel="noreferrer" aria-label={t('social.viewOnInstagram')} className="inline-block">{chip}</a> : chip;
+  return link ? <a href={link} target="_blank" rel="noreferrer" aria-label={t(viewOnKey(source))} className="inline-block">{chip}</a> : chip;
 }
 
 function Action({ icon, label, aria, onPress }: { icon: React.ReactNode; label: string; aria?: string; onPress: () => unknown }) {

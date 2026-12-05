@@ -403,14 +403,14 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
   meta: {
     title: 'Meta App',
     section: 'Integrations',
-    description: 'One Meta app serves Instagram and WhatsApp. Its App secret signs every webhook, so nothing is accepted without it.',
+    description: 'One Meta app serves Instagram, Facebook and WhatsApp. Its App secret signs every webhook, so nothing is accepted without it.',
     layout: [
       {
         title: 'Create the app',
         steps: [
           'Open developers.facebook.com/apps → Create app → use case “Other” → type “Business”, and pick your Meta Business portfolio.',
           'App settings → Basic: copy the App ID and App secret into the fields below and Save.',
-          'Add the products you use: “Instagram” (API setup with Instagram login) and/or “WhatsApp”.',
+          'Add the products you use: “Instagram” (API setup with Instagram login), “Facebook Login for Business” (for the Facebook Page) and/or “WhatsApp”.',
           'Press Regenerate (above) for a webhook verify token, then paste it with the callback URLs into each product’s Webhooks / Configuration page.',
         ],
         fields: ['appId', 'appSecret'],
@@ -428,7 +428,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
   'social.instagram': {
     title: 'Instagram',
     section: 'Integrations',
-    description: 'Posts appear in Home → “From our Instagram”, Reels and videos in Discover, Stories in the Stories row with a red ring. Needs an Instagram Business or Creator account.',
+    description: 'Posts appear in the Home posts rail (pink–orange ring), Reels and videos in Discover, Stories in the Stories row with a red ring. Needs an Instagram Business or Creator account.',
     layout: [
       {
         title: 'Connection',
@@ -465,6 +465,42 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       showSourceLink: { label: 'Show “View on Instagram”' },
     },
     test: { label: 'Reads the profile, token expiry, the latest media (posts vs clips) and stories, and names any missing permission.' },
+  },
+  'social.facebook': {
+    title: 'Facebook Page',
+    section: 'Integrations',
+    description: 'The shop’s Facebook Page: photo and album posts appear in the Home posts rail (blue ring), videos and reels in Discover, Page stories in the Stories row with a blue ring. Captions follow the Instagram rules (skip hashtag, product codes).',
+    layout: [
+      {
+        title: 'Connection',
+        steps: [
+          'In the Meta app add “Facebook Login for Business” (Meta App settings explain the app).',
+          'Business settings → System users → add an admin system user → Assign assets → your Page (full control).',
+          'Generate token for this app with pages_show_list, pages_read_engagement and pages_read_user_content, then exchange it for the Page token (Graph API Explorer → me/accounts) and paste it below.',
+          'Copy the Page ID (Page → About → Page transparency, or Meta Business Suite → Settings).',
+          'Save, then press Test connection — it fills in the Page name and checks posts, reels and stories.',
+        ],
+        fields: ['enabled', 'pageId', 'accessToken', 'pageName'],
+      },
+      { title: 'What to import', description: 'Videos and reels wait for review by default (Admin → Marketing → Social).', fields: ['importPosts', 'importClips', 'importStories', 'autoPublish'] },
+      { title: 'Sync', description: 'The server checks the Page on these intervals.', fields: ['pollPostsMinutes', 'pollStoriesMinutes'] },
+      { title: 'In the app', fields: ['showSourceLink'] },
+    ],
+    fields: {
+      enabled: { label: 'Import from Facebook' },
+      pageId: { label: 'Page ID', placeholder: '102345678901234' },
+      accessToken: { label: 'Page access token', help: 'From a System User, so it does not expire. Never leaves the server.' },
+      pageName: { label: 'Page name', help: 'Read-only — from Facebook.' },
+      pictureUrl: { hidden: true },
+      importPosts: { label: 'Photo & album posts → Home' },
+      importClips: { label: 'Videos & reels → Discover' },
+      importStories: { label: 'Page stories → Stories row' },
+      autoPublish: { label: 'Publish automatically' },
+      pollPostsMinutes: { label: 'Check posts every', suffix: 'minutes' },
+      pollStoriesMinutes: { label: 'Check stories every', suffix: 'minutes' },
+      showSourceLink: { label: 'Show “View on Facebook”' },
+    },
+    test: { label: 'Reads the Page, then counts its latest posts, reels and live stories, and names any missing permission.' },
   },
   'social.whatsapp': {
     title: 'WhatsApp Business',

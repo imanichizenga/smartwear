@@ -118,6 +118,11 @@ def refresh_urls(item: SocialItem) -> None:
                 sm.source_url = r["url"]
                 sm.save(update_fields=["source_url"])
         return
+    if item.provider == "facebook":
+        from .facebook import refresh_urls as fb_refresh
+
+        fb_refresh(item)
+        return
     from .services import _slides
 
     g = meta.instagram_graph()

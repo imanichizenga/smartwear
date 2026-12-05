@@ -467,7 +467,7 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
                     const Spacer(),
                     if (permalink != null)
                       PressableLink(
-                        semanticLabel: s('social.viewOnInstagram'),
+                        semanticLabel: s(source.viewOnKey()),
                         loaderOverlay: false,
                         onTap: () async {
                           _hold(true);
@@ -477,7 +477,7 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
                         child: FrostedPill(
                           padding: const EdgeInsets.symmetric(horizontal: SwSpace.s3, vertical: SwSpace.s2),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Text(s('social.viewOnInstagram')),
+                            Text(s(source.viewOnKey())),
                             const SizedBox(width: SwSpace.s1),
                             Icon(Ic.externalLink, size: 14, color: on.ink),
                           ]),

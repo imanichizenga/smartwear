@@ -1,4 +1,4 @@
-"""Content imported from the business's Instagram and WhatsApp.
+"""Content imported from the business's Instagram, Facebook Page and WhatsApp.
 
 An item is shown through the surfaces the app already has: a story → a StoryItem under the account's system Story,
 a clip → a Look in Discover, a post → the Home "posts" section (served straight from here).
@@ -9,7 +9,7 @@ from django.db import models
 
 from core.models import TimeStamped, UUIDModel
 
-PROVIDERS = [("instagram", "Instagram"), ("whatsapp", "WhatsApp")]
+PROVIDERS = [("instagram", "Instagram"), ("whatsapp", "WhatsApp"), ("facebook", "Facebook")]
 
 
 class SocialAccount(UUIDModel):

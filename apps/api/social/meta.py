@@ -1,4 +1,4 @@
-"""Thin Meta Graph API client (Instagram + WhatsApp Cloud API).
+"""Thin Meta Graph API client (Instagram, Facebook Pages + WhatsApp Cloud API).
 
 - The Graph version comes from settings (`meta.graphApiVersion`), never hard-coded at call sites.
 - Tokens are sent as Bearer headers (never in logs); errors are re-raised with tokens redacted.
@@ -95,7 +95,7 @@ def _raise_for(resp: httpx.Response) -> None:
         raise MetaThrottled(f"Meta rate limit reached: {msg}", retry_after_minutes=max(u.regain_minutes, 5))
     missing = None
     if code in (10, 200) or (isinstance(code, int) and 200 <= code < 300):
-        found = re.search(r"\b(instagram_[a-z_]+|pages_[a-z_]+|whatsapp_[a-z_]+|business_management)\b", msg)
+        found = re.search(r"\b(instagram_[a-z_]+|pages_[a-z_]+|whatsapp_[a-z_]+|business_management|read_insights)\b", msg)
         missing = found.group(1) if found else "a required permission"
     if code == 190:
         msg = f"The access token is invalid or expired — connect again. ({msg})"
@@ -172,6 +172,17 @@ IG_TOKEN = "https://api.instagram.com/oauth/access_token"
 IG_SCOPES = "instagram_business_basic"
 FB_AUTHORIZE = "https://www.facebook.com/{version}/dialog/oauth"
 FB_SCOPES = "instagram_basic,pages_show_list,pages_read_engagement"
+
+
+# ------------------------------------------------------------------ facebook page
+
+def facebook_graph(transport: httpx.BaseTransport | None = None) -> Graph:
+    return Graph(FB_HOST, settings_service.get("social.facebook").accessToken, transport=transport)
+
+
+FB_ATTACH = "media_type,type,media{image{src,width,height},source},target{id},url"
+FB_POST_FIELDS = f"id,message,created_time,permalink_url,attachments{{{FB_ATTACH},subattachments{{{FB_ATTACH}}}}}"
+FB_VIDEO_FIELDS = "id,description,created_time,permalink_url,source,picture,length"
 
 
 # ------------------------------------------------------------------ whatsapp

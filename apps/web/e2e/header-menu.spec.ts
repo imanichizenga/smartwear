@@ -74,3 +74,26 @@ test('the drawer is a centred dialog on desktop', async ({ page }) => {
   expect(box.width).toBeLessThanOrEqual(720);
   expect(Math.abs(box.x + box.width / 2 - desktop.width / 2)).toBeLessThan(4);
 });
+
+test('the hanger nudges (swing + halo) until the menu has been opened once', async ({ page }) => {
+  const hanger = await home(page, phone);
+  const glyph = page.locator('[data-categories-button] .sw-hanger').locator('visible=true');
+  await expect(glyph).toHaveAttribute('data-nudge', 'loud', { timeout: 4000 });
+  await expect(glyph).not.toHaveAttribute('data-nudge', /.*/, { timeout: 3000 }); // one swing, then rest
+  await hanger.click();
+  expect(await page.evaluate(() => localStorage.getItem('sw.categoriesOpened'))).toBe('1');
+  await page.keyboard.press('Escape');
+  // Next visit: only a quiet swing (no halo).
+  await page.reload();
+  await expect(page.locator('[data-categories-button] .sw-hanger').locator('visible=true')).toHaveAttribute('data-nudge', 'quiet', { timeout: 4000 });
+});
+
+test('posts rail: no "From our Instagram" heading; cards carry their source (Instagram, Facebook)', async ({ page }) => {
+  await home(page, phone);
+  const rail = page.getByRole('region', { name: 'Our posts' });
+  await rail.scrollIntoViewIfNeeded();
+  await expect(page.getByText('From our Instagram')).toHaveCount(0);
+  await expect(rail.getByRole('img', { name: 'Facebook' }).first()).toBeAttached();
+  await expect(rail.getByRole('img', { name: 'Instagram' }).first()).toBeAttached();
+  await expect(rail.getByRole('link', { name: 'View all posts' })).toBeAttached();
+});

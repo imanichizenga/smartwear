@@ -55,8 +55,8 @@ class Story(UUIDModel):
     starts_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
     sort_order = models.IntegerField(default=0)
-    #: editorial = made in Admin; instagram / whatsapp = the system story of a connected account (one per account).
-    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp")], default="editorial", db_index=True)
+    #: editorial = made in Admin; instagram / whatsapp / facebook = the system story of a connected account (one per account).
+    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp"), ("facebook", "Facebook")], default="editorial", db_index=True)
     account = models.OneToOneField("social.SocialAccount", null=True, blank=True, on_delete=models.CASCADE, related_name="story")
 
     class Meta:
@@ -107,7 +107,7 @@ class Look(UUIDModel):
     saves_count = models.PositiveIntegerField(default=0)
     shares_count = models.PositiveIntegerField(default=0)
     views_count = models.PositiveIntegerField(default=0)
-    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp")], default="editorial", db_index=True)
+    source = models.CharField(max_length=10, choices=[("editorial", "Editorial"), ("instagram", "Instagram"), ("whatsapp", "WhatsApp"), ("facebook", "Facebook")], default="editorial", db_index=True)
     social_item = models.OneToOneField("social.SocialItem", null=True, blank=True, on_delete=models.CASCADE, related_name="look")
 
 

@@ -8,7 +8,7 @@ import { useT } from '@/lib/hooks';
 import { int, list, obj, str, strN, type Json } from '@/lib/json';
 import { linkHref } from '@/lib/nav';
 import { ProductRail } from '../product/product-card';
-import { FrostedPill, SocialCaption, SourceBadge, SourceRing, socialAgo, sourceOf, sourceSolid, storyLabel } from '../social/social';
+import { FrostedPill, SocialCaption, SourceBadge, SourceRing, socialAgo, sourceOf, sourceSolid, storyLabel, viewOnKey } from '../social/social';
 import { ALoader } from '../ui/aloader';
 import { SwButton } from '../ui/button';
 import { cn } from '../ui/cn';
@@ -297,7 +297,7 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
                 )}
                 {permalink && (
                   <a href={permalink} target="_blank" rel="noreferrer" className="press ml-auto">
-                    <FrostedPill className="px-3 py-2">{t('social.viewOnInstagram')}<Icon icon={Ic.externalLink} size={14} /></FrostedPill>
+                    <FrostedPill className="px-3 py-2">{t(viewOnKey(source))}<Icon icon={Ic.externalLink} size={14} /></FrostedPill>
                   </a>
                 )}
               </div>

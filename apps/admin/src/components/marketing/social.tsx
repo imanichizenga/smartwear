@@ -22,17 +22,18 @@ import type { MediaOut } from '@/lib/types';
 
 type Kind = 'story' | 'post' | 'clip';
 type Status = 'processing' | 'pending' | 'live' | 'hidden' | 'expired' | 'deleted' | 'failed';
-interface Account { provider: 'instagram' | 'whatsapp'; handle: string | null; name: string | null; avatar: MediaOut | null; id: string; lastSyncedAt: string | null; lastError: string | null; nextSyncAt: string | null }
+interface Account { provider: 'instagram' | 'whatsapp' | 'facebook'; handle: string | null; name: string | null; avatar: MediaOut | null; id: string; lastSyncedAt: string | null; lastError: string | null; nextSyncAt: string | null }
 interface Overview {
   instagram: { enabled: boolean; connected: boolean; username: string | null; loginMode: string; storiesSupported: boolean; tokenExpiresAt: string | null };
   whatsapp: { enabled: boolean; connected: boolean; displayPhone: string | null; staffNumbers: string[]; statusHours: number };
+  facebook: { enabled: boolean; connected: boolean; pageName: string | null };
   accounts: Account[];
   counts: Record<Kind, number>;
   review: number;
   failed: number;
 }
 interface Item {
-  id: string; provider: 'instagram' | 'whatsapp'; kind: Kind; status: Status; caption: string | null; captionOverride: string | null; permalink: string | null;
+  id: string; provider: 'instagram' | 'whatsapp' | 'facebook'; kind: Kind; status: Status; caption: string | null; captionOverride: string | null; permalink: string | null;
   postedAt: string; expiresAt: string | null; thumb: MediaOut | null; slideCount: number; hasVideo: boolean; sender: string | null; error: string | null; reviewReason: string | null;
   products: { productId: string; title: string; source: 'code' | 'manual'; x: number | null; y: number | null }[];
 }
@@ -68,7 +69,7 @@ export function SocialWorkspace() {
   const o = overview.data;
   return (
     <>
-      <PageHeader title="Social" description="What Instagram and WhatsApp bring into the app: posts on Home, clips in Discover, stories and WhatsApp status in the Stories row." />
+      <PageHeader title="Social" description="What Instagram, Facebook and WhatsApp bring into the app: posts on Home, clips in Discover, stories and WhatsApp status in the Stories row." />
       <Accounts o={o} />
       <Card className="mt-4 overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-hairline px-3">
@@ -90,6 +91,7 @@ export function SocialWorkspace() {
             <Select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source" className="ml-auto h-8 w-36 text-[13px]">
               <option value="">All sources</option>
               <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
               <option value="whatsapp">WhatsApp</option>
             </Select>
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search captions" aria-label="Search captions" className="h-8 w-48 text-[13px]" leading={<Search className="size-3.5" strokeWidth={1.5} />} />
@@ -109,11 +111,16 @@ export function SocialWorkspace() {
 function Accounts({ o }: { o?: Overview }) {
   const qc = useQueryClient();
   const ig = o?.accounts.find((a) => a.provider === 'instagram');
-  const importNow = async () => {
+  const fb = o?.accounts.find((a) => a.provider === 'facebook');
+  type Counts = { new?: number; skipped?: string; posts?: { new: number }; clips?: { new: number } };
+  const importNow = async (provider: 'instagram' | 'facebook') => {
     try {
-      const r = await api<{ media: { new?: number; skipped?: string }; stories: { new?: number; skipped?: string } }>('/admin/social/import', { method: 'POST' });
-      const n = (r.media.new ?? 0) + (r.stories.new ?? 0);
-      toast.success(r.media.skipped ? r.media.skipped : n ? `${n} new from Instagram` : 'Up to date', { description: n ? 'Photos and videos are being processed — they appear in a minute.' : undefined });
+      const r = await api<{ media?: Counts; stories?: Counts; facebook?: { media: Counts; stories: Counts } }>('/admin/social/import', { method: 'POST', body: { provider } });
+      const part = provider === 'facebook' ? r.facebook : { media: r.media, stories: r.stories };
+      const m = part?.media ?? {};
+      const n = (m.new ?? 0) + (m.posts?.new ?? 0) + (m.clips?.new ?? 0) + (part?.stories?.new ?? 0);
+      const label = provider === 'facebook' ? 'Facebook' : 'Instagram';
+      toast.success(m.skipped ? m.skipped : n ? `${n} new from ${label}` : 'Up to date', { description: n ? 'Photos and videos are being processed — they appear in a minute.' : undefined });
       void qc.invalidateQueries({ queryKey: ['social-items'] });
       void qc.invalidateQueries({ queryKey: ['social-overview'] });
     } catch (e) {
@@ -122,7 +129,7 @@ function Accounts({ o }: { o?: Overview }) {
   };
   if (!o) return <Card className="h-[92px] animate-pulse" />;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
       <Card className="flex flex-wrap items-center gap-4 p-4">
         <div className="relative">
           {ig?.avatar ? <MediaImage media={ig.avatar} ratio="1 / 1" sizes="48px" className="size-12 rounded-full" /> : <div className="flex size-12 items-center justify-center rounded-full bg-ink/5"><AtSign className="size-5 text-muted" strokeWidth={1.5} /></div>}
@@ -141,7 +148,27 @@ function Accounts({ o }: { o?: Overview }) {
           </div>
           {ig?.lastError && <div className="mt-1 line-clamp-2 text-xs text-danger">{ig.lastError}</div>}
         </div>
-        <ActionButton variant="secondary" size="sm" icon={<RefreshCw strokeWidth={1.5} />} disabled={!o.instagram.connected || !o.instagram.enabled} onAction={importNow}>Import now</ActionButton>
+        <ActionButton variant="secondary" size="sm" icon={<RefreshCw strokeWidth={1.5} />} disabled={!o.instagram.connected || !o.instagram.enabled} onAction={() => importNow('instagram')}>Import now</ActionButton>
+      </Card>
+      <Card className="flex flex-wrap items-center gap-4 p-4">
+        <div className="relative">
+          {fb?.avatar ? <MediaImage media={fb.avatar} ratio="1 / 1" sizes="48px" className="size-12 rounded-full" /> : <div className="flex size-12 items-center justify-center rounded-full bg-ink/5"><SourceBadge source="facebook" size={30} ring={false} /></div>}
+          {fb?.avatar && <SourceBadge source="facebook" className="absolute -bottom-0.5 -right-0.5" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-semibold">{o.facebook?.connected ? (o.facebook.pageName ?? fb?.name ?? 'Facebook Page') : 'Facebook not connected'}</div>
+          <div className="text-xs text-muted">
+            {!o.facebook?.connected ? (
+              <AppLink href="/settings/social.facebook" className="underline">Connect in Settings</AppLink>
+            ) : !o.facebook.enabled ? (
+              'Import is off in Settings'
+            ) : (
+              <>Synced {fmtAgo(fb?.lastSyncedAt)}{fb?.nextSyncAt ? ` · next ${fmtAgo(fb.nextSyncAt)}` : ''}</>
+            )}
+          </div>
+          {fb?.lastError && <div className="mt-1 line-clamp-2 text-xs text-danger">{fb.lastError}</div>}
+        </div>
+        <ActionButton variant="secondary" size="sm" icon={<RefreshCw strokeWidth={1.5} />} disabled={!o.facebook?.connected || !o.facebook.enabled} onAction={() => importNow('facebook')}>Import now</ActionButton>
       </Card>
       <Card className="flex flex-wrap items-center gap-4 p-4">
         <div className="flex size-12 items-center justify-center rounded-full bg-ink/5"><SourceBadge source="whatsapp" size={30} ring={false} /></div>
@@ -249,7 +276,7 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
       open={!!item}
       onOpenChange={(v) => !v && close()}
       size="lg"
-      title={item ? `${item.provider === 'instagram' ? 'Instagram' : 'WhatsApp'} ${item.kind === 'story' ? (item.provider === 'whatsapp' ? 'status' : 'story') : item.kind}` : ''}
+      title={item ? `${{ instagram: 'Instagram', facebook: 'Facebook', whatsapp: 'WhatsApp' }[item.provider]} ${item.kind === 'story' ? (item.provider === 'whatsapp' ? 'status' : 'story') : item.kind}` : ''}
       footer={
         item && (
           <>

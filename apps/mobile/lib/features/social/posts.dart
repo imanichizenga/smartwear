@@ -29,7 +29,9 @@ Future<void> openPost(BuildContext context, Json post) async {
 
 /* ================================================================== Home section */
 
-/// Home → "From our Instagram": a snapping rail of 78%-wide cards (max 340 dp) so the next one peeks in.
+/// Home posts rail (Instagram + Facebook): no heading — each card is framed in its source's colours, like the story
+/// rings, so where it came from reads at a glance. A snapping rail of 78%-wide cards (max 340 dp) so the next one
+/// peeks in; the last tile opens every post.
 class PostsRailSection extends ConsumerWidget {
   const PostsRailSection({super.key, required this.section});
   final Json section;
@@ -38,32 +40,67 @@ class PostsRailSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = section.list('items');
     if (items.isEmpty) return const SizedBox.shrink();
-    final s = ref.s;
-    final handle = section.obj('account')?.strN('handle') ?? items.first.obj('account')?.strN('handle');
+    return Semantics(
+      container: true,
+      label: ref.s('social.posts.title'),
+      child: Padding(
+        padding: const EdgeInsets.only(top: SwSpace.s6),
+        child: PostsRail(items: items, showCaption: section['showCaption'] != false, viewAll: true),
+      ),
+    );
+  }
+}
+
+/// End of the rail: both source badges and "View all posts".
+class _ViewAllTile extends ConsumerWidget {
+  const _ViewAllTile({required this.width});
+  final double width;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.sw;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SectionHeader(section.strN('title') ?? s('social.posts.title'), onViewAll: () => context.push('/posts')),
-      if (handle != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(SwSpace.s5, 0, SwSpace.s5, SwSpace.s4),
-          child: Transform.translate(
-            offset: const Offset(0, -SwSpace.s2),
-            child: Row(children: [
-              const SourceBadge(SocialSource.instagram, size: 14, border: false),
-              const SizedBox(width: SwSpace.s2),
-              Flexible(child: Text(s('social.handleSource', {'handle': handle}), style: context.type.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
-            ]),
+    final label = ref.s('social.viewAllPosts');
+    return SizedBox(
+      width: width,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: PressableLink(
+          semanticLabel: label,
+          onTap: () => context.push('/posts'),
+          child: AspectRatio(
+            aspectRatio: 4 / 5,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(SwRadius.md), border: Border.all(color: c.hairline)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const SizedBox(
+                  width: 46,
+                  height: 26,
+                  child: Stack(children: [
+                    Positioned(left: 0, child: SourceBadge(SocialSource.instagram, size: 26)),
+                    Positioned(right: 0, child: SourceBadge(SocialSource.facebook, size: 26)),
+                  ]),
+                ),
+                const SizedBox(height: SwSpace.s3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: SwSpace.s3),
+                  child: Text(caps(label), textAlign: TextAlign.center, style: context.type.labelS.copyWith(color: c.ink)),
+                ),
+                const SizedBox(height: SwSpace.s2),
+                Icon(Ic.arrowRight, size: 18, color: c.ink),
+              ]),
+            ),
           ),
         ),
-      PostsRail(items: items, showCaption: section['showCaption'] != false),
-    ]);
+      ),
+    );
   }
 }
 
 class PostsRail extends StatefulWidget {
-  const PostsRail({super.key, required this.items, this.showCaption = true});
+  const PostsRail({super.key, required this.items, this.showCaption = true, this.viewAll = false});
   final List<Json> items;
   final bool showCaption;
+  final bool viewAll;
 
   /// Card width: 78% of the screen, at most 340 dp.
   static double cardWidth(BuildContext context) => math.min(MediaQuery.sizeOf(context).width * 0.78, 340);
@@ -84,7 +121,7 @@ class _PostsRailState extends State<PostsRail> {
 
   void _onScroll() {
     final w = PostsRail.cardWidth(context) + SwSpace.s3;
-    final i = (_scroll.offset / w).round().clamp(0, widget.items.length - 1);
+    final i = (_scroll.offset / w).round().clamp(0, widget.items.length - 1); // the "View all" tile never takes focus
     if (i != _focused) setState(() => _focused = i);
   }
 
@@ -104,13 +141,15 @@ class _PostsRailState extends State<PostsRail> {
         scrollDirection: Axis.horizontal,
         physics: _SnapPhysics(itemExtent: w + SwSpace.s3),
         padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
-        itemCount: widget.items.length,
+        itemCount: widget.items.length + (widget.viewAll ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s3),
-        itemBuilder: (context, i) => Reveal(
-          index: i,
-          animate: i < 3,
-          child: PostCard(post: widget.items[i], width: w, showCaption: widget.showCaption, focused: i == _focused),
-        ),
+        itemBuilder: (context, i) => i == widget.items.length
+            ? _ViewAllTile(width: math.min(w * 0.5, 160))
+            : Reveal(
+                index: i,
+                animate: i < 3,
+                child: PostCard(post: widget.items[i], width: w, showCaption: widget.showCaption, focused: i == _focused),
+              ),
       ),
     );
   }
@@ -212,6 +251,7 @@ class _PostCardState extends ConsumerState<PostCard> {
     final products = p.list('products');
     final caption = p.strN('caption');
     final ago = socialAgo(s, p.strN('postedAt'));
+    final source = sourceOf(p);
     return SizedBox(
       width: widget.width,
       child: PressableLink(
@@ -220,7 +260,16 @@ class _PostCardState extends ConsumerState<PostCard> {
         onTap: () => openPost(context, p),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Stack(children: [
-            Hero(
+            // The source's colours frame the photo (2 dp, like a story ring).
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(SwRadius.md + 2),
+                gradient: source == SocialSource.editorial ? null : LinearGradient(begin: Alignment.bottomLeft, end: Alignment.topRight, colors: source.ring(c)),
+                color: source == SocialSource.editorial ? c.hairline : null,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Hero(
               tag: _heroTag(p.str('id')),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(SwRadius.md),
@@ -239,13 +288,15 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ),
               ),
             ),
+              ),
+            ),
             if (count > 1)
               Positioned(
-                left: SwSpace.s2,
-                top: SwSpace.s2,
+                left: SwSpace.s2 + 2,
+                top: SwSpace.s2 + 2,
                 child: FrostedPill(child: Text(s('social.slideOf', {'index': _hint ? 2 : 1, 'count': count}))),
               ),
-            const Positioned(right: SwSpace.s2, top: SwSpace.s2, child: SourceBadge(SocialSource.instagram)),
+            Positioned(right: SwSpace.s2 + 2, top: SwSpace.s2 + 2, child: SourceBadge(source)),
           ]),
           const SizedBox(height: SwSpace.s3),
           if (widget.showCaption) ...[
@@ -323,6 +374,7 @@ class PostScreen extends ConsumerWidget {
     }
     final account = post.obj('account');
     final handle = account?.strN('handle');
+    final source = sourceOf(post);
     final permalink = post.strN('permalink');
     final products = post.list('products');
     final more = post.list('more');
@@ -336,19 +388,26 @@ class PostScreen extends ConsumerWidget {
             leading: const _Back(),
             centerTitle: false,
             title: Row(children: [
-              const SourceBadge(SocialSource.instagram, size: 18, border: false),
+              SourceBadge(source, size: 18, border: false),
               const SizedBox(width: SwSpace.s2),
-              Flexible(child: Text(handle != null ? '@$handle' : s('social.instagram'), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Flexible(
+                child: Text(
+                  source == SocialSource.facebook ? (account?.strN('name') ?? s('social.facebook')) : (handle != null ? '@$handle' : s('social.instagram')),
+                  style: context.type.titleS,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               const SizedBox(width: SwSpace.s2),
               Text(socialAgo(s, post.strN('postedAt')), style: context.type.caption.copyWith(color: c.muted)),
             ]),
             actions: [
               if (permalink != null)
                 PressableLink(
-                  semanticLabel: s('social.viewOnInstagram'),
+                  semanticLabel: s(source.viewOnKey()),
                   loaderOverlay: false,
                   onTap: () => openPermalink(permalink),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s3), child: Text(s('social.viewOnInstagram'), style: context.type.labelS.copyWith(color: c.ink, decoration: TextDecoration.underline, decorationColor: c.accent))),
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s3), child: Text(s(source.viewOnKey()), style: context.type.labelS.copyWith(color: c.ink, decoration: TextDecoration.underline, decorationColor: c.accent))),
                 ),
             ],
           ),
@@ -365,7 +424,7 @@ class PostScreen extends ConsumerWidget {
             SliverToBoxAdapter(child: ProductRail(items: products)),
           ],
           if (more.isNotEmpty) ...[
-            SliverToBoxAdapter(child: SectionHeader(s('social.moreFromInstagram'), onViewAll: () => context.push('/posts'), padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s8, SwSpace.s5, SwSpace.s4))),
+            SliverToBoxAdapter(child: SectionHeader(s('social.moreFromSocial'), onViewAll: () => context.push('/posts'), padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s8, SwSpace.s5, SwSpace.s4))),
             SliverPadding(padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5), sliver: PostsGridSliver(items: more, replace: true)),
           ],
           SliverToBoxAdapter(child: SizedBox(height: SwSpace.s10 + context.safe.bottom)),
@@ -651,18 +710,23 @@ class _PostsScreenState extends ConsumerState<PostsScreen> {
     }
   }
 
+  /// The sources among the loaded posts (Instagram when none are loaded yet), for the title badges.
+  List<SocialSource> get _sources {
+    final found = {for (final p in _items) sourceOf(p)}..remove(SocialSource.editorial);
+    return found.isEmpty ? const [SocialSource.instagram] : found.toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.s;
     final c = context.sw;
-    final handle = _account?.strN('handle');
     return Scaffold(
       appBar: AppBar(
         leading: const _Back(),
         title: Row(mainAxisSize: MainAxisSize.min, children: [
-          const SourceBadge(SocialSource.instagram, size: 18, border: false),
+          for (final src in _sources) Padding(padding: const EdgeInsets.only(right: 2), child: SourceBadge(src, size: 18)),
           const SizedBox(width: SwSpace.s2),
-          Flexible(child: Text(handle != null ? '@$handle' : s('social.posts.title'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Flexible(child: Text(s('social.posts.title'), maxLines: 1, overflow: TextOverflow.ellipsis)),
         ]),
       ),
       body: NotificationListener<ScrollNotification>(

@@ -36,6 +36,7 @@ export const palette = {
   // Solid fallbacks; the gradients are in `sourceGradients` below.
   instagramRing: { light: '#E1306C', dark: '#E1306C' },
   whatsappRing: { light: '#25D366', dark: '#25D366' },
+  facebookRing: { light: '#0866FF', dark: '#2D7FFF' },
 } as const;
 
 /**
@@ -45,6 +46,7 @@ export const palette = {
 export const sourceGradients = {
   instagramRing: ['#FEDA75', '#FA7E1E', '#D62976', '#D62976', '#D62976', '#962FBF'],
   whatsappRing: ['#25D366', '#128C7E'],
+  facebookRing: ['#18ACFE', '#0866FF', '#0163E0'],
 } as const;
 
 export type ColorToken = keyof typeof palette;

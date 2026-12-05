@@ -14,6 +14,10 @@ import { flag, list, str, strN, type Json } from '@/lib/json';
 import { categoryHref, DEFAULT_QUICK, openAllCategories, openCategoryDrawer } from './category-drawer';
 
 const HINT_KEY = 'sw.categoriesHintSeen';
+const OPENED_KEY = 'sw.categoriesOpened';
+const MAX_NUDGES = 3;
+/** Nudges shown this visit (module state: survives Home remounting while the tab is open). */
+const nudges = { count: 0 };
 
 /* ------------------------------------------------------------------ data */
 
@@ -74,10 +78,13 @@ export function HangerIcon({ size = 44 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <g transform="translate(8 9.5) scale(0.9583)" strokeWidth={1.5}>
-        <path d="M9.5 5.5a2.5 2.5 0 1 1 2.5 2.5v1.6" />
-        <path d="M12 9.6 21.2 16.1Q22.6 17.4 20.6 17.6H3.4Q1.4 17.4 2.8 16.1Z" />
+        {/* Swings from the top of the hook (the fill-box's top centre). */}
+        <g className="sw-hanger-swing">
+          <path d="M9.5 5.5a2.5 2.5 0 1 1 2.5 2.5v1.6" />
+          <path d="M12 9.6 21.2 16.1Q22.6 17.4 20.6 17.6H3.4Q1.4 17.4 2.8 16.1Z" />
+        </g>
       </g>
-      <path d="M28.8 28.4 32 31.6 35.2 28.4" strokeWidth={1.4} />
+      <path className="sw-hanger-caret" d="M28.8 28.4 32 31.6 35.2 28.4" strokeWidth={1.4} />
     </svg>
   );
 }
@@ -97,7 +104,48 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
   const [open, setOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [hint, setHint] = useState(false);
+  const [nudge, setNudge] = useState<'loud' | 'quiet' | null>(null);
+  const pathname = usePathname();
   const menuId = useId();
+
+  // The nudge (same as the app): up to 3 swings per visit, 2.2 s after Home appears then every 10 s while it stays
+  // in view, until the menu has been opened once; afterwards one quiet swing per visit. Only on Home.
+  useEffect(() => {
+    if (pathname !== '/') return;
+    let opened = false;
+    try {
+      opened = localStorage.getItem(OPENED_KEY) === '1';
+    } catch {
+      /* private mode */
+    }
+    const limit = opened ? 1 : MAX_NUDGES;
+    let timer: ReturnType<typeof setTimeout>;
+    let end: ReturnType<typeof setTimeout>;
+    const run = () => {
+      const el = btn.current;
+      const r = el?.getBoundingClientRect();
+      const visible = !!r && r.width > 0 && r.bottom > 0 && r.top < window.innerHeight && document.visibilityState === 'visible';
+      if (nudges.count >= limit) return;
+      if (visible && el?.getAttribute('aria-expanded') !== 'true' && !document.querySelector('[data-sheet-open], [role="dialog"]')) {
+        nudges.count++;
+        setNudge(opened ? 'quiet' : 'loud');
+        end = setTimeout(() => setNudge(null), 1600);
+      }
+      if (nudges.count < limit) timer = setTimeout(run, 10_000);
+    };
+    // This effect runs before the hint's: no hint key yet = the hint is about to show, so the first nudge waits.
+    let hintComing = false;
+    try {
+      hintComing = variant === 'phone' && !localStorage.getItem(HINT_KEY);
+    } catch {
+      /* private mode */
+    }
+    timer = setTimeout(run, hintComing ? 5000 : 2200);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(end);
+    };
+  }, [pathname, variant]);
 
   // One-time hint: "Categories are here" (first visit after the update), 4 s or any tap.
   useEffect(() => {
@@ -139,6 +187,13 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
 
   const toggle = async () => {
     setHint(false);
+    setNudge(null);
+    nudges.count = MAX_NUDGES; // convinced: no more nudging this visit…
+    try {
+      localStorage.setItem(OPENED_KEY, '1'); // …and only a quiet swing on later visits
+    } catch {
+      /* private mode */
+    }
     if (open) return setOpen(false);
     if (waiting) return;
     const m = await load();
@@ -163,10 +218,11 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
         aria-controls={open ? menuId : undefined}
         aria-busy={waiting || undefined}
         onClick={() => void toggle()}
-        className={cn('relative z-[71] flex size-11 shrink-0 items-center justify-center rounded-full text-ink', variant === 'desktop' && 'size-10 hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]')}
+        className={cn('sw-hanger-hover relative z-[71] flex size-11 shrink-0 items-center justify-center rounded-full text-ink', variant === 'desktop' && 'size-10 hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]')}
         data-categories-button
       >
-        <span className="sw-hanger relative flex size-10 items-center justify-center rounded-full" data-open={open}>
+        <span className="sw-hanger relative flex size-10 items-center justify-center rounded-full" data-open={open} data-nudge={!open && nudge ? nudge : undefined}>
+          <span className="sw-hanger-halo absolute inset-0 rounded-full" aria-hidden />
           <span className="sw-hanger-glyph absolute inset-0 flex items-center justify-center">
             {waiting ? <ALoader size="xs" /> : <HangerIcon size={variant === 'desktop' ? 40 : 44} />}
           </span>

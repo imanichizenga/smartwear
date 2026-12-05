@@ -6,30 +6,37 @@ import type { Translate } from '@/lib/i18n';
 import { str, strN, obj, type Json } from '@/lib/json';
 import { cn } from '../ui/cn';
 
-export type SocialSource = 'editorial' | 'instagram' | 'whatsapp';
+export type SocialSource = 'editorial' | 'instagram' | 'whatsapp' | 'facebook';
 
 export const sourceOf = (j: Json | null | undefined): SocialSource => {
   const s = j ? strN(j, 'source') : null;
-  return s === 'instagram' || s === 'whatsapp' ? s : 'editorial';
+  return s === 'instagram' || s === 'whatsapp' || s === 'facebook' ? s : 'editorial';
 };
 
 /** Solid accent per source (progress underline). Source colours are only for rings, badges and that underline. */
-export const sourceSolid = (s: SocialSource) => (s === 'instagram' ? 'var(--sw-instagram-ring)' : s === 'whatsapp' ? 'var(--sw-whatsapp-ring)' : 'var(--sw-accent)');
+export const sourceSolid = (s: SocialSource) => (s === 'editorial' ? 'var(--sw-accent)' : `var(--sw-${s}-ring)`);
 
-/** Ring background: Instagram is a red-dominant sweep, WhatsApp a green gradient, editorial the gold accent. */
+/** The source's gradient as a CSS background (post frames, rings). */
+export const sourceGradient = (s: Exclude<SocialSource, 'editorial'>, angle = 45) => `linear-gradient(${angle}deg, ${sourceGradients[`${s}Ring`].join(', ')})`;
+
+/** "View on Instagram" / "View on Facebook" — WhatsApp statuses have no public page. */
+export const viewOnKey = (s: SocialSource) => (s === 'facebook' ? 'social.viewOnFacebook' : 'social.viewOnInstagram');
+
+/** Ring background: Instagram is a red-dominant sweep, WhatsApp green, Facebook blue, editorial the gold accent. */
 export function ringBackground(s: SocialSource, seen: boolean) {
   if (seen) return 'var(--sw-hairline)';
   if (s === 'instagram') {
     const st = sourceGradients.instagramRing;
     return `conic-gradient(from var(--sw-ring-turn, 200deg), ${st.join(', ')}, ${st[0]})`;
   }
-  if (s === 'whatsapp') return `linear-gradient(45deg, ${sourceGradients.whatsappRing.join(', ')})`;
+  if (s === 'whatsapp' || s === 'facebook') return sourceGradient(s);
   return 'var(--sw-accent)';
 }
 
-/** Bubble label: Instagram → @handle, WhatsApp → "WhatsApp", editorial → its title. */
+/** Bubble label: Instagram → @handle, Facebook → the Page name, WhatsApp → "WhatsApp", editorial → its title. */
 export function storyLabel(t: Translate, st: Json) {
   const s = sourceOf(st);
+  if (s === 'facebook') return strN(obj(st, 'account') ?? {}, 'name') ?? (str(st, 'title') || t('social.facebook'));
   if (s === 'instagram') {
     const h = strN(obj(st, 'account') ?? {}, 'handle');
     return h ? `@${h}` : str(st, 'title');
@@ -51,14 +58,15 @@ export function socialAgo(t: Translate, iso: string | null | undefined) {
   return t('social.ago.d', { count: Math.floor(h / 24) });
 }
 
-/** Tiny round source badge: gradient fill, canvas border, minimal white glyph (generic shapes, no logo files). */
+/** Tiny round source badge: gradient fill, canvas border, minimal white glyph (generic shapes, no logo files): Instagram
+ * camera, WhatsApp bubble, Facebook a plain “f”. */
 export function SourceBadge({ source, size = 16, border = true, className, label }: { source: SocialSource; size?: number; border?: boolean; className?: string; label?: string }) {
   const id = useId().replace(/:/g, '');
   if (source === 'editorial') return null;
   const ig = source === 'instagram';
-  const stops = ig ? sourceGradients.instagramRing : sourceGradients.whatsappRing;
+  const stops = sourceGradients[`${source}Ring`];
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" className={cn('shrink-0', className)} role="img" aria-label={label ?? (ig ? 'Instagram' : 'WhatsApp')}>
+    <svg width={size} height={size} viewBox="0 0 16 16" className={cn('shrink-0', className)} role="img" aria-label={label ?? { instagram: 'Instagram', whatsapp: 'WhatsApp', facebook: 'Facebook' }[source]}>
       <defs>
         <linearGradient id={`sb${id}`} x1="0" y1="1" x2="1" y2="0">
           {stops.map((c, i) => <stop key={i} offset={i / (stops.length - 1)} stopColor={c} />)}
@@ -72,6 +80,8 @@ export function SourceBadge({ source, size = 16, border = true, className, label
           <circle cx="8" cy="8" r="1.6" />
           <circle cx="10.1" cy="5.9" r="0.45" fill="#fff" stroke="none" />
         </g>
+      ) : source === 'facebook' ? (
+        <path d="M9.9 4.5h-.8c-1.1 0-1.7.7-1.7 1.8v5.9M6.3 7.9h3.4" fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" />
       ) : (
         <g fill="none" stroke="#fff" strokeWidth="1.05" strokeLinejoin="round" strokeLinecap="round">
           <path d="M5.3 10.3 4.4 11.8l1.8-.5A3.8 3.8 0 1 0 5.3 10.3Z" />

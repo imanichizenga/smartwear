@@ -239,15 +239,16 @@ class AdminSocialOverviewView(APIView):
     permission_classes = [AdminPerm("marketing.manage")]
 
     def get(self, request):
-        ig, wa = settings_service.get("social.instagram"), settings_service.get("social.whatsapp")
+        ig, wa, fb = settings_service.get("social.instagram"), settings_service.get("social.whatsapp"), settings_service.get("social.facebook")
         counts = {f"{r['kind']}:{r['status']}": r["n"] for r in SocialItem.objects.values("kind", "status").annotate(n=Count("id"))}
         by_kind = {k: sum(v for key, v in counts.items() if key.startswith(k + ":") and not key.endswith((":deleted", ":expired"))) for k in ("story", "post", "clip")}
         accounts = []
         for acc in SocialAccount.objects.select_related("avatar").order_by("provider"):
             accounts.append({**services.account_out(acc), "id": str(acc.id), "lastSyncedAt": acc.last_synced_at.isoformat() if acc.last_synced_at else None, "lastError": acc.last_error or None,
-                             "nextSyncAt": _next_sync("ig-media") if acc.provider == "instagram" else None})
+                             "nextSyncAt": {"instagram": _next_sync("ig-media"), "facebook": _next_sync("fb-media")}.get(acc.provider)})
         return Response({
             "instagram": {"enabled": ig.enabled, "connected": bool(ig.accessToken and ig.igUserId), "username": ig.username or None, "loginMode": ig.loginMode, "storiesSupported": ig.loginMode == "facebook_login", "tokenExpiresAt": ig.tokenExpiresAt},
+            "facebook": {"enabled": fb.enabled, "connected": bool(fb.accessToken and fb.pageId), "pageName": fb.pageName or None},
             "whatsapp": {"enabled": wa.enabled, "connected": bool(wa.accessToken and wa.phoneNumberId), "displayPhone": wa.displayPhone or None, "staffNumbers": [meta.mask_phone(n) for n in wa.staffNumbers], "statusHours": wa.statusHours},
             "accounts": accounts, "counts": by_kind, "review": sum(v for k, v in counts.items() if k.endswith(":pending")), "failed": sum(v for k, v in counts.items() if k.endswith(":failed")),
         })
@@ -323,24 +324,30 @@ class AdminSocialRetryView(APIView):
 
 
 class AdminSocialImportView(APIView):
-    """'Import now': run the Instagram sync right away (also clears the poll timers)."""
+    """'Import now': run the Instagram and Facebook syncs right away (also clears the poll timers)."""
 
     permission_classes = [AdminPerm("marketing.manage")]
 
     def post(self, request):
+        from . import facebook
         from .sync import sync_media, sync_stories
 
         try:
-            settings_service.redis_client().delete("sw:social:due:ig-media", "sw:social:due:ig-stories")
+            settings_service.redis_client().delete("sw:social:due:ig-media", "sw:social:due:ig-stories", "sw:social:due:fb-media", "sw:social:due:fb-stories")
         except Exception as e:  # noqa: BLE001
             logger.warning("could not reset social poll timers: %s", e)
+        provider = (request.data or {}).get("provider")  # none → every connected source
+        out: dict = {}
         try:
-            media = sync_media()
-            stories = sync_stories()
+            if provider in (None, "instagram"):
+                out["media"] = sync_media()
+                out["stories"] = sync_stories()
+            if provider in (None, "facebook"):
+                out["facebook"] = {"media": facebook.sync_media(), "stories": facebook.sync_stories()}
         except meta.MetaError as e:
             raise ApiError.bad_request(str(e)) from e
-        audit("social.import", "social", "instagram", request=request, meta={"media": media, "stories": stories})
-        return Response({"media": media, "stories": stories})
+        audit("social.import", "social", provider or "all", request=request, meta=out)
+        return Response(out)
 
 
 class AdminWhatsAppView(APIView):

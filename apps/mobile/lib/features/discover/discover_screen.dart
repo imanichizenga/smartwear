@@ -488,7 +488,11 @@ class _SourceChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final source = sourceOf(look);
     final handle = look.obj('account')?.strN('handle');
-    final who = source == SocialSource.whatsapp ? ref.s('social.whatsapp') : (handle != null ? '@$handle' : ref.s('social.instagram'));
+    final who = switch (source) {
+      SocialSource.whatsapp => ref.s('social.whatsapp'),
+      SocialSource.facebook => look.obj('account')?.strN('name') ?? ref.s('social.facebook'),
+      _ => handle != null ? '@$handle' : ref.s('social.instagram'),
+    };
     final ago = socialAgo(ref.s, look.strN('postedAt'));
     final link = look.strN('permalink');
     final chip = FrostedPill(
@@ -500,7 +504,7 @@ class _SourceChip extends ConsumerWidget {
       ]),
     );
     if (link == null) return chip;
-    return PressableLink(semanticLabel: ref.s('social.viewOnInstagram'), loaderOverlay: false, onTap: () => openPermalink(link), child: chip);
+    return PressableLink(semanticLabel: ref.s(source.viewOnKey()), loaderOverlay: false, onTap: () => openPermalink(link), child: chip);
   }
 }
 

@@ -237,7 +237,7 @@ def configured_state(group: str) -> bool:
         return data["cashOnDeliveryEnabled"] or data["mobileMoneyProvider"] != "none"
     if group == "push":
         return data["provider"] == "expo" or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
-    if group in ("social.instagram", "social.whatsapp") and not data.get("enabled"):
+    if group in ("social.instagram", "social.whatsapp", "social.facebook") and not data.get("enabled"):
         return False
     return all(bool(data.get(f)) for f in meta.requiredFields)
 
@@ -350,4 +350,34 @@ def test_whatsapp(params: dict) -> dict:
     return _result(checks)
 
 
-TESTERS.update({"meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp})
+def test_facebook(params: dict) -> dict:
+    from social import meta
+
+    cfg = settings_service.get("social.facebook")
+    if not cfg.accessToken or not cfg.pageId:
+        return _result([_check("Credentials", False, "Enter the Page ID and a Page access token")])
+    g = meta.facebook_graph()
+    checks = []
+    try:
+        page = g.get(cfg.pageId, fields="id,name,username,picture{url},followers_count")
+        checks.append(_check("Page", True, f"{page.get('name') or cfg.pageId}" + (f" · {page['followers_count']} followers" if page.get("followers_count") is not None else "")))
+        patch = {"pageName": page.get("name") or cfg.pageName, "pictureUrl": ((page.get("picture") or {}).get("data") or {}).get("url") or ""}
+        settings_service.update("social.facebook", patch)
+    except meta.MetaError as e:
+        return _result([_check("Page", False, f"{e}" + (f" Grant {e.missing_permission}." if e.missing_permission else ""))])
+    for label, path, params_, optional in (
+        ("Posts", f"{cfg.pageId}/posts", {"fields": "id", "limit": 10}, False),
+        ("Videos & reels", f"{cfg.pageId}/video_reels", {"fields": "id", "limit": 10}, True),
+        ("Stories", f"{cfg.pageId}/stories", {}, True),
+    ):
+        try:
+            n = len(g.get(path, **params_).get("data") or [])
+            checks.append(_check(label, True, f"{n} found" if label != "Stories" else f"{n} live now"))
+        except meta.MetaError as e:
+            checks.append(_check(label, False, f"{e}" + (f" Grant {e.missing_permission}." if e.missing_permission else ""), optional=optional))
+    if g.usage.percent:
+        checks.append(_check("Rate limit", g.usage.percent < meta.BACKOFF_PERCENT, f"{g.usage.percent}% of the hourly allowance used", optional=True))
+    return _result(checks)
+
+
+TESTERS.update({"meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp, "social.facebook": test_facebook})

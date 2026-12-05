@@ -1,8 +1,8 @@
 """Social items → the app's existing surfaces.
 
-  story (Instagram story / WhatsApp status) → StoryItem under the account's system Story (ring colour by source)
-  clip  (Reels, videos)                      → Look in Discover
-  post  (image / carousel + caption)         → Home "posts" section + /post/<id> (served from SocialItem)
+  story (Instagram / Facebook story, WhatsApp status) → StoryItem under the account's system Story (ring by source)
+  clip  (Reels, videos)                                → Look in Discover
+  post  (image / carousel / album + caption)           → Home "posts" section + /post/<id> (served from SocialItem)
 
 Everything here is idempotent: re-running a sync updates captions and statuses, never duplicates.
 """
@@ -48,10 +48,31 @@ def whatsapp_account() -> SocialAccount:
     return acc
 
 
+def facebook_account() -> SocialAccount | None:
+    cfg = settings_service.get("social.facebook")
+    if not cfg.pageId:
+        return SocialAccount.objects.filter(provider="facebook").order_by("-updated_at").first()
+    acc, _ = SocialAccount.objects.get_or_create(provider="facebook", external_id=cfg.pageId, defaults={"display_name": cfg.pageName})
+    if cfg.pageName and acc.display_name != cfg.pageName:
+        acc.display_name = cfg.pageName
+        acc.save(update_fields=["display_name", "updated_at"])
+    return acc
+
+
+def display_title(acc: SocialAccount) -> str:
+    """How an account is named in the app: @handle (Instagram), the Page name (Facebook), "WhatsApp"."""
+    if acc.provider == "whatsapp":
+        return "WhatsApp"
+    if acc.provider == "facebook":
+        return acc.display_name or acc.handle or "Facebook"
+    return f"@{acc.handle}" if acc.handle else "Instagram"
+
+
 def account_out(acc: SocialAccount | None) -> dict | None:
     if acc is None:
         return None
-    return {"provider": acc.provider, "handle": acc.handle or None, "name": acc.display_name or ("WhatsApp" if acc.provider == "whatsapp" else acc.handle) or None, "avatar": media_out(acc.avatar) if acc.avatar_id else None}
+    name = acc.display_name or ("WhatsApp" if acc.provider == "whatsapp" else acc.handle) or None
+    return {"provider": acc.provider, "handle": acc.handle or None, "name": name, "avatar": media_out(acc.avatar) if acc.avatar_id else None}
 
 
 # ------------------------------------------------------------------ captions
@@ -155,31 +176,117 @@ def _slides(m: dict) -> list[dict]:
 
 def upsert_instagram(acc: SocialAccount, m: dict, *, kind: str | None = None) -> tuple[SocialItem, bool]:
     kind = kind or classify_instagram(m)
-    posted = _ts(m.get("timestamp"))
+    return _upsert("instagram", acc, m["id"], kind=kind, posted=_ts(m.get("timestamp")), caption=m.get("caption") or "", permalink=m.get("permalink") or "", raw=m, slides=_slides(m))
+
+
+# ------------------------------------------------------------------ facebook page → items
+
+FB_HOME = "https://www.facebook.com"
+
+
+def _fb_link(url: str | None) -> str:
+    """Video permalinks come back relative (/page/videos/123/)."""
+    url = url or ""
+    return (FB_HOME + url if url.startswith("/") else url)[:500]
+
+
+def _fb_attachment_slide(a: dict) -> dict | None:
+    mtype = (a.get("media_type") or a.get("type") or "").lower()
+    media = a.get("media") or {}
+    target = (a.get("target") or {}).get("id") or ""
+    if "video" in mtype:
+        url = media.get("source") or ""
+        if not url and (media.get("image") or {}).get("src"):
+            return {"external_id": target, "type": "IMAGE", "url": media["image"]["src"]}
+        return {"external_id": target, "type": "VIDEO", "url": url} if (url or target) else None
+    src = (media.get("image") or {}).get("src") or ""
+    return {"external_id": target, "type": "IMAGE", "url": src} if (src or target) else None
+
+
+def fb_post_slides(p: dict) -> list[dict]:
+    """A Page post's photos in order: album → its sub-attachments; single photo → the attachment. Photo links are
+    scaled previews; the full-size file is looked up by id just before download (see whatsapp.refresh_urls)."""
+    out = []
+    for a in ((p.get("attachments") or {}).get("data")) or []:
+        subs = ((a.get("subattachments") or {}).get("data")) or []
+        for x in subs or [a]:
+            sl = _fb_attachment_slide(x)
+            if sl:
+                out.append(sl)
+    return out
+
+
+def fb_post_kind(p: dict) -> str | None:
+    """photo / album → post; video posts are imported from the videos edge (as clips); text, links and shares skip."""
+    for a in ((p.get("attachments") or {}).get("data")) or []:
+        t = (a.get("media_type") or a.get("type") or "").lower()
+        if t in ("photo", "album"):
+            return "post"
+        if "video" in t:
+            return None
+    return None
+
+
+def fb_video_slides(v: dict) -> list[dict]:
+    return [{"external_id": v["id"], "type": "VIDEO", "url": v.get("source") or ""}]
+
+
+def fb_story_slides(st: dict) -> list[dict]:
+    """Page stories list media ids only; the file is fetched by id before download."""
+    t = (st.get("media_type") or "photo").lower()
+    return [{"external_id": str(st.get("media_id") or ""), "type": "VIDEO" if "video" in t else "IMAGE", "url": ""}]
+
+
+def _fb_ts(v) -> datetime:
+    if isinstance(v, (int, float)) or (isinstance(v, str) and v.isdigit()):
+        return datetime.fromtimestamp(int(v), tz=UTC)
+    return _ts(v)
+
+
+def upsert_facebook(acc: SocialAccount, raw: dict, *, kind: str) -> tuple[SocialItem, bool]:
+    """kind: post (Page post), clip (video / reel) or story (Page story)."""
+    if kind == "story":
+        ext = str(raw.get("post_id") or raw.get("media_id") or raw.get("id"))
+        posted = _fb_ts(raw.get("creation_time"))
+        caption, link, slides = "", _fb_link(raw.get("url")), fb_story_slides(raw)
+    elif kind == "clip":
+        ext = str(raw["id"])
+        posted = _fb_ts(raw.get("created_time"))
+        caption, link, slides = raw.get("description") or "", _fb_link(raw.get("permalink_url")), fb_video_slides(raw)
+    else:
+        ext = str(raw["id"])
+        posted = _fb_ts(raw.get("created_time"))
+        caption, link, slides = raw.get("message") or "", _fb_link(raw.get("permalink_url")), fb_post_slides(raw)
+    return _upsert("facebook", acc, ext, kind=kind, posted=posted, caption=caption, permalink=link, raw=raw, slides=slides)
+
+
+# ------------------------------------------------------------------ shared upsert
+
+def _upsert(provider: str, acc: SocialAccount, ext: str, *, kind: str, posted: datetime, caption: str, permalink: str, raw: dict, slides: list[dict]) -> tuple[SocialItem, bool]:
     now = timezone.now()
-    item = SocialItem.objects.filter(provider="instagram", external_id=m["id"]).first()
+    item = SocialItem.objects.filter(provider=provider, external_id=ext).first()
     created = item is None
     if created:
-        item = SocialItem(provider="instagram", external_id=m["id"], account=acc, kind=kind, posted_at=posted, status="processing")
+        item = SocialItem(provider=provider, external_id=ext, account=acc, kind=kind, posted_at=posted, status="processing")
         if kind == "story":
             item.expires_at = posted + timedelta(hours=STORY_HOURS)
-    item.caption = (m.get("caption") or "")[:4000]
-    item.permalink = (m.get("permalink") or "")[:500]
-    item.raw = m
+    item.caption = (caption or "")[:4000]
+    item.permalink = (permalink or "")[:500]
+    item.raw = raw
     item.last_seen_at = now
     with transaction.atomic():
         item.save()
         if created:
-            SocialItemMedia.objects.bulk_create([SocialItemMedia(item=item, sort_order=i, type=s["type"], external_id=s["external_id"], source_url=s["url"]) for i, s in enumerate(_slides(m))])
+            SocialItemMedia.objects.bulk_create([SocialItemMedia(item=item, sort_order=i, type=sl["type"], external_id=sl["external_id"], source_url=sl["url"]) for i, sl in enumerate(slides)])
         else:
             # Fresh temporary URLs for slides that have not been downloaded yet (a retry needs a live link).
-            fresh = {s["external_id"]: s["url"] for s in _slides(m)}
+            fresh = {sl["external_id"]: sl["url"] for sl in slides if sl["url"]}
             for sm in item.media.filter(media__isnull=True):
                 if fresh.get(sm.external_id):
                     sm.source_url = fresh[sm.external_id]
                     sm.save(update_fields=["source_url"])
     if not created and item.status not in ("processing", "failed"):
-        # Caption edits on Instagram: re-tag products and refresh what the app shows.
+        # Caption edits at the source: re-tag products and refresh what the app shows.
         if parse_caption(item.caption)["skip"] and item.status in ("live", "pending"):
             item.status = "hidden"
             item.review_reason = "skip_hashtag"
@@ -208,7 +315,7 @@ def ingest_item(item: SocialItem, *, bearer: str | None = None) -> SocialItem:
 def _auto_publish(item: SocialItem) -> bool:
     if item.provider == "whatsapp":
         return settings_service.get("social.whatsapp").autoPublish
-    ap = settings_service.get("social.instagram").autoPublish
+    ap = settings_service.get("social.facebook" if item.provider == "facebook" else "social.instagram").autoPublish
     return {"story": ap.stories, "post": ap.posts, "clip": ap.clips}[item.kind]
 
 
@@ -289,7 +396,7 @@ def apply_surfaces(item: SocialItem) -> None:
             look = Look(social_item=item, source=item.provider, media=media)
         look.media = media
         look.caption = caption[:220]
-        look.credit = (f"@{item.account.handle}" if item.provider == "instagram" and item.account.handle else ("WhatsApp" if item.provider == "whatsapp" else ""))[:80]
+        look.credit = ("" if (item.provider == "instagram" and not item.account.handle) else display_title(item.account))[:80]
         look.published = True
         look.published_at = item.posted_at
         look.save()
@@ -336,7 +443,7 @@ def system_story(acc: SocialAccount, cover=None):
     from marketing.models import Story
 
     story = Story.objects.filter(account=acc).first()
-    title = ("WhatsApp" if acc.provider == "whatsapp" else f"@{acc.handle}" if acc.handle else "Instagram")[:40]
+    title = display_title(acc)[:40]
     if story is None:
         story = Story.objects.create(account=acc, source=acc.provider, title=title, kind="editorial", cover=acc.avatar or cover, is_active=True, sort_order=-100)
     elif story.title != title:
@@ -396,15 +503,20 @@ def _product_cards(items: list[SocialItem], user, locale: str) -> dict[str, list
     return {str(it.id): [by[str(p.product_id)] for p in it.products.all() if str(p.product_id) in by] for it in items}
 
 
-def show_link() -> bool:
-    return settings_service.get("social.instagram").showSourceLink
+def show_link(provider: str = "instagram") -> bool:
+    """'View on Instagram / Facebook' — each source has its own switch; WhatsApp statuses have no public link."""
+    if provider == "facebook":
+        return settings_service.get("social.facebook").showSourceLink
+    if provider == "instagram":
+        return settings_service.get("social.instagram").showSourceLink
+    return False
 
 
 def post_out(item: SocialItem, products: list[dict] | None = None, *, compact: bool = False) -> dict[str, Any]:
     slides = [media_out(r.media) for r in item.media.all() if r.media_id and r.media and r.media.status == "READY"]
     out = {
         "id": str(item.id), "source": item.provider, "caption": parse_caption(item.shown_caption)["caption"] or None,
-        "postedAt": item.posted_at.isoformat(), "permalink": item.permalink if (item.permalink and show_link()) else None,
+        "postedAt": item.posted_at.isoformat(), "permalink": item.permalink if (item.permalink and show_link(item.provider)) else None,
         "account": account_out(item.account), "slides": slides[:1] if compact else slides, "slideCount": len(slides),
         "products": products or [],
     }

@@ -11,11 +11,12 @@ import '../design/theme.dart';
 import '../l10n/strings.dart';
 
 /// Where a story / clip / post came from. Editorial = made in Admin (gold ring, no badge).
-enum SocialSource { editorial, instagram, whatsapp }
+enum SocialSource { editorial, instagram, whatsapp, facebook }
 
 SocialSource sourceOf(Json? j) => switch (j?.strN('source')) {
       'instagram' => SocialSource.instagram,
       'whatsapp' => SocialSource.whatsapp,
+      'facebook' => SocialSource.facebook,
       _ => SocialSource.editorial,
     };
 
@@ -24,6 +25,7 @@ extension SocialSourceColors on SocialSource {
   List<Color> ring(SwColors c) => switch (this) {
         SocialSource.instagram => SwSourceGradients.instagramRing,
         SocialSource.whatsapp => SwSourceGradients.whatsappRing,
+        SocialSource.facebook => SwSourceGradients.facebookRing,
         SocialSource.editorial => [c.accent, c.accent],
       };
 
@@ -31,8 +33,19 @@ extension SocialSourceColors on SocialSource {
   Color solid(SwColors c) => switch (this) {
         SocialSource.instagram => c.instagramRing,
         SocialSource.whatsapp => c.whatsappRing,
+        SocialSource.facebook => c.facebookRing,
         SocialSource.editorial => c.accent,
       };
+
+  /// Localised source name ("Instagram", "Facebook", "WhatsApp").
+  String nameKey() => switch (this) {
+        SocialSource.facebook => 'social.facebook',
+        SocialSource.whatsapp => 'social.whatsapp',
+        _ => 'social.instagram',
+      };
+
+  /// "View on Instagram" / "View on Facebook".
+  String viewOnKey() => this == SocialSource.facebook ? 'social.viewOnFacebook' : 'social.viewOnInstagram';
 }
 
 /// "2h", "5m", "3d" — compact, like social apps (localised).
@@ -65,7 +78,7 @@ class SourceBadge extends StatelessWidget {
     if (source == SocialSource.editorial) return const SizedBox.shrink();
     final c = context.sw;
     return Semantics(
-      label: context.s(source == SocialSource.instagram ? 'social.instagram' : 'social.whatsapp'),
+      label: context.s(source.nameKey()),
       child: SizedBox.square(dimension: size, child: CustomPaint(painter: _BadgePainter(source, source.ring(c), border ? c.canvas : null))),
     );
   }
@@ -96,6 +109,16 @@ class _BadgePainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromPoints(p(4.6, 4.6), p(11.4, 11.4)), Radius.circular(2 * u)), white);
       canvas.drawCircle(o, 1.6 * u, white);
       canvas.drawCircle(p(10.1, 5.9), 0.45 * u, Paint()..color = const Color(0xFFFFFFFF));
+    } else if (source == SocialSource.facebook) {
+      // A plain lower-case "f": stem with a rounded top, and the crossbar.
+      final f = Path()
+        ..moveTo(p(9.9, 4.5).dx, p(9.9, 4.5).dy)
+        ..lineTo(p(9.1, 4.5).dx, p(9.1, 4.5).dy)
+        ..cubicTo(p(8.0, 4.5).dx, p(8.0, 4.5).dy, p(7.4, 5.2).dx, p(7.4, 5.2).dy, p(7.4, 6.3).dx, p(7.4, 6.3).dy)
+        ..lineTo(p(7.4, 12.2).dx, p(7.4, 12.2).dy)
+        ..moveTo(p(6.3, 7.9).dx, p(6.3, 7.9).dy)
+        ..lineTo(p(9.7, 7.9).dx, p(9.7, 7.9).dy);
+      canvas.drawPath(f, white..strokeWidth = 1.3 * u..strokeCap = StrokeCap.round);
     } else {
       final bubble = Path()
         ..addArc(Rect.fromCircle(center: o, radius: 3.8 * u), math.pi * 0.62, math.pi * 1.76);
@@ -314,8 +337,9 @@ class IdleOnce {
   void cancel() => _t?.cancel();
 }
 
-/// Bubble label: Instagram → @handle, WhatsApp → "WhatsApp", editorial → its title.
+/// Bubble label: Instagram → @handle, Facebook → the Page name, WhatsApp → "WhatsApp", editorial → its title.
 String storyLabel(S s, Json st) => switch (sourceOf(st)) {
+      SocialSource.facebook => st.obj('account')?.strN('name') ?? (st.str('title').isNotEmpty ? st.str('title') : s('social.facebook')),
       SocialSource.instagram => st.obj('account')?.strN('handle') != null ? '@${st.obj('account')!.str('handle')}' : st.str('title'),
       SocialSource.whatsapp => s('social.whatsapp'),
       SocialSource.editorial => st.str('title'),

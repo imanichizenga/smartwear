@@ -56,7 +56,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/marketing/home', label: 'Home layout', icon: Home, perm: 'marketing.manage', keywords: 'sections builder' },
       { href: '/marketing/looks', label: 'Looks & stories', icon: ImageIcon, perm: 'marketing.manage', keywords: 'feed reels' },
-      { href: '/marketing/social', label: 'Social', icon: AtSign, perm: 'marketing.manage', keywords: 'instagram whatsapp status reels posts review', badge: 'socialReview' },
+      { href: '/marketing/social', label: 'Social', icon: AtSign, perm: 'marketing.manage', keywords: 'instagram facebook whatsapp status reels posts review', badge: 'socialReview' },
       { href: '/marketing/promos', label: 'Promo codes', icon: Ticket, perm: 'marketing.manage', keywords: 'discounts coupons' },
       { href: '/marketing/campaigns', label: 'Campaigns', icon: Megaphone, perm: 'marketing.manage', keywords: 'push sms' },
     ],
