@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { appliedPromo, CheckoutPromo, PromoLine, usePromoEntry } from '@/components/bag/promo';
 import { showPlacePicker } from '@/components/checkout/place-picker';
 import { SwMap, type MapMarker, type MapRoute } from '@/components/map/sw-map';
 import { ALoader, ALoaderBlock } from '@/components/ui/aloader';
@@ -456,7 +457,10 @@ function PaymentSheet({ available, current, number, onDone }: { available: Json[
 
 function Summary({ q }: { q: Json }) {
   const t = useT();
+  const qc = useQueryClient();
+  const entry = usePromoEntry();
   const cart = obj(q, 'cart') ?? {};
+  const promo = appliedPromo(cart);
   const cur = str(cart, 'currency', 'TZS');
   const row = (k: string, v: string, cls?: string) => (
     <div className="flex py-[3px]">
@@ -476,9 +480,14 @@ function Summary({ q }: { q: Json }) {
       </div>
       <div className="mt-3">
         {row(t('checkout.subtotal'), formatMoney(int(cart, 'subtotal'), cur))}
-        {int(cart, 'discount') > 0 && row(t('checkout.discount'), `−${formatMoney(int(cart, 'discount'), cur)}`, 'text-success')}
+        {promo ? (
+          <PromoLine promo={promo} discount={int(cart, 'discount')} currency={cur} onChanged={() => void qc.invalidateQueries({ queryKey: ['quote'] })} />
+        ) : (
+          int(cart, 'discount') > 0 && row(t('checkout.discount'), `−${formatMoney(int(cart, 'discount'), cur)}`, 'text-success')
+        )}
         {row(t('checkout.deliveryFee'), int(cart, 'deliveryFee') === 0 ? t('checkout.free') : formatMoney(int(cart, 'deliveryFee'), cur))}
         {int(cart, 'savings') > 0 && row(t('bag.savings', { amount: '' }).trim(), formatMoney(int(cart, 'savings'), cur), 'text-success')}
+        {entry === 'checkout' && !promo && <CheckoutPromo />}
       </div>
     </div>
   );

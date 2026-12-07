@@ -16,11 +16,14 @@ import { int, list, obj, str, strN, type Json } from '@/lib/json';
 import { formatAmount, formatMoney } from '@/lib/money';
 import { useAppNav } from '@/lib/nav';
 import { useSession } from '@/lib/session';
+import { appliedPromo, PromoField, PromoLine, usePromoEntry, usePromoLink, type PromoEntry } from '@/components/bag/promo';
 
 /** The bag shows exactly what the server priced: unit price applied, tier, savings, totals. */
 export function BagScreen() {
   const t = useT();
   const cart = useCart();
+  const entry = usePromoEntry();
+  usePromoLink();
   const { signedIn, ready } = useSession();
   const nav = useAppNav();
   const c = cart.data;
@@ -61,9 +64,12 @@ export function BagScreen() {
               <Line item={i} currency={cur} />
             </Reveal>
           ))}
-          <div className="mt-6 md:hidden">
-            <Promo applied={obj(c, 'promo')} />
-          </div>
+          {/* The code box only in "bag" mode and only until a code is applied; otherwise no gap at all. */}
+          {entry === 'bag' && !appliedPromo(c) && (
+            <div className="mt-6 md:hidden">
+              <PromoField />
+            </div>
+          )}
           {saved.length > 0 && (
             <>
               <SectionHeader title={t('bag.savedForLater')} className="!px-0 !pb-4 !pt-10" />
@@ -73,7 +79,7 @@ export function BagScreen() {
             </>
           )}
         </div>
-        <Summary cart={c!} />
+        <Summary cart={c!} entry={entry} />
       </div>
     );
 
@@ -224,43 +230,12 @@ function Line({ item, currency, saved = false }: { item: Json; currency: string;
   );
 }
 
-function Promo({ applied }: { applied: Json | null }) {
-  const t = useT();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  if (applied)
-    return (
-      <p className="flex items-center gap-2">
-        <Icon icon={Ic.tag} size={16} className="text-success" />
-        <span className="t-title-s">{str(applied, 'code')}</span>
-      </p>
-    );
-  const apply = async () => {
-    if (busy || !code.trim()) return;
-    setBusy(true);
-    try {
-      await cartApi.applyPromo(code.trim());
-      setError(null);
-    } catch (e) {
-      setError(errorMessage(e, t));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="flex items-start gap-2" onSubmit={(e) => { e.preventDefault(); void apply(); }}>
-      <TextField className="flex-1" value={code} onChange={(e) => { setCode(e.target.value); setError(null); }} placeholder={t('bag.promo')} leadingIcon={Ic.tag} error={error} enterKeyHint="done" autoCapitalize="characters" />
-      <SwButton label={t('bag.promo.apply')} variant="secondary" pending={busy} onPress={busy ? null : apply} className="!h-[52px]" />
-    </form>
-  );
-}
-
 /** Totals and Checkout: flush above the tab bar on phones, a sticky card beside the lines from tablet up. */
-function Summary({ cart }: { cart: Json }) {
+function Summary({ cart, entry }: { cart: Json; entry: PromoEntry }) {
   const t = useT();
   const router = useTransitionRouter();
   const cur = str(cart, 'currency', 'TZS');
+  const promo = appliedPromo(cart);
   const row = (k: string, v: React.ReactNode, cls?: string) => (
     <div className="flex items-center py-0.5">
       <span className="t-body-s flex-1 text-muted">{k}</span>
@@ -270,11 +245,11 @@ function Summary({ cart }: { cart: Json }) {
   return (
     <div className={cn('fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 border-t border-hairline bg-surface px-5 pb-3 pt-4', 'md:sticky md:top-24 md:bottom-auto md:z-0 md:rounded-md md:border md:p-6')}>
       <div className="hidden md:mb-5 md:block">
-        <p className="t-label mb-3 text-muted">{t('checkout.summary')}</p>
-        <Promo applied={obj(cart, 'promo')} />
+        <p className={cn('t-label text-muted', entry === 'bag' && !promo && 'mb-3')}>{t('checkout.summary')}</p>
+        {entry === 'bag' && !promo && <PromoField />}
       </div>
       {row(t('bag.subtotal'), <CountUpMoney amount={int(cart, 'subtotal')} currency={cur} />)}
-      {int(cart, 'discount') > 0 && row(t('bag.discount'), `−${formatMoney(int(cart, 'discount'), cur)}`, 'text-success')}
+      {promo ? <PromoLine promo={promo} discount={int(cart, 'discount')} currency={cur} /> : int(cart, 'discount') > 0 && row(t('bag.discount'), `−${formatMoney(int(cart, 'discount'), cur)}`, 'text-success')}
       {int(cart, 'savings') > 0 && row(t('bag.savings', { amount: '' }).trim(), formatMoney(int(cart, 'savings'), cur), 'text-success')}
       {int(cart, 'tax') > 0 && row(t('bag.tax'), formatMoney(int(cart, 'tax'), cur))}
       <div className="mt-1 flex items-center md:mt-3 md:border-t md:border-hairline md:pt-3">

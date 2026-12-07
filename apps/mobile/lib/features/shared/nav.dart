@@ -64,6 +64,10 @@ Future<void> openLink(BuildContext context, Json? link, {String? title}) async {
       await context.push('/c/all?brand=${link.str('slug', link.str('id'))}&title=$t');
     case 'look':
       context.go('/discover?look=${link.str('id')}');
+    default:
+      // An in-app path (e.g. a promo link, /bag?promo=CODE) opens in place.
+      final url = link.str('url');
+      if (url.startsWith('/')) context.go(url);
   }
 }
 

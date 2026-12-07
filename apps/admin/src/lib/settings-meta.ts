@@ -293,6 +293,11 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
         showWhen: { field: 'locationMode', equals: ['manual'] },
       },
       { title: 'Behaviour', fields: ['slideToConfirm', 'minOrderAmount', 'prepTimeMinutes', 'showDeliveryEstimateOnPdp', 'allowGuestCheckout'] },
+      {
+        title: 'Promo codes',
+        description: 'A visible code box sends shoppers off to hunt for codes. Share promo links instead (Marketing → Promos): they apply the code on their own.',
+        fields: ['promoCodeEntry'],
+      },
       { title: 'Extra fields', description: 'Shown collapsed and optional unless marked required.', fields: ['extraFields'] },
     ],
     fields: {
@@ -310,6 +315,11 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       prepTimeMinutes: { label: 'Store preparation time', suffix: 'minutes' },
       showDeliveryEstimateOnPdp: { label: 'Show “Arrives today by…” on product pages' },
       allowGuestCheckout: { label: 'Allow checkout without an account' },
+      promoCodeEntry: {
+        label: 'Where customers can type a promo code',
+        options: { hidden: 'Nowhere — codes arrive by link (recommended)', bag: 'In the Bag', checkout: 'In Checkout, behind “Have a code?”' },
+        help: 'Applied promos always show in the summary, and promo links (/bag?promo=CODE) always work.',
+      },
     },
   },
   'pricing.wholesale': {

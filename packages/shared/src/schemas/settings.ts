@@ -130,6 +130,8 @@ export const CheckoutSchema = z.object({
   allowGuestCheckout: z.boolean().default(false),
   minOrderAmount: z.number().int().min(0).default(0),
   showDeliveryEstimateOnPdp: z.boolean().default(true),
+  /** Where shoppers can type a promo code: nowhere (codes arrive by link), the Bag, or Checkout's summary. */
+  promoCodeEntry: z.enum(['hidden', 'bag', 'checkout']).default('hidden'),
 });
 
 export const BrandingSchema = z.object({
@@ -302,7 +304,7 @@ export const SECRET_FIELDS: Record<SettingsGroupKey, string[]> = {
 export const PUBLIC_CONFIG_PICK = {
   branding: ['storeName', 'tagline', 'taglineSw', 'supportPhone', 'supportEmail', 'supportWhatsApp', 'accentLight', 'accentDark', 'logoMediaId', 'welcomeVideoMediaId', 'welcomeImageMediaId', 'appDownloadLink'],
   features: '*',
-  checkout: ['extraFields', 'slideToConfirm', 'allowGuestCheckout', 'minOrderAmount', 'showDeliveryEstimateOnPdp'],
+  checkout: ['extraFields', 'slideToConfirm', 'allowGuestCheckout', 'minOrderAmount', 'showDeliveryEstimateOnPdp', 'promoCodeEntry'],
   localization: '*',
   auth: ['googleWebClientId', 'googleIosClientId', 'googleAndroidClientId', 'otpLength', 'otpResendCooldownSeconds', 'requirePhoneForCheckout', 'defaultCountry', 'defaultDialCode'],
   'maps.google': ['mapStyleLight', 'mapStyleDark', 'regionCode'],

@@ -246,3 +246,18 @@ def test_admin_products_filter_by_ids(admin_user):
     r = c.get("/v1/admin/products", {"ids": f"{b.id}"})
     assert r.status_code == 200 and [i["id"] for i in r.json()["items"]] == [str(b.id)]
     assert {i["id"] for i in c.get("/v1/admin/products", {"ids": f"{a.id},{b.id}"}).json()["items"]} == {str(a.id), str(b.id)}
+
+
+def test_collection_and_brand_detail_resolve_by_id(api):
+    """Banners and stories link {type, id}: the detail must resolve the id, or the web titles the page with the raw id."""
+    from catalog.models import Collection
+
+    c = Collection.objects.create(title="The Coastal Edit", slug="coastal-edit", published=True)
+    b = Brand.objects.create(name="Kanga House", slug="kanga-house")
+    for ref in (c.slug, str(c.id)):
+        r = api.get(f"/v1/collections/{ref}")
+        assert r.status_code == 200 and r.json()["title"] == "The Coastal Edit" and r.json()["slug"] == "coastal-edit"
+    for ref in (b.slug, str(b.id)):
+        r = api.get(f"/v1/brands/{ref}")
+        assert r.status_code == 200 and r.json()["name"] == "Kanga House"
+    assert api.get("/v1/collections/00000000-0000-4000-8000-000000000000").status_code == 404

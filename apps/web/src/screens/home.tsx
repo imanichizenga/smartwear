@@ -21,6 +21,7 @@ import { useTransitionRouter } from '@/lib/use-pending';
 import { BrandLogo } from '@/components/brand/logo';
 import { BrandWordmark } from '@/components/brand/wordmark';
 import { CategoriesMenuButton } from '@/components/home/categories-menu';
+import { Hero } from '@/components/home/hero';
 import { CategoryBarRow } from '@/components/home/category-bar';
 
 /** Home is whatever the admin's Home Layout builder says, in order. */
@@ -56,7 +57,7 @@ function HomeHeader() {
   const count = useWishlist().data?.size ?? 0;
   const [wishPending, runWish] = usePending();
   // `contents`: the wrapper adds no box, so the sticky AppBar pins to the page (as the app's pinned header does)
-  // instead of scrolling away with a 56 px wrapper. Logo + wordmark on the left; wishlist and the categories menu
+  // instead of scrolling away with a 60 px wrapper. Logo + wordmark on the left; wishlist and the categories menu
   // (hanger) right. Notifications live in Profile (the tab carries a dot while anything is unread).
   return (
     <div className="contents md:hidden">
@@ -69,7 +70,7 @@ function HomeHeader() {
         }
         titleClass=""
         onBack={undefined}
-        className="!px-1"
+        className="!h-[60px] !px-1"
         actions={
           <>
             <button
@@ -78,15 +79,19 @@ function HomeHeader() {
               aria-busy={wishPending || undefined}
               disabled={wishPending}
               onClick={() => void runWish(() => nav.requireSignIn(() => nav.router.push('/wishlist')))}
-              className="flex size-11 items-center justify-center"
+              className="sw-press-dip flex min-h-11 min-w-11 flex-col items-center justify-center px-1 text-ink"
+              data-wishlist-button
             >
-              <span className="relative">
+              <span className="sw-header-icon relative flex size-7 items-center justify-center">
                 <PendingSwap pending={wishPending}>
                   <Icon icon={Ic.heart} size={22} />
                 </PendingSwap>
-                <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-lg bg-accent px-1 text-[10px] font-bold leading-none text-on-accent transition-transform duration-[240ms]" style={{ transform: count > 0 ? 'scale(1)' : 'scale(0)' }}>
+                <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-lg bg-accent px-1 text-[10px] font-bold leading-none text-on-accent transition-transform duration-[240ms]" style={{ transform: count > 0 ? 'scale(1)' : 'scale(0)' }}>
                   {count > 99 ? '99+' : count}
                 </span>
+              </span>
+              <span className="sw-header-label mt-0.5 whitespace-nowrap" aria-hidden data-wishlist-label>
+                {t('header.wishlist')}
               </span>
             </button>
             <CategoriesMenuButton />
@@ -231,112 +236,6 @@ function Stories({ items }: { items: Json[] }) {
           </button>
         );
       })}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ hero carousel */
-
-function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [index, setIndex] = useState(0);
-  const [hover, setHover] = useState(false);
-  const reduce = useReducedMotion();
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let raf = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const cards = Array.from(el.children) as HTMLElement[];
-        const center = el.scrollLeft;
-        let best = 0;
-        let bestD = Infinity;
-        cards.forEach((c, i) => {
-          const d = Math.abs(c.offsetLeft - el.offsetLeft - center - (i === 0 ? 0 : 0));
-          if (d < bestD) {
-            bestD = d;
-            best = i;
-          }
-          if (!reduce) {
-            const off = (c.offsetLeft - el.scrollLeft - el.offsetLeft) / Math.max(1, c.clientWidth);
-            c.style.setProperty('--px', String(Math.max(-1, Math.min(1, off))));
-          }
-        });
-        setIndex(best);
-      });
-    };
-    onScroll();
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
-  }, [items.length, reduce]);
-
-  useEffect(() => {
-    if (!autoAdvance || items.length < 2 || reduce || hover) return;
-    const t = setInterval(() => {
-      const el = ref.current;
-      if (!el || document.hidden) return;
-      const next = (index + 1) % items.length;
-      const card = el.children[next] as HTMLElement | undefined;
-      if (card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft - (next === 0 ? 0 : 0), behavior: 'smooth' });
-    }, autoAdvance);
-    return () => clearInterval(t);
-  }, [autoAdvance, items.length, index, reduce, hover]);
-
-  const go = (i: number) => {
-    const el = ref.current;
-    const card = el?.children[i] as HTMLElement | undefined;
-    if (el && card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft, behavior: 'smooth' });
-  };
-
-  return (
-    <div className="pt-6 md:pt-8" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div ref={ref} className="sw-rail gap-3 scroll-px-5 px-5 md:scroll-px-0 md:px-0 [scroll-snap-type:x_mandatory]" style={{ scrollPaddingInline: undefined }}>
-        {items.map((b, i) => {
-          const href = linkHref(obj(b, 'link'), str(b, 'title')) ?? '#';
-          return (
-            <div key={str(b, 'id') || i} className={cn('w-[88%] md:w-[72%] lg:w-[64%]', items.length === 1 && '!w-full')}>
-              <PLink href={href} label={str(b, 'title')} className="block">
-                <HeroCard banner={b} priority={i === 0} />
-              </PLink>
-            </div>
-          );
-        })}
-      </div>
-      {items.length > 1 && (
-        <div className="mt-4 flex justify-center">
-          {items.map((_, i) => (
-            <button key={i} type="button" aria-label={`Slide ${i + 1}`} onClick={() => go(i)} className="flex h-4 items-center px-[3px]">
-              <span className="block h-0.5 transition-[width,background-color] duration-[240ms]" style={{ width: i === index ? 18 : 5, background: i === index ? 'var(--sw-ink)' : 'var(--sw-hairline)' }} />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Editorial banner: the photograph stays clean; the type sits on a soft scrim at the foot. */
-function HeroCard({ banner: b, priority }: { banner: Json; priority?: boolean }) {
-  return (
-    <div data-theme="dark" className="relative aspect-[4/5] overflow-hidden rounded-xs md:aspect-[16/10] lg:aspect-[16/8]">
-      <div className="absolute inset-[-6%]" style={{ transform: 'translateX(calc(var(--px, 0) * -36px)) scale(1.06)', transition: 'transform 60ms linear' }}>
-        <SwImage media={obj(b, 'media')} aspect={null} rounded="" sizes="(min-width:1024px) 64vw, (min-width:768px) 72vw, 88vw" priority={priority} alt={str(b, 'title')} />
-      </div>
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,14,16,0) 45%, rgba(14,14,16,.72))' }} />
-      <div className="absolute inset-x-5 bottom-6 md:inset-x-10 md:bottom-10 lg:max-w-[60%]">
-        {strN(b, 'eyebrow') && <p className="t-label text-accent">{str(b, 'eyebrow')}</p>}
-        <h2 className="t-display-l mt-2 text-ink md:text-[44px] md:leading-[50px] lg:text-[52px] lg:leading-[58px]">{str(b, 'title')}</h2>
-        {strN(b, 'subtitle') && <p className="t-body-s mt-2 md:t-body-m" style={{ color: 'rgba(245,242,236,.82)' }}>{str(b, 'subtitle')}</p>}
-        {strN(b, 'ctaLabel') && (
-          <p className="t-label mt-4 flex items-center gap-2 text-ink">
-            {str(b, 'ctaLabel')}
-            <Icon icon={Ic.arrowRight} size={16} />
-          </p>
-        )}
-      </div>
     </div>
   );
 }
@@ -531,10 +430,9 @@ function HomeSkeleton() {
           <Skeleton key={i} w={60} h={60} r={30} className="shrink-0 md:!size-[84px]" />
         ))}
       </div>
-      <div className="mt-6 w-[88%] md:w-[72%] lg:w-[64%]">
-        <Skeleton className="md:hidden" aspect={4 / 5} />
-        <Skeleton className="hidden md:block lg:hidden" aspect={16 / 10} />
-        <Skeleton className="hidden lg:block" aspect={16 / 8} />
+      <div className="mt-6 w-full">
+        <Skeleton className="max-h-[78svh] lg:hidden" aspect={4 / 5} />
+        <Skeleton className="hidden max-h-[560px] lg:block" aspect={16 / 7} />
       </div>
       <Skeleton w={160} h={24} className="mt-8" />
       <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">

@@ -16,6 +16,7 @@ import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/sw_map.dart';
+import '../bag/promo.dart';
 import 'checkout_state.dart';
 import 'place_picker.dart';
 
@@ -290,8 +291,10 @@ class _CheckoutSkeleton extends StatelessWidget {
     return SkeletonLoading(child: Scaffold(
       body: Column(children: [
         SizedBox(height: mapH, child: const Skeleton.expand()),
+        // Clipped, not overflowing, on shorter phones (the placeholder sections run under the place bar).
         const Expanded(
-          child: Padding(
+          child: SingleChildScrollView(
+            physics: NeverScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s5, SwSpace.s5, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_QuoteSkeleton()]),
           ),
@@ -1043,9 +1046,13 @@ class _Summary extends ConsumerWidget {
           ),
           const SizedBox(height: SwSpace.s3),
           row(s('checkout.subtotal'), formatMoney(cart.integer('subtotal'), cur)),
-          if (cart.integer('discount') > 0) row(s('checkout.discount'), '−${formatMoney(cart.integer('discount'), cur)}', color: c.success),
+          if (appliedPromo(cart) case final p?)
+            PromoAppliedLine(promo: p, discount: cart.integer('discount'), currency: cur, onChanged: () => ref.invalidate(quoteProvider))
+          else if (cart.integer('discount') > 0)
+            row(s('checkout.discount'), '−${formatMoney(cart.integer('discount'), cur)}', color: c.success),
           row(s('checkout.deliveryFee'), cart.integer('deliveryFee') == 0 ? s('checkout.free') : formatMoney(cart.integer('deliveryFee'), cur)),
           if (cart.integer('savings') > 0) row(s('bag.savings', {'amount': ''}).trim(), formatMoney(cart.integer('savings'), cur), color: c.success),
+          if (promoCodeEntry(ref) == 'checkout' && appliedPromo(cart) == null) CheckoutPromoEntry(onApplied: () => ref.invalidate(quoteProvider)),
         ],
       ),
     );

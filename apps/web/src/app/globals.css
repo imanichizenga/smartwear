@@ -111,6 +111,14 @@
 .sw-skeleton[data-dark='true']::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent); }
 @keyframes sw-shimmer { 100% { transform: translateX(100%); } }
 
+/* Home hero (components/home/hero.tsx): story-style progress, Ken Burns on the active photo, staggered type. */
+@keyframes sw-hero-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes sw-kenburns { from { transform: scale(1); } to { transform: scale(1.06); } }
+@keyframes sw-hero-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.sw-hero-in { animation: sw-hero-rise 420ms var(--sw-ease-atelier) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.sw-hero-out { opacity: 0; transition: opacity 120ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .sw-hero-in { animation: none; } [data-kenburns] { animation: none !important; } }
+
 /* ------------------------------------------------------------------ motion (ui/motion.dart) */
 /* Reveal: rises 14px and fades in over 520ms, staggered 45ms by --i (capped at 8). */
 .sw-reveal { animation: sw-reveal 520ms var(--sw-ease-atelier) both; animation-delay: calc(min(var(--i, 0), 8) * 45ms); }
@@ -166,16 +174,37 @@
    dips twice and a soft gold halo breathes once. data-nudge="loud" until the shopper has opened the menu, "quiet"
    (no halo) after; hover swings it too. Reduce Motion: the halo only. */
 @keyframes sw-hanger-swing { 0% { transform: rotate(0.00deg); } 5% { transform: rotate(8.02deg); } 10% { transform: rotate(9.97deg); } 15% { transform: rotate(6.56deg); } 20% { transform: rotate(0.91deg); } 25% { transform: rotate(-3.63deg); } 30% { transform: rotate(-5.17deg); } 35% { transform: rotate(-3.79deg); } 40% { transform: rotate(-0.95deg); } 45% { transform: rotate(1.57deg); } 50% { transform: rotate(2.64deg); } 55% { transform: rotate(2.14deg); } 60% { transform: rotate(0.74deg); } 65% { transform: rotate(-0.63deg); } 70% { transform: rotate(-1.32deg); } 75% { transform: rotate(-1.19deg); } 80% { transform: rotate(-0.51deg); } 85% { transform: rotate(0.23deg); } 90% { transform: rotate(0.65deg); } 95% { transform: rotate(0.65deg); } 100% { transform: rotate(0.33deg); } }
-@keyframes sw-hanger-caret { 0% { transform: translateY(0.00px); } 5% { transform: translateY(1.18px); } 10% { transform: translateY(1.90px); } 15% { transform: translateY(1.90px); } 20% { transform: translateY(1.18px); } 25% { transform: translateY(0.00px); } 30% { transform: translateY(1.18px); } 35% { transform: translateY(1.90px); } 40% { transform: translateY(1.90px); } 45% { transform: translateY(1.18px); } 50% { transform: translateY(0.00px); } 55% { transform: translateY(0.00px); } 60% { transform: translateY(0.00px); } 65% { transform: translateY(0.00px); } 70% { transform: translateY(0.00px); } 75% { transform: translateY(0.00px); } 80% { transform: translateY(0.00px); } 85% { transform: translateY(0.00px); } 90% { transform: translateY(0.00px); } 95% { transform: translateY(0.00px); } 100% { transform: translateY(0.00px); } }
 @keyframes sw-hanger-halo { 0% { opacity: 0; transform: scale(.62); } 50% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
 .sw-hanger-swing { transform-box: fill-box; transform-origin: 50% 0%; }
-.sw-hanger-caret { transform-box: fill-box; }
 .sw-hanger-halo { opacity: 0; background: color-mix(in srgb, var(--sw-accent) 22%, transparent); }
-.sw-hanger[data-nudge] .sw-hanger-swing, .sw-hanger-hover:hover .sw-hanger[data-open='false'] .sw-hanger-swing { animation: sw-hanger-swing 1500ms linear both; }
-.sw-hanger[data-nudge] .sw-hanger-caret { animation: sw-hanger-caret 1500ms linear both; }
+.sw-hanger[data-nudge] .sw-hanger-swing, .sw-hanger-hover[data-open='false']:hover .sw-hanger-swing { animation: sw-hanger-swing 1500ms linear both; }
 .sw-hanger[data-nudge='loud'] .sw-hanger-halo { animation: sw-hanger-halo 1500ms ease-in-out both; }
+/* Labelled header actions (Categories, Wishlist): the tab-bar label style under the icon on phones. */
+.sw-header-label { font-size: min(0.65625rem, 12.08px); line-height: 1.2; letter-spacing: 0.01em; font-weight: 600; color: var(--sw-muted); }
+.sw-hanger[data-open='true'] .sw-header-label { color: var(--sw-ink); }
+/* Close ↔ Categories cross-fade (120 ms) in one grid cell, so the button never changes width mid-fade. */
+.sw-hanger-label > span { grid-area: 1 / 1; text-align: center; transition: opacity 120ms ease; }
+.sw-hanger-label > span[data-on='false'] { opacity: 0; }
+/* The nudge: the wordmark's moving gold crosses the label once while the hanger swings, then it settles back.
+   On the visible word only: background-clip: text would also paint the hidden one's glyphs. */
+.sw-hanger[data-nudge] .sw-hanger-label > span[data-on='true'] {
+  background-image: linear-gradient(90deg, var(--sw-muted) 34%, var(--sw-gold-ramp), var(--sw-muted) 66%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: sw-label-sweep 1500ms ease-in-out both;
+}
+.sw-hanger[data-variant='desktop'][data-nudge] .sw-hanger-label > span[data-on='true'] { background-image: linear-gradient(90deg, currentColor 34%, var(--sw-gold-ramp), currentColor 66%); }
+@keyframes sw-label-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes sw-label-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+/* Press: the icon dips 2 px with the standard press scale. */
+.sw-hanger-icon, .sw-header-icon { transition: transform 80ms cubic-bezier(0.2, 0, 0, 1); }
+.sw-press-dip:active .sw-hanger-icon, .sw-press-dip:active .sw-header-icon { transform: translateY(2px) scale(0.97); }
 @media (prefers-reduced-motion: reduce) {
-  .sw-hanger[data-nudge] .sw-hanger-swing, .sw-hanger-hover:hover .sw-hanger .sw-hanger-swing, .sw-hanger[data-nudge] .sw-hanger-caret { animation: none; }
+  .sw-hanger[data-nudge] .sw-hanger-swing, .sw-hanger-hover:hover .sw-hanger-swing { animation: none; }
+  .sw-hanger[data-nudge] .sw-hanger-label > span[data-on='true'] { animation: sw-label-pulse 1500ms ease-in-out both; background-image: none; color: inherit; -webkit-text-fill-color: currentColor; }
+  .sw-press-dip:active .sw-hanger-icon, .sw-press-dip:active .sw-header-icon { transform: none; }
 }
 .sw-menu-barrier { background: color-mix(in srgb, var(--sw-overlay) 22%, transparent); opacity: 0; transition: opacity 180ms var(--sw-ease-atelier); }
 .sw-menu-barrier[data-state='open'] { opacity: 1; }
@@ -342,3 +371,17 @@ html { overscroll-behavior-y: none; }
   .sw-ring-spin, .sw-post-hint { animation: none; }
   .sw-cube-next, .sw-cube-prev { animation: sw-fade-in 200ms both; }
 }
+
+/* Discover theatre (≥ 1024 px): the look takes the full height minus 24 px, at its own shape (vertical clips 9:16),
+   never wider than the room left beside the up/down buttons and, from 1280 px, the side panel. */
+.sw-theatre { --sw-panel: 0px; --sw-side: 0px; }
+@media (min-width: 1280px) { .sw-theatre { --sw-panel: clamp(340px, 26vw, 380px); --sw-side: calc(var(--sw-panel) + 48px); } }
+.sw-look-size { --look-w: min(calc((100dvh - 24px) * var(--ar, 0.5625)), calc(100vw - 160px - var(--sw-side, 0px))); }
+[data-look-frame]:fullscreen { width: 100vw !important; height: 100vh !important; aspect-ratio: auto !important; border-radius: 0 !important; box-shadow: none !important; }
+[data-look-frame]:fullscreen video, [data-look-frame]:fullscreen img { object-fit: contain !important; }
+/* On Discover the desktop top bar is a slim translucent overlay that slides away after 2 s without the pointer moving. */
+@media (min-width: 1024px) {
+  header[data-theatre] { position: fixed; inset-inline: 0; transition: transform 300ms var(--sw-ease-atelier), opacity 300ms var(--sw-ease-atelier); }
+  header[data-theatre][data-idle] { transform: translateY(-100%); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { header[data-theatre] { transition: opacity 150ms ease; } header[data-theatre][data-idle] { transform: none; } }

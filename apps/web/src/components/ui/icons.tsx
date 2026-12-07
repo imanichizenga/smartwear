@@ -27,7 +27,7 @@ export const Ic = {
   snowflake: L.Snowflake, umbrella: L.Umbrella, backpack: L.Backpack, ribbon: L.Ribbon, wind: L.Wind,
   bookmarkCheck: L.BookmarkCheck, mail: L.Mail, users: L.Users, map: L.Map, route: L.Route, timer: L.Timer, zap: L.Zap,
   circleDot: L.CircleDot, signal: L.Signal, wifiOff: L.WifiOff, refreshCw: L.RefreshCw, pencil: L.Pencil, send: L.Send,
-  flame: L.Flame, smile: L.Smile, keyboard: L.Keyboard,
+  flame: L.Flame, smile: L.Smile, keyboard: L.Keyboard, maximize: L.Maximize2, minimize: L.Minimize2,
 } satisfies Record<string, LucideIcon>;
 
 /** Category icon names come from the controlled set in catalog.taxonomy.CATEGORY_ICONS. */

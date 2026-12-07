@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 
 from django.db.models import Q
 from django.utils import timezone
@@ -172,11 +173,21 @@ class BrandListView(APIView):
         return _etag_response(request, {"items": [brand_out(b, locale_of(request)) for b in qs]}, max_age=300)
 
 
+def _slug_or_id(value: str) -> Q:
+    """Banner and story links store {type, id}; detail pages must resolve an id as well as a slug."""
+    q = Q(slug=value)
+    try:
+        q |= Q(id=uuid.UUID(value))
+    except ValueError:
+        pass
+    return q
+
+
 class BrandDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
-        b = Brand.objects.select_related("logo", "cover").filter(slug=slug, is_active=True).first()
+        b = Brand.objects.select_related("logo", "cover").filter(_slug_or_id(slug), is_active=True).first()
         if b is None:
             raise ApiError.not_found("Brand")
         return _etag_response(request, brand_out(b, locale_of(request)), max_age=300)
@@ -212,7 +223,7 @@ class CollectionDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug: str):
-        c = Collection.objects.select_related("cover").filter(slug=slug, published=True).first()
+        c = Collection.objects.select_related("cover").filter(_slug_or_id(slug), published=True).first()
         if c is None:
             raise ApiError.not_found("Collection")
         user = request_user(request)

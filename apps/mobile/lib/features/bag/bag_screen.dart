@@ -12,16 +12,47 @@ import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
 import '../../ui/motion.dart';
+import 'promo.dart';
 
 /// The bag shows exactly what the server priced: unit price applied, tier, savings, totals.
 /// Layout: the list scrolls in the space left above the summary, and the summary sits flush on the nav bar
 /// (its bottom padding is exactly the shared bottom inset), so there is no blank band on any phone.
-class BagScreen extends ConsumerWidget {
-  const BagScreen({super.key});
+///
+/// The promo code box shows only where `checkout.promoCodeEntry` says (default: nowhere — codes arrive by link,
+/// `/bag?promo=CODE`, which [promo] carries). An applied promo always shows as a summary line with ×.
+class BagScreen extends ConsumerStatefulWidget {
+  const BagScreen({super.key, this.promo});
+  final String? promo;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BagScreen> createState() => _BagScreenState();
+}
+
+class _BagScreenState extends ConsumerState<BagScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _link();
+  }
+
+  @override
+  void didUpdateWidget(BagScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.promo != old.promo) _link();
+  }
+
+  void _link() {
+    final code = widget.promo;
+    if (code == null || code.trim().isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) applyPromoLink(context, ref, code);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.s;
     final cart = ref.watch(cartProvider);
+    final entry = promoCodeEntry(ref);
     return Scaffold(
       appBar: AppBar(title: Text(s('bag.title'), style: context.type.displayS), automaticallyImplyLeading: false),
       body: cart.when(
@@ -44,8 +75,8 @@ class BagScreen extends ConsumerWidget {
                 child: ListView(padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s2, SwSpace.s5, SwSpace.s6), children: [
                   if (problems.isNotEmpty) _ProblemsBanner(problems: problems),
                   for (final (k, i) in items.indexed) Reveal(key: ValueKey(i['id']), index: k, child: _Line(item: i, currency: cur)),
-                  const SizedBox(height: SwSpace.s6),
-                  _Promo(applied: c.obj('promo')),
+                  // The code box only in "bag" mode and only until a code is applied; otherwise no gap at all.
+                  if (entry == 'bag' && appliedPromo(c) == null) ...[const SizedBox(height: SwSpace.s6), const PromoCodeField()],
                   if (saved.isNotEmpty) ...[
                     SectionHeader(s('bag.savedForLater'), padding: const EdgeInsets.only(top: SwSpace.s10, bottom: SwSpace.s4)),
                     for (final i in saved) _Line(item: i, currency: cur, saved: true),
@@ -230,15 +261,20 @@ class _LineState extends ConsumerState<_Line> {
               const SizedBox(height: SwSpace.s3),
               Row(children: [
                 if (!widget.saved) _Stepper(qty: qty, onChanged: _setQty),
-                const Spacer(),
-                PressableLink(
-                  loaderOverlay: false,
-                  onTap: () => cart.saveForLater(item.integer('id'), !widget.saved),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: SwSpace.s2),
-                      child: Center(widthFactor: 1, child: Text(widget.saved ? s('bag.moveToBag') : s('bag.saveForLater'), style: context.type.caption.copyWith(decoration: TextDecoration.underline, color: c.ink))),
+                // Takes what is left beside the stepper and ellipsises on narrow phones with large text.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: PressableLink(
+                      loaderOverlay: false,
+                      onTap: () => cart.saveForLater(item.integer('id'), !widget.saved),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s2),
+                          child: Center(widthFactor: 1, child: Text(widget.saved ? s('bag.moveToBag') : s('bag.saveForLater'), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption.copyWith(decoration: TextDecoration.underline, color: c.ink))),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -269,65 +305,6 @@ class _Stepper extends StatelessWidget {
   }
 }
 
-class _Promo extends ConsumerStatefulWidget {
-  const _Promo({required this.applied});
-  final Json? applied;
-  @override
-  ConsumerState<_Promo> createState() => _PromoState();
-}
-
-class _PromoState extends ConsumerState<_Promo> {
-  final _ctrl = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _apply() async {
-    final code = _ctrl.text.trim();
-    if (_busy || code.isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      await ref.read(cartProvider.notifier).applyPromo(code);
-      if (mounted) setState(() => _error = null);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.isNetwork ? ref.s('common.offlineAction') : e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = ref.s;
-    if (widget.applied != null) {
-      return Row(children: [Icon(Ic.tag, size: 16, color: context.sw.success), const SizedBox(width: SwSpace.s2), Text(widget.applied!.str('code'), style: context.type.titleS)]);
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(
-        child: SwTextField(
-          controller: _ctrl,
-          hint: s('bag.promo'),
-          leadingIcon: Ic.tag,
-          error: _error,
-          textInputAction: TextInputAction.done,
-          // The error belongs to the code that was tried; editing clears it.
-          onChanged: (_) {
-            if (_error != null) setState(() => _error = null);
-          },
-          onSubmitted: (_) => _apply(),
-        ),
-      ),
-      const SizedBox(width: SwSpace.s2),
-      SwButton(label: s('bag.promo.apply'), variant: SwButtonVariant.secondary, onPressed: _busy ? null : _apply),
-    ]);
-  }
-}
-
 /// Compact totals and a full-width Checkout directly above the nav bar.
 class _Summary extends ConsumerWidget {
   const _Summary({required this.cart});
@@ -354,7 +331,10 @@ class _Summary extends ConsumerWidget {
       decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.hairline))),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         row(s('bag.subtotal'), '', amount: cart.integer('subtotal')),
-        if (cart.integer('discount') > 0) row(s('bag.discount'), '−${formatMoney(cart.integer('discount'), cur)}', color: c.success),
+        if (appliedPromo(cart) case final p?)
+          PromoAppliedLine(promo: p, discount: cart.integer('discount'), currency: cur)
+        else if (cart.integer('discount') > 0)
+          row(s('bag.discount'), '−${formatMoney(cart.integer('discount'), cur)}', color: c.success),
         if (cart.integer('savings') > 0) row(s('bag.savings', {'amount': ''}).trim(), formatMoney(cart.integer('savings'), cur), color: c.success),
         if (cart.integer('tax') > 0) row(s('bag.tax'), formatMoney(cart.integer('tax'), cur)),
         const SizedBox(height: SwSpace.s1),

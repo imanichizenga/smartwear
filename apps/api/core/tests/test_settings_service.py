@@ -146,3 +146,16 @@ def test_admin_ui_saves_keys_and_masked_resave_keeps_them(admin_user):
     # The mobile app sees the non-secret change and never the key.
     public = c.get("/v1/config/public").json()
     assert public["payments"]["cashOnDeliveryEnabled"] is False and "snp_live" not in str(public)
+
+
+def test_promo_code_entry_defaults_hidden_and_is_public(api, admin_user):
+    """The Bag has no promo box unless the admin chooses one; the apps read the choice from the public config."""
+    assert api.get("/v1/config/public").json()["checkout"]["promoCodeEntry"] == "hidden"
+    settings_service.update("checkout", {"promoCodeEntry": "checkout"}, admin=admin_user)
+    settings_service.invalidate()
+    assert api.get("/v1/config/public").json()["checkout"]["promoCodeEntry"] == "checkout"
+    import pytest
+    from core.exceptions import ApiError
+
+    with pytest.raises(ApiError):
+        settings_service.update("checkout", {"promoCodeEntry": "everywhere"}, admin=admin_user)

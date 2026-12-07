@@ -130,7 +130,12 @@ export const cartApi = {
     setCart(await api.patch<Json>(`/cart/items/${itemId}`, { savedForLater: saved }));
   },
   async applyPromo(code: string) {
-    setCart(await api.post<Json>('/cart/promo', { code }));
+    const c = await api.post<Json>('/cart/promo', { code });
+    setCart(c);
+    return c;
+  },
+  async removePromo() {
+    setCart(await api.delete<Json>('/cart/promo'));
   },
 };
 const qtySeq = new Map<number, number>();

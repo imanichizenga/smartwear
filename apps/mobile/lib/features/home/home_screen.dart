@@ -14,6 +14,7 @@ import '../../ui/social.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
 import 'categories_menu.dart';
+import 'hero.dart';
 import 'category_bar.dart';
 import '../social/posts.dart' show PostsRailSection;
 import '../../brand/animated_webp.dart';
@@ -29,7 +30,7 @@ class HomeScreen extends ConsumerWidget {
     final home = ref.watch(homeProvider);
     return Scaffold(
       body: SwRefresh(
-        edgeOffset: 56,
+        edgeOffset: homeHeaderHeight,
         onRefresh: () => ref.refresh(homeProvider.future),
         child: CustomScrollView(
           slivers: [
@@ -65,7 +66,7 @@ class _HomeHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return SliverAppBar(
       pinned: true,
-      toolbarHeight: 56,
+      toolbarHeight: homeHeaderHeight,
       backgroundColor: context.sw.canvas.withValues(alpha: 0.94),
       // Logo + wordmark on the left; wishlist (with its count) and the categories menu (hanger) on the right.
       // Notifications live in Profile (the tab carries a dot while anything is unread).
@@ -79,7 +80,7 @@ class _HomeHeader extends ConsumerWidget {
       actions: [
         const _WishlistButton(),
         const CategoriesMenuButton(key: ValueKey('categories-menu-button')),
-        const SizedBox(width: SwSpace.s2),
+        const SizedBox(width: SwSpace.s3),
       ],
     );
   }
@@ -101,18 +102,26 @@ class _HeaderLogo extends StatelessWidget {
   }
 }
 
-class _WishlistButton extends ConsumerWidget {
+/// The wishlist heart with "Wishlist" under it (same style as the Categories label); the count badge stays on the icon.
+class _WishlistButton extends ConsumerStatefulWidget {
   const _WishlistButton();
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_WishlistButton> createState() => _WishlistButtonState();
+}
+
+class _WishlistButtonState extends ConsumerState<_WishlistButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.sw;
     final count = ref.watch(wishlistProvider).value?.length ?? 0;
     final label = count > 0 ? '${ref.s('profile.wishlist')}, $count' : ref.s('profile.wishlist');
-    return Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
-      SwIconButton(icon: Ic.heart, semanticLabel: label, onPressed: () => requireSignIn(context, ref, () => context.push('/wishlist'))),
+    final icon = Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+      SizedBox.square(dimension: 28, child: Icon(Ic.heart, size: 22, color: c.ink)),
       Positioned(
-        top: 6,
-        right: 4,
+        top: -3,
+        right: -6,
         child: IgnorePointer(
           child: AnimatedScale(
             scale: count > 0 ? 1 : 0,
@@ -130,6 +139,20 @@ class _WishlistButton extends ConsumerWidget {
         ),
       ),
     ]);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const ValueKey('wishlist-button'),
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: () => requireSignIn(context, ref, () => context.push('/wishlist')),
+        child: HeaderAction(icon: icon, label: ref.s('header.wishlist'), labelKey: const ValueKey('wishlist-label'), pressed: _pressed),
+      ),
+    );
   }
 }
 
@@ -145,7 +168,7 @@ class HomeSection extends ConsumerWidget {
       // Menu (default): the categories live in the header's hanger menu; chips / circles bring the row back.
       'category_bar' => s.str('style', 'menu') == 'menu' ? const SizedBox.shrink() : CategoryBar(section: s),
       'stories' => _Stories(items: s.list('items')),
-      'hero' => _Hero(items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
+      'hero' => HomeHero(items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
       'new_in' || 'product_rail' || 'recently_viewed' => s.list('items').isEmpty
           ? const SizedBox.shrink()
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -160,7 +183,7 @@ class HomeSection extends ConsumerWidget {
       'beauty_corner' => _BeautyCorner(title: title ?? ref.s('home.beautyCorner'), categories: s.list('categories'), items: s.list('items')),
       'looks_teaser' => _LooksTeaser(title: title, items: s.list('items')),
       'posts' => PostsRailSection(section: s),
-      'banner' => s.list('items').isEmpty ? const SizedBox.shrink() : _Hero(items: s.list('items').take(1).toList(), autoAdvance: Duration.zero),
+      'banner' => s.list('items').isEmpty ? const SizedBox.shrink() : HomeHero(items: s.list('items').take(1).toList(), autoAdvance: Duration.zero),
       _ => const SizedBox.shrink(),
     };
   }
@@ -218,132 +241,6 @@ class _Stories extends ConsumerWidget {
           );
         },
       ),
-    );
-  }
-}
-
-/* ------------------------------------------------------------------ hero carousel */
-class _Hero extends StatefulWidget {
-  const _Hero({required this.items, required this.autoAdvance});
-  final List<Json> items;
-  final Duration autoAdvance;
-  @override
-  State<_Hero> createState() => _HeroState();
-}
-
-class _HeroState extends State<_Hero> {
-  final _page = PageController(viewportFraction: 0.88);
-  Timer? _timer;
-  int _index = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.autoAdvance > Duration.zero && widget.items.length > 1) {
-      _timer = Timer.periodic(widget.autoAdvance, (_) {
-        if (!_page.hasClients || MediaQuery.of(context).disableAnimations) return;
-        _page.animateToPage((_index + 1) % widget.items.length, duration: SwMotion.slow, curve: SwMotion.atelier);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _page.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    final h = (w * 0.88 - SwSpace.s3) * 5 / 4;
-    return Padding(
-      padding: const EdgeInsets.only(top: SwSpace.s6),
-      child: Column(children: [
-        SizedBox(
-          height: h,
-          child: PageView.builder(
-            controller: _page,
-            padEnds: false,
-            onPageChanged: (i) => setState(() => _index = i),
-            itemCount: widget.items.length,
-            itemBuilder: (context, i) {
-              final b = widget.items[i];
-              return Padding(
-                padding: EdgeInsets.only(left: i == 0 ? SwSpace.s5 : SwSpace.s3 / 2, right: SwSpace.s3 / 2),
-                child: PressableLink(
-                  semanticLabel: b.str('title'),
-                  onTap: () => openLink(context, b.obj('link'), title: b.str('title')),
-                  child: AnimatedBuilder(
-                    animation: _page,
-                    builder: (context, child) {
-                      final offset = _page.hasClients && _page.position.haveDimensions ? (_page.page ?? 0) - i : 0.0;
-                      return _HeroCard(banner: b, parallax: context.reduceMotion ? 0 : offset.clamp(-1.0, 1.0));
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (widget.items.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: SwSpace.s4),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              for (var i = 0; i < widget.items.length; i++)
-                AnimatedContainer(
-                  duration: SwMotion.base,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == _index ? 18 : 5,
-                  height: 2,
-                  color: i == _index ? context.sw.ink : context.sw.hairline,
-                ),
-            ]),
-          ),
-      ]),
-    );
-  }
-}
-
-/// Editorial banner: the photograph stays clean; the type sits on a soft scrim at the foot.
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.banner, required this.parallax});
-  final Json banner;
-  final double parallax;
-  @override
-  Widget build(BuildContext context) {
-    const on = SwColors.dark;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(SwRadius.xs),
-      child: Stack(fit: StackFit.expand, children: [
-        Transform.translate(offset: Offset(parallax * -36, 0), child: Transform.scale(scale: 1.12, child: SwImage(banner.obj('media'), aspectRatio: null, radius: 0))),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.45, 1], colors: [on.canvas.withValues(alpha: 0), on.canvas.withValues(alpha: 0.72)]),
-          ),
-        ),
-        Positioned(
-          left: SwSpace.s5,
-          right: SwSpace.s5,
-          bottom: SwSpace.s6,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (banner.strN('eyebrow') != null) Text(caps(banner.str('eyebrow')), style: context.type.label.copyWith(color: on.accent)),
-            const SizedBox(height: SwSpace.s2),
-            Text(banner.str('title'), style: context.type.displayL.copyWith(color: on.ink)),
-            if (banner.strN('subtitle') != null) Padding(padding: const EdgeInsets.only(top: SwSpace.s2), child: Text(banner.str('subtitle'), style: context.type.bodyS.copyWith(color: on.ink.withValues(alpha: 0.82)))),
-            if (banner.strN('ctaLabel') != null)
-              Padding(
-                padding: const EdgeInsets.only(top: SwSpace.s4),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(caps(banner.str('ctaLabel')), style: context.type.label.copyWith(color: on.ink)),
-                  const SizedBox(width: SwSpace.s2),
-                  Icon(Ic.arrowRight, size: 16, color: on.ink),
-                ]),
-              ),
-          ]),
-        ),
-      ]),
     );
   }
 }

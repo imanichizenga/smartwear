@@ -12,14 +12,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const slug = decodeURIComponent((await params).slug);
   const { brand, title: qt } = await searchParams;
   if (slug === 'all' && brand) return { title: qt || 'Shop', alternates: { canonical: `/brand/${brand}` } };
-  const l = await loadListing('category', slug);
+  const l = await loadListing('category', slug, qt);
   const description = l.intro || `Shop ${l.title} at ${name} — fashion & beauty delivered across Tanzania.`;
   return { title: l.title, description, alternates: { canonical: `/c/${l.canonicalSlug}` }, openGraph: { title: `${l.title} · ${name}`, description } };
 }
 
 export default async function Page({ params, searchParams }: Props) {
   const slug = decodeURIComponent((await params).slug);
-  const { brand } = await searchParams;
+  const { brand, title: qt } = await searchParams;
   if (slug === 'all' && brand) {
     const l = await loadListing('brand', brand);
     return (
@@ -28,7 +28,7 @@ export default async function Page({ params, searchParams }: Props) {
       </Suspense>
     );
   }
-  const l = await loadListing('category', slug);
+  const l = await loadListing('category', slug, qt);
   return (
     <>
       <JsonLd data={itemListLd(l.title, l.first)} />

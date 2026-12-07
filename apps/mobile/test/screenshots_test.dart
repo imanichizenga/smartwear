@@ -150,6 +150,15 @@ final shots = <Shot>[
       Shot('hm-${w.round()}-${(ts * 10).round()}-3-drawer', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen, after: _openWomen),
     ],
   const Shot('hm-390-10-4-hint', '/'),
+  // Room of Jeans fixes (hero carousel, labelled header buttons, bag without the promo field) — 390 / 360, text 1.0 / 1.3.
+  for (final w in [390.0, 360.0])
+    for (final ts in [1.0, 1.3]) ...[
+      Shot('rj-${w.round()}-${(ts * 10).round()}-1-home', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen),
+      Shot('rj-${w.round()}-${(ts * 10).round()}-2-menu', '/', width: w, height: w == 390 ? 844 : 780, textScale: ts, prefs: _hintSeen, after: _openMenu),
+      Shot('rj-${w.round()}-${(ts * 10).round()}-3-bag', '/bag', width: w, height: w == 390 ? 844 : 780, textScale: ts),
+    ],
+  const Shot('rj-390-10-4-sw-home', '/', locale: 'sw', prefs: _hintSeen),
+  Shot('rj-390-10-5-bag-promo', '/bag', overrides: {'/cart': () => {..._fx('cart'), 'promo': {'code': 'WELCOME10', 'ok': true, 'discount': 5000, 'freeDelivery': false}, 'discount': 5000, 'total': (_fx('cart')['total'] as int) - 5000}}),
   const Shot('17-story-instagram', '/', after: _openIgStory),
   const Shot('18-post-viewer', '/post/33333333-3333-4333-8333-333333333330', height: 1500),
   const Shot('19-posts-grid', '/posts'),
@@ -180,7 +189,7 @@ final shots = <Shot>[
   const Shot('98-rider-earnings', '/rider/earnings'),
 ];
 
-const _hintSeen = {'sw.categoriesHintSeen': true};
+const _hintSeen = {'sw.categoriesHintSeen': true, 'sw.heroPeeked': true};
 
 /// The hanger opens the menu (after); before the change there is no hanger and nothing happens.
 Future<void> _openMenu(WidgetTester t) async {

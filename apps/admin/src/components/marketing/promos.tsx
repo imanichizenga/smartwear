@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Percent, Plus, Ticket, Truck, Wallet } from 'lucide-react';
+import { Copy, Link2, Percent, Plus, Ticket, Truck, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -27,7 +27,10 @@ const state = (p: Promo) => {
   return { label: 'Live', tone: 'success' as const };
 };
 
-export function PromosWorkspace({ currency }: { currency: string }) {
+/** The shareable link that applies a code by itself (web /bag?promo=CODE; the app opens the same path). */
+export const promoLink = (webUrl: string, code: string) => `${webUrl.replace(/\/+$/, '')}/bag?promo=${encodeURIComponent(code)}`;
+
+export function PromosWorkspace({ currency, webUrl = '' }: { currency: string; webUrl?: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['promos'], queryFn: () => api<{ items: Promo[] }>('/admin/promos') });
   const cats = useCategories();
@@ -49,7 +52,7 @@ export function PromosWorkspace({ currency }: { currency: string }) {
   const pct = edit?.type === 'PERCENT';
   return (
     <>
-      <PageHeader title="Promo codes" description="Codes customers enter in the Bag. Discounts are validated on the server at checkout — limits and dates are enforced, never just displayed."
+      <PageHeader title="Promo codes" description="Share a code as a link (push, SMS, social): opening it applies the code. Where customers can also type codes is set in Settings → Checkout. Discounts are validated on the server — limits and dates are enforced, never just displayed."
         actions={<Button icon={<Plus strokeWidth={1.5} />} onClick={() => setEdit({ type: 'PERCENT', value: 1000, active: true, customerTypes: [], categoryIds: [], firstOrderOnly: false })}>New code</Button>} />
       {q.isPending ? <Card><RowsSkeleton /></Card> : items.length === 0 ? (
         <Card><EmptyState icon={<Ticket />} title="No promo codes" body="Try a welcome code like KARIBU10 for first orders." /></Card>
@@ -74,6 +77,14 @@ export function PromosWorkspace({ currency }: { currency: string }) {
                     </div>
                     <div className="font-display text-xl">{describe(p, currency)}</div>
                     <p className="mt-1 line-clamp-1 text-[13px] text-muted">{[p.minSubtotal ? `Over ${fmtMoney(p.minSubtotal, currency)}` : null, p.firstOrderOnly ? 'First order' : null, p.customerTypes.length === 1 ? (p.customerTypes[0] === 'WHOLESALE' ? 'Wholesale only' : 'Retail only') : null, p.endsAt ? `Until ${fmtDate(p.endsAt)}` : null].filter(Boolean).join(' · ') || p.description || 'Any order'}</p>
+                    <div className="mt-3 flex items-center gap-1.5 rounded-sm bg-canvas py-1 pl-2.5 pr-1 text-xs" data-promo-link>
+                      <Link2 className="size-3.5 shrink-0 text-muted" strokeWidth={1.5} />
+                      <code className="min-w-0 flex-1 truncate text-muted">{promoLink(webUrl, p.code)}</code>
+                      <span role="button" tabIndex={0} aria-label={`Copy link for ${p.code}`}
+                        onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(promoLink(webUrl, p.code)); toast.success('Link copied'); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); void navigator.clipboard.writeText(promoLink(webUrl, p.code)); toast.success('Link copied'); } }}
+                        className="flex items-center gap-1 rounded-xs px-1.5 py-1 font-semibold text-ink hover:bg-hairline/60"><Copy className="size-3.5" strokeWidth={1.5} />Copy link</span>
+                    </div>
                     <div className="mt-4 flex items-center gap-3 text-xs text-muted">
                       <span className="tabular">{fmtNum(p.usedCount)}{p.usageLimit ? ` / ${fmtNum(p.usageLimit)}` : ''} used</span>
                       {p.usageLimit ? <Meter value={p.usedCount} max={p.usageLimit} tone="accent" /> : null}

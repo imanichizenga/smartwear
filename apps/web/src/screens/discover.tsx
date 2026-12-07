@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ProductRail } from '@/components/product/product-card';
+import { ProductCard, ProductRail } from '@/components/product/product-card';
 import { ALoader } from '@/components/ui/aloader';
 import { PendingSwap, SwButton } from '@/components/ui/button';
 import { Ic, Icon } from '@/components/ui/icons';
@@ -26,6 +26,70 @@ const setMuted = (v: boolean) => {
   muteSubs.forEach((f) => f());
 };
 const useMuted = () => useSyncExternalStore((f) => (muteSubs.add(f), () => void muteSubs.delete(f)), () => muted, () => true);
+
+/** Like / save state per look, shared by the look on screen and the desktop side panel (both show the same counts). */
+type Reaction = { liked: boolean; saved: boolean; likes: number };
+const reactions = new Map<string, Reaction>();
+const reactionSubs = new Set<() => void>();
+const reactionOf = (l: Json): Reaction => reactions.get(str(l, 'id')) ?? { liked: flag(l, 'liked'), saved: flag(l, 'saved'), likes: int(l, 'likes') };
+function useReactions(look: Json) {
+  const nav = useAppNav();
+  const id = str(look, 'id');
+  const r = useSyncExternalStore(
+    (f) => (reactionSubs.add(f), () => void reactionSubs.delete(f)),
+    () => reactions.get(id),
+    () => undefined,
+  ) ?? reactionOf(look);
+  const react = (kind: 'like' | 'save', force?: boolean) =>
+    nav.requireSignIn(async () => {
+      const cur = reactionOf(look);
+      const on = force ?? !(kind === 'like' ? cur.liked : cur.saved);
+      const next = kind === 'like' ? { ...cur, liked: on, likes: cur.likes + (on !== cur.liked ? (on ? 1 : -1) : 0) } : { ...cur, saved: on };
+      reactions.set(id, next);
+      reactionSubs.forEach((f) => f());
+      try {
+        await api.post(`/looks/${id}/react/${kind}`, { on });
+      } catch {
+        /* optimistic; the next feed load reconciles */
+      }
+    });
+  return { ...r, react };
+}
+
+/** Share a look (native share sheet, else copy the link). */
+async function shareLook(look: Json, brandName: string, copied: string) {
+  const url = `${window.location.origin}/discover?look=${str(look, 'id')}`;
+  try {
+    if (navigator.share) await navigator.share({ url, title: str(look, 'caption') || brandName });
+    else {
+      await navigator.clipboard.writeText(url);
+      toast(copied, { icon: Ic.share2 });
+    }
+  } catch {
+    /* dismissed */
+  }
+}
+
+/** Vertical clips keep the feed's 9:16; square and landscape clips use their real shape on desktop. */
+function aspectOf(look: Json): number {
+  const m = obj(look, 'media') ?? {};
+  const w = num(m, 'width', 0);
+  const h = num(m, 'height', 0);
+  if (!w || !h || w / h < 0.95) return 9 / 16;
+  return w / h;
+}
+
+const DESKTOP = '(min-width: 1024px)';
+const useDesktop = () =>
+  useSyncExternalStore(
+    (f) => {
+      const mq = window.matchMedia(DESKTOP);
+      mq.addEventListener('change', f);
+      return () => mq.removeEventListener('change', f);
+    },
+    () => window.matchMedia(DESKTOP).matches,
+    () => false,
+  );
 
 const usable = (items: Json[]) => items.filter((l) => obj(l, 'media') && str(obj(l, 'media'), 'type'));
 
@@ -73,19 +137,50 @@ export function DiscoverScreen() {
     if (i > 0) requestAnimationFrame(() => scroller.current?.scrollTo({ top: i * scroller.current.clientHeight }));
   }, [want, items]);
 
+  const step = (dir: 1 | -1) => {
+    const el = scroller.current;
+    if (el) el.scrollBy({ top: dir * el.clientHeight, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = scroller.current;
-      if (!el || (e.target as HTMLElement)?.closest('input,textarea')) return;
-      if (e.key === 'ArrowDown' || e.key === 'j') el.scrollBy({ top: el.clientHeight, behavior: 'smooth' });
-      if (e.key === 'ArrowUp' || e.key === 'k') el.scrollBy({ top: -el.clientHeight, behavior: 'smooth' });
+      if (!el || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.closest('input,textarea,[contenteditable]')) return;
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        e.preventDefault();
+        el.scrollBy({ top: el.clientHeight, behavior: 'smooth' });
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        el.scrollBy({ top: -el.clientHeight, behavior: 'smooth' });
+      } else if (e.key === 'm' || e.key === 'M') setMuted(!muted);
+      else if (e.key === 'f' || e.key === 'F') void toggleFullscreen(el.querySelector<HTMLElement>('[data-look-active] [data-look-frame]'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Desktop: the wheel moves exactly one look per gesture (trackpads send dozens of events: one step, then a pause).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let lockedUntil = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!window.matchMedia(DESKTOP).matches || e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now < lockedUntil || Math.abs(e.deltaY) < 4) {
+        if (now < lockedUntil) lockedUntil = Math.max(lockedUntil, now + 180);
+        return;
+      }
+      lockedUntil = now + 650;
+      el.scrollBy({ top: Math.sign(e.deltaY) * el.clientHeight, behavior: 'smooth' });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [items.length]);
+
   return (
-    <main className="fixed inset-0 bg-canvas md:static md:h-[calc(100dvh-65px)]">
+    <main className="sw-theatre fixed inset-0 bg-canvas md:static md:h-[calc(100dvh-65px)] lg:fixed lg:inset-0 lg:z-30 lg:h-auto">
       {feed.isPending ? (
         <DiscoverSkeleton />
       ) : feed.isError && !items.length ? (
@@ -99,7 +194,7 @@ export function DiscoverScreen() {
       ) : (
         <div ref={scroller} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain scrollbar-none" aria-label={t('tab.discover')}>
           {items.map((l, i) => (
-            <section key={str(l, 'id')} className="relative flex h-full snap-start snap-always items-center justify-center md:overflow-hidden md:py-2">
+            <section key={str(l, 'id')} data-look-active={i === index || undefined} className="relative flex h-full snap-start snap-always items-center justify-center md:overflow-hidden md:py-2 lg:py-3 xl:pr-[calc(var(--sw-panel)+48px)]">
               {/* Desktop: the look fills the height (9:16) and its own photo, blurred, fills the sides — a theatre, not
                   a small card on an empty page. */}
               {Math.abs(i - index) <= 1 && (
@@ -110,10 +205,19 @@ export function DiscoverScreen() {
                   <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 30%, color-mix(in srgb, var(--sw-canvas) 55%, transparent) 100%)' }} />
                 </div>
               )}
-              {Math.abs(i - index) <= 2 ? <LookPage look={l} active={visible && i === index} near={Math.abs(i - index) === 1} /> : <div className="h-full w-full md:aspect-[9/16] md:w-auto" />}
+              {/* Desktop: the up / down buttons sit beside the look. */}
+              <div className="contents lg:relative lg:block">
+                {Math.abs(i - index) <= 2 ? <LookPage look={l} active={visible && i === index} near={Math.abs(i - index) === 1} /> : <div className="sw-look-size h-full w-full md:aspect-[9/16] md:w-auto lg:aspect-[var(--ar)] lg:h-auto lg:w-[var(--look-w)]" style={{ '--ar': aspectOf(l) } as React.CSSProperties} />}
+                {i === index && (
+                  <div className="absolute left-full top-1/2 ml-5 hidden -translate-y-1/2 flex-col gap-3 lg:flex">
+                    <RoundButton icon={Ic.chevronUp} label={t('discover.prevLook')} disabled={i === 0} onPress={() => step(-1)} />
+                    <RoundButton icon={Ic.chevronDown} label={t('discover.nextLook')} onPress={() => step(1)} />
+                  </div>
+                )}
+              </div>
             </section>
           ))}
-          <section className="flex h-full snap-start items-center justify-center">
+          <section className="flex h-full snap-start items-center justify-center xl:pr-[calc(var(--sw-panel)+48px)]">
             {feed.hasNextPage || feed.isFetchingNextPage ? (
               <ALoader size="lg" />
             ) : (
@@ -122,13 +226,106 @@ export function DiscoverScreen() {
           </section>
         </div>
       )}
+      {items[index] && <SidePanel look={items[index]} />}
     </main>
+  );
+}
+
+async function toggleFullscreen(frame: HTMLElement | null) {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await frame?.requestFullscreen();
+  } catch {
+    /* refused (iframe, permissions) */
+  }
+}
+
+const useFullscreen = () =>
+  useSyncExternalStore(
+    (f) => (document.addEventListener('fullscreenchange', f), () => document.removeEventListener('fullscreenchange', f)),
+    () => !!document.fullscreenElement,
+    () => false,
+  );
+
+/** The rails' round frosted arrow, used for up / down beside the look. */
+function RoundButton({ icon, label, onPress, disabled }: { icon: Parameters<typeof Icon>[0]['icon']; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onPress}
+      className="flex size-11 items-center justify-center rounded-full border border-hairline bg-[color-mix(in_srgb,var(--sw-surface)_78%,transparent)] text-ink shadow-[0_8px_24px_rgba(0,0,0,.12)] backdrop-blur-md transition-opacity duration-200 hover:bg-surface disabled:opacity-35"
+    >
+      <Icon icon={icon} size={20} />
+    </button>
+  );
+}
+
+/**
+ * Desktop (≥ 1280 px): the active look's details beside the video on a glass panel — source and account, the full
+ * caption, the products always visible (2-column cards, no sheet), and like / save / share as a row. Its content
+ * cross-fades (150 ms) when the look changes and the products stagger in.
+ */
+function SidePanel({ look }: { look: Json }) {
+  const t = useT();
+  const brand = useBrand();
+  const { liked, saved, likes, react } = useReactions(look);
+  const products = list(look, 'tags')
+    .map((x) => obj(x, 'product'))
+    .filter((p): p is Json => !!p);
+  return (
+    <aside
+      aria-label={t('discover.shopThisLook')}
+      className="fixed bottom-3 right-6 top-[77px] z-20 hidden w-[var(--sw-panel)] flex-col overflow-hidden rounded-md border border-hairline shadow-[0_30px_80px_rgba(0,0,0,.18)] backdrop-blur-2xl xl:flex"
+      style={{ background: 'color-mix(in srgb, var(--sw-surface) 72%, transparent)' }}
+      data-discover-panel
+    >
+      <div key={str(look, 'id')} className="flex min-h-0 flex-1 flex-col" style={{ animation: 'sw-fade-in 150ms var(--sw-ease-atelier) both' }}>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 scrollbar-none">
+          {sourceOf(look) !== 'editorial' && <SourceChip look={look} />}
+          {strN(look, 'caption') && <p className="t-display-s whitespace-pre-line text-ink">{str(look, 'caption')}</p>}
+          {strN(look, 'credit') && <p className="t-caption mt-1 text-muted">{str(look, 'credit')}</p>}
+          {products.length > 0 && (
+            <>
+              <p className="t-label mb-3 mt-6 text-muted">
+                {t('discover.shopThisLook')} · {products.length}
+              </p>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+                {products.map((p, k) => (
+                  <div key={str(p, 'id') || k} className="sw-reveal" style={{ '--i': k, '--rise': '10px' } as React.CSSProperties}>
+                    <ProductCard product={p} sizes="180px" />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-1 border-t border-hairline px-3 py-2">
+          <PanelAction icon={<HeartIcon filled={liked} size={22} />} label={String(likes)} aria={liked ? t('looks.liked') : t('looks.like')} onPress={() => void react('like')} />
+          <PanelAction icon={<Icon icon={saved ? Ic.bookmarkCheck : Ic.bookmark} size={22} />} label={saved ? t('looks.saved') : t('looks.save')} onPress={() => void react('save')} />
+          <PanelAction icon={<Icon icon={Ic.share2} size={22} />} label={t('common.share')} onPress={() => void shareLook(look, brand.name, t('looks.linkCopied'))} />
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function PanelAction({ icon, label, aria, onPress }: { icon: React.ReactNode; label: string; aria?: string; onPress: () => unknown }) {
+  const [pending, run] = usePending();
+  return (
+    <button type="button" onClick={() => void run(onPress)} disabled={pending} aria-busy={pending || undefined} aria-label={aria ?? label} className="t-title-s flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-ink hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)]">
+      <PendingSwap pending={pending} size="sm">
+        {icon}
+      </PendingSwap>
+      <span className="truncate">{label}</span>
+    </button>
   );
 }
 
 function DiscoverSkeleton() {
   return (
-    <div className="relative h-full md:mx-auto md:my-2 md:aspect-[9/16] md:h-[calc(100%-16px)] md:overflow-hidden md:rounded-md">
+    <div className="relative h-full md:mx-auto md:my-2 md:aspect-[9/16] md:h-[calc(100%-16px)] md:overflow-hidden md:rounded-md lg:my-3 lg:h-[calc(100dvh-24px)] xl:-translate-x-[calc((var(--sw-panel)+48px)/2)]">
       <SkeletonLoader />
       <Skeleton h="100%" r={0} className="absolute inset-0" />
       <div className="absolute bottom-[calc(108px+env(safe-area-inset-bottom))] right-3 flex flex-col gap-5 md:bottom-6">
@@ -150,15 +347,16 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   const brand = useBrand();
   const nav = useAppNav();
   const isMuted = useMuted();
+  const desktop = useDesktop();
+  const fullscreen = useFullscreen();
   const media = obj(look, 'media') ?? {};
   const isVideo = str(media, 'type') === 'VIDEO';
   const hlsUrl = strN(media, 'hlsUrl');
   const mp4Url = strN(media, 'url');
   const videoUrl = hlsUrl || mp4Url;
-  const [liked, setLiked] = useState(flag(look, 'liked'));
-  const [saved, setSaved] = useState(flag(look, 'saved'));
-  const [likes, setLikes] = useState(int(look, 'likes'));
+  const { liked, saved, likes, react } = useReactions(look);
   const [burst, setBurst] = useState(0);
+  const frame = useRef<HTMLDivElement>(null);
   const [buffering, setBuffering] = useState(isVideo);
   const [failed, setFailed] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -167,32 +365,7 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   const tags = list(look, 'tags').filter((x) => obj(x, 'product'));
   const products = tags.map((x) => obj(x, 'product')!);
 
-  const react = (kind: 'like' | 'save', force?: boolean) =>
-    nav.requireSignIn(async () => {
-      const on = force ?? !(kind === 'like' ? liked : saved);
-      if (kind === 'like') {
-        if (on !== liked) setLikes((n) => n + (on ? 1 : -1));
-        setLiked(on);
-      } else setSaved(on);
-      try {
-        await api.post(`/looks/${id}/react/${kind}`, { on });
-      } catch {
-        /* optimistic; the next feed load reconciles */
-      }
-    });
-
-  const share = async () => {
-    const url = `${window.location.origin}/discover?look=${id}`;
-    try {
-      if (navigator.share) await navigator.share({ url, title: str(look, 'caption') || brand.name });
-      else {
-        await navigator.clipboard.writeText(url);
-        toast(t('looks.linkCopied'), { icon: Ic.share2 });
-      }
-    } catch {
-      /* dismissed */
-    }
-  };
+  const share = () => shareLook(look, brand.name, t('looks.linkCopied'));
 
   const onTap = () => {
     const now = Date.now();
@@ -204,8 +377,15 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden md:aspect-[9/16] md:w-auto md:rounded-md md:shadow-[0_30px_80px_rgba(0,0,0,.28)]" onClick={onTap}>
-      <SwImage media={media} aspect={null} rounded="" sizes="(min-width:768px) 600px, 100vw" priority={active} />
+    <div
+      ref={frame}
+      data-look-frame
+      className="sw-look-size relative h-full w-full overflow-hidden md:aspect-[9/16] md:w-auto md:rounded-md md:shadow-[0_30px_80px_rgba(0,0,0,.28)] lg:aspect-[var(--ar)] lg:h-auto lg:w-[var(--look-w)] lg:bg-black"
+      style={{ '--ar': aspectOf(look) } as React.CSSProperties}
+      onClick={onTap}
+      onDoubleClick={desktop ? () => void toggleFullscreen(frame.current) : undefined}
+    >
+      <SwImage media={media} aspect={null} rounded="" sizes="(min-width:1024px) 1200px, (min-width:768px) 600px, 100vw" priority={active} />
       {isVideo && videoUrl && !failed && (
         <StreamVideo
           ref={video}
@@ -256,16 +436,30 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
         </span>
       )}
       {isVideo && !failed && (
-        <button type="button" onClick={(e) => { e.stopPropagation(); setMuted(!isMuted); }} aria-label={isMuted ? t('looks.unmute') : t('looks.mute')} className="absolute right-3 top-[calc(env(safe-area-inset-top)+8px)] flex size-12 items-center justify-center rounded-full text-ink" style={{ background: 'rgba(0,0,0,.22)' }}>
+        <button type="button" onClick={(e) => { e.stopPropagation(); setMuted(!isMuted); }} aria-label={isMuted ? t('looks.unmute') : t('looks.mute')} aria-keyshortcuts="M" className="absolute right-3 top-[calc(env(safe-area-inset-top)+8px)] flex size-12 items-center justify-center rounded-full text-ink lg:right-[68px]" style={{ background: 'rgba(0,0,0,.22)' }}>
           <Icon icon={isMuted ? Ic.volumeX : Ic.volume2} size={22} />
         </button>
       )}
-      <div className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] right-2 flex flex-col rounded-full py-1 md:bottom-6" style={{ background: 'rgba(0,0,0,.22)' }} onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          void toggleFullscreen(frame.current);
+        }}
+        aria-label={fullscreen ? t('discover.exitFullscreen') : t('discover.fullscreen')}
+        aria-keyshortcuts="F"
+        className="absolute right-3 top-2 hidden size-12 items-center justify-center rounded-full text-ink lg:flex"
+        style={{ background: 'rgba(0,0,0,.22)' }}
+        data-fullscreen-button
+      >
+        <Icon icon={fullscreen ? Ic.minimize : Ic.maximize} size={20} />
+      </button>
+      <div className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] right-2 flex flex-col rounded-full py-1 md:bottom-6 xl:hidden" style={{ background: 'rgba(0,0,0,.22)' }} onClick={(e) => e.stopPropagation()}>
         <Action icon={<HeartIcon filled={liked} size={26} color="#F5F2EC" />} label={String(likes)} aria={liked ? t('looks.liked') : t('looks.like')} onPress={() => void react('like')} />
         <Action icon={<Icon icon={saved ? Ic.bookmarkCheck : Ic.bookmark} size={26} />} label={saved ? t('looks.saved') : t('looks.save')} onPress={() => void react('save')} />
         <Action icon={<Icon icon={Ic.share2} size={26} />} label={t('common.share')} onPress={() => void share()} />
       </div>
-      <div className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] left-5 right-[88px] md:bottom-6" onClick={(e) => e.stopPropagation()}>
+      <div className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] left-5 right-[88px] md:bottom-6 xl:hidden" onClick={(e) => e.stopPropagation()}>
         {sourceOf(look) !== 'editorial' && <SourceChip look={look} />}
         {strN(look, 'caption') && <p className="t-display-s line-clamp-3 text-ink">{str(look, 'caption')}</p>}
         {strN(look, 'credit') && <p className="t-caption mt-1 text-muted">{str(look, 'credit')}</p>}

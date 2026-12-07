@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useCart, usePending, useT, useWishlist } from '@/lib/hooks';
 import { int } from '@/lib/json';
 import { useSession } from '@/lib/session';
@@ -111,6 +111,39 @@ export function TabBar() {
 }
 
 /** Tablet / desktop: the same five destinations (labelled) in a frosted top bar, plus wishlist and the categories menu. */
+/**
+ * True after [ms] without pointer movement, key presses or focus changes (Discover's desktop top bar hides then and
+ * comes back on any of them). Always false when [on] is false.
+ */
+function useIdle(on: boolean, ms: number) {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      clearTimeout(timer);
+      // Never hide while focus or the categories menu is inside the bar.
+      timer = setTimeout(() => {
+        if (window.matchMedia('(min-width: 1024px)').matches && !document.activeElement?.closest('header') && !document.querySelector('[data-categories-button][aria-expanded="true"]')) setIdle(true);
+        else arm();
+      }, ms);
+    };
+    const wake = () => {
+      setIdle(false);
+      arm();
+    };
+    arm();
+    // Mouse movement or focus brings it back (arrow keys and M / F drive the video and leave it hidden).
+    const evs = ['pointermove', 'pointerdown', 'focusin'] as const;
+    evs.forEach((e) => window.addEventListener(e, wake, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      evs.forEach((e) => window.removeEventListener(e, wake));
+    };
+  }, [on, ms]);
+  return on && idle;
+}
+
 export function TopBar() {
   const t = useT();
   const pathname = usePathname();
@@ -123,11 +156,15 @@ export function TopBar() {
   const { signedIn } = useSession();
   const brand = useBrand();
   const fg = dark ? '#F5F2EC' : 'var(--sw-ink)';
+  const theatre = pathname === '/discover';
+  const idle = useIdle(theatre, 2000);
   return (
     <header
       data-theme={dark ? 'dark' : undefined}
+      data-theatre={theatre || undefined}
+      data-idle={(theatre && idle) || undefined}
       className="sticky top-0 z-40 hidden border-b backdrop-blur-xl md:block"
-      style={{ background: dark ? 'rgba(14,14,16,.72)' : 'color-mix(in srgb, var(--sw-canvas) 88%, transparent)', borderColor: dark ? 'rgba(255,255,255,.08)' : 'var(--sw-hairline)', WebkitBackdropFilter: 'blur(20px)' }}
+      style={{ background: dark ? 'rgba(14,14,16,.72)' : `color-mix(in srgb, var(--sw-canvas) ${theatre ? 72 : 88}%, transparent)`, borderColor: dark ? 'rgba(255,255,255,.08)' : 'var(--sw-hairline)', WebkitBackdropFilter: 'blur(20px)' }}
     >
       <div className="sw-container flex h-16 items-center gap-6">
         <NavLink href="/" className="t-wordmark flex shrink-0 items-center gap-[10px]" style={{ color: fg }} aria-label={`${brand.name} home`}>

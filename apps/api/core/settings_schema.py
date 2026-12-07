@@ -245,6 +245,9 @@ class Checkout(BaseModel):
     manualDetailFields: ManualDetailFields = ManualDetailFields()
     # Delivery fee for a manual order without GPS. Empty = the base fee from Delivery pricing.
     manualDeliveryFee: int | None = Field(None, ge=0)
+    # Where a shopper can type a promo code: nowhere (default — codes arrive by link), the Bag, or a collapsed
+    # "Have a code?" link in Checkout's summary. Applied promos always show, and promo links always work.
+    promoCodeEntry: Literal["hidden", "bag", "checkout"] = "hidden"
 
 
 class PricingWholesale(BaseModel):
@@ -562,7 +565,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "branding": ["brandVersion", "brandIntroMediaId", "brandLoaderMediaId", "brandLogoMediaId", "storeName", "tagline", "taglineSw", "supportPhone", "supportEmail", "supportWhatsApp", "accentLight", "accentDark", "logoMediaId", "welcomeVideoMediaId", "welcomeImageMediaId", "appDownloadLink"],
     "features": "*",
-    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields"],
+    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry"],
     "localization": "*",
     "auth": ["googleWebClientId", "googleIosClientId", "googleAndroidClientId", "otpLength", "otpResendCooldownSeconds", "requirePhoneForCheckout", "defaultCountry", "defaultDialCode"],
     "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode"],

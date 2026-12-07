@@ -91,7 +91,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/', builder: (c, s) => const HomeScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/discover', builder: (c, s) => const DiscoverScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/search', builder: (c, s) => const SearchScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/bag', builder: (c, s) => const BagScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/bag', builder: (c, s) => BagScreen(promo: s.uri.queryParameters['promo']))]),
           StatefulShellBranch(routes: [GoRoute(path: '/profile', builder: (c, s) => const ProfileScreen())]),
         ],
       ),

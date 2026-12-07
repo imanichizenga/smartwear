@@ -412,6 +412,7 @@ class CartNotifier extends AsyncNotifier<Json> {
 
   Future<void> saveForLater(int itemId, bool saved) async => state = AsyncData(await _api.patch<Json>('/cart/items/$itemId', {'savedForLater': saved}));
   Future<void> applyPromo(String code) async => state = AsyncData(await _api.post<Json>('/cart/promo', {'code': code}));
+  Future<void> removePromo() async => state = AsyncData(await _api.delete<Json>('/cart/promo'));
 }
 
 /* ------------------------------------------------------------------ wishlist (optimistic) */

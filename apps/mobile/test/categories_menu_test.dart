@@ -12,6 +12,7 @@ import 'package:smartwear/app.dart';
 import 'package:smartwear/brand/a_loader.dart';
 import 'package:smartwear/core/api.dart';
 import 'package:smartwear/core/providers.dart';
+import 'package:smartwear/l10n/strings.dart';
 import 'package:smartwear/features/home/category_bar.dart';
 import 'package:smartwear/features/home/categories_menu.dart' show resetCategoriesNudge;
 import 'package:smartwear/features/product/product_list_screen.dart';
@@ -83,12 +84,14 @@ class _SignedIn extends SessionNotifier {
   Future<void> restore() async {}
 }
 
-Future<(ProviderContainer, _Api)> _pump(WidgetTester t, {String style = 'menu', int unread = 0, bool hintSeen = true, bool opened = false}) async {
+Future<(ProviderContainer, _Api)> _pump(WidgetTester t, {String style = 'menu', int unread = 0, bool hintSeen = true, bool opened = false, int sessions = 0, double width = 390, double textScale = 1}) async {
   resetCategoriesNudge();
-  t.view.physicalSize = const Size(390 * 3, 844 * 3);
+  t.view.physicalSize = Size(width * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
+  t.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(t.view.reset);
-  SharedPreferences.setMockInitialValues({'sw.welcomed': true, 'sw.categoriesHintSeen': hintSeen, 'sw.categoriesOpened': opened});
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+  SharedPreferences.setMockInitialValues({'sw.welcomed': true, 'sw.categoriesHintSeen': hintSeen, 'sw.categoriesOpened': opened, 'sw.categoriesSessions': sessions, 'sw.heroPeeked': true});
   final prefs = await SharedPreferences.getInstance();
   final api = _Api(TokenStore(), home: _home(style: style), unread: unread);
   final c = ProviderContainer(overrides: [
@@ -238,13 +241,58 @@ void main() {
     await _teardown(t, c);
   });
 
-  testWidgets('one-time hint under the hanger, gone after a tap and never again', (t) async {
+  testWidgets('no hint in the first sessions: the label explains the button', (t) async {
     final (c, _) = await _pump(t, hintSeen: false);
+    expect(find.text('Categories are here'), findsNothing);
+    expect(c.read(prefsProvider).getInt('sw.categoriesSessions'), 1);
+    await _teardown(t, c);
+  });
+
+  testWidgets('one-time hint after 2 sessions without opening, gone after a tap and never again', (t) async {
+    final (c, _) = await _pump(t, hintSeen: false, sessions: 2);
     expect(find.text('Categories are here'), findsOneWidget);
     await t.tapAt(const Offset(200, 600));
     await t.pump();
     expect(find.text('Categories are here'), findsNothing);
     expect(c.read(prefsProvider).getBool('sw.categoriesHintSeen'), isTrue);
+    await _teardown(t, c);
+  });
+
+  testWidgets('labelled header: Categories and Wishlist under their icons, "Close" while open, no caret', (t) async {
+    final (c, _) = await _pump(t);
+    final cat = find.byKey(const ValueKey('categories-label'));
+    expect(find.descendant(of: cat, matching: find.text('Categories')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('wishlist-label')), matching: find.text('Wishlist')), findsOneWidget);
+    // The label sits under the icon, and the button keeps a 44 × 44 hit area.
+    final btn = t.getRect(_hanger);
+    expect(btn.width, greaterThanOrEqualTo(44));
+    expect(btn.height, greaterThanOrEqualTo(44));
+    expect(t.getRect(cat).top, greaterThan(t.getRect(find.byKey(const ValueKey('hanger'))).bottom - 1));
+    await t.tap(_hanger);
+    await _settle(t);
+    expect(find.descendant(of: cat, matching: find.text('Close')), findsOneWidget);
+    await _teardown(t, c);
+  });
+
+  for (final (w, ts) in [(360.0, 1.3), (360.0, 1.0), (390.0, 1.3)]) {
+    testWidgets('header fits at ${w.round()} dp / text ${ts}x: labels on one line, nothing overflows', (t) async {
+      final (c, _) = await _pump(t, width: w, textScale: ts);
+      expect(t.takeException(), isNull);
+      for (final k in ['categories-label', 'wishlist-label']) {
+        final r = t.getRect(find.byKey(ValueKey(k)));
+        expect(r.height, lessThan(10.5 * 1.15 * 1.2 * 1.5), reason: '$k wrapped');
+        expect(r.right, lessThanOrEqualTo(w));
+      }
+      await _teardown(t, c);
+    });
+  }
+
+  testWidgets('Swahili labels: Aina, Vipendwa', (t) async {
+    final (c, _) = await _pump(t);
+    c.read(localeProvider.notifier).set('sw');
+    await _settle(t);
+    expect(find.text('Aina'), findsOneWidget);
+    expect(find.text('Vipendwa'), findsOneWidget);
     await _teardown(t, c);
   });
 }

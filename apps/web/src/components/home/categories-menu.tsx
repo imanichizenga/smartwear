@@ -15,6 +15,7 @@ import { categoryHref, DEFAULT_QUICK, openAllCategories, openCategoryDrawer } fr
 
 const HINT_KEY = 'sw.categoriesHintSeen';
 const OPENED_KEY = 'sw.categoriesOpened';
+const SESSIONS_KEY = 'sw.categoriesSessions';
 const MAX_NUDGES = 3;
 /** Nudges shown this visit (module state: survives Home remounting while the tab is open). */
 const nudges = { count: 0 };
@@ -74,27 +75,37 @@ const LINKS: Record<string, { label: string; icon: typeof Ic.sparkles; params?: 
 /* ------------------------------------------------------------------ hanger glyph */
 
 /** Hanger at the app's Lucide-300 weight, with a 9 px ⌄ caret bottom-right in the same 44 px box. */
-export function HangerIcon({ size = 44 }: { size?: number }) {
+export function HangerIcon({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <g transform="translate(8 9.5) scale(0.9583)" strokeWidth={1.5}>
-        {/* Swings from the top of the hook (the fill-box's top centre). */}
-        <g className="sw-hanger-swing">
-          <path d="M9.5 5.5a2.5 2.5 0 1 1 2.5 2.5v1.6" />
-          <path d="M12 9.6 21.2 16.1Q22.6 17.4 20.6 17.6H3.4Q1.4 17.4 2.8 16.1Z" />
-        </g>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} aria-hidden overflow="visible">
+      {/* Swings from the top of the hook (the fill-box's top centre). */}
+      <g className="sw-hanger-swing">
+        <path d="M9.5 5.5a2.5 2.5 0 1 1 2.5 2.5v1.6" />
+        <path d="M12 9.6 21.2 16.1Q22.6 17.4 20.6 17.6H3.4Q1.4 17.4 2.8 16.1Z" />
       </g>
-      <path className="sw-hanger-caret" d="M28.8 28.4 32 31.6 35.2 28.4" strokeWidth={1.4} />
     </svg>
   );
 }
 
 /* ------------------------------------------------------------------ button */
 
+/** Counts browser sessions (once per tab session); true when the one-time hint should show now. */
+function hintDue(): boolean {
+  if (localStorage.getItem(HINT_KEY) || localStorage.getItem(OPENED_KEY) === '1') return false;
+  if (!sessionStorage.getItem(SESSIONS_KEY)) {
+    sessionStorage.setItem(SESSIONS_KEY, '1');
+    localStorage.setItem(SESSIONS_KEY, String(Number(localStorage.getItem(SESSIONS_KEY) || 0) + 1));
+  }
+  return Number(localStorage.getItem(SESSIONS_KEY) || 0) > 2;
+}
+
 /**
- * The Home header action where the bell was (phone header; on desktop the top bar): a hanger that opens the
- * floating categories menu — a popover on phones, a dropdown under the button on desktop. Click to open (never on
- * hover); Enter/Space work; while open it is an ink circle with an × that closes it.
+ * The Home header action where the bell was (phone header; on desktop the top bar): a hanger labelled
+ * "Categories" — under the icon on phones (the tab-bar label style), beside it on desktop (the nav-pill style) —
+ * that opens the floating categories menu: a popover on phones, a dropdown under the button on desktop. Click to
+ * open (never on hover); Enter/Space work; while open the hanger morphs to an ink × and the label reads "Close".
+ * The nudge swings the hanger while the wordmark's moving gold sweeps across the label (Reduce Motion: one opacity
+ * pulse of the label).
  */
 export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' | 'desktop' }) {
   const t = useT();
@@ -136,7 +147,7 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
     // This effect runs before the hint's: no hint key yet = the hint is about to show, so the first nudge waits.
     let hintComing = false;
     try {
-      hintComing = variant === 'phone' && !localStorage.getItem(HINT_KEY);
+      hintComing = variant === 'phone' && hintDue();
     } catch {
       /* private mode */
     }
@@ -147,11 +158,12 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
     };
   }, [pathname, variant]);
 
-  // One-time hint: "Categories are here" (first visit after the update), 4 s or any tap.
+  // One-time hint: "Categories are here", 4 s or any tap — only for someone who still hasn't opened the menu after
+  // two sessions (the label explains the button for everyone else).
   useEffect(() => {
     if (variant !== 'phone') return;
     try {
-      if (localStorage.getItem(HINT_KEY)) return;
+      if (!hintDue()) return;
       localStorage.setItem(HINT_KEY, '1');
     } catch {
       return;
@@ -218,16 +230,30 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
         aria-controls={open ? menuId : undefined}
         aria-busy={waiting || undefined}
         onClick={() => void toggle()}
-        className={cn('sw-hanger-hover relative z-[71] flex size-11 shrink-0 items-center justify-center rounded-full text-ink', variant === 'desktop' && 'size-10 hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]')}
+        className={cn(
+          'sw-hanger-hover sw-hanger sw-press-dip relative z-[71] flex shrink-0 text-ink',
+          variant === 'desktop'
+            ? 't-title-s h-10 items-center gap-1.5 rounded-full pl-2 pr-3 hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]'
+            : 'min-h-11 min-w-11 flex-col items-center justify-center px-1',
+        )}
+        data-open={open}
+        data-nudge={!open && nudge ? nudge : undefined}
+        data-variant={variant}
         data-categories-button
       >
-        <span className="sw-hanger relative flex size-10 items-center justify-center rounded-full" data-open={open} data-nudge={!open && nudge ? nudge : undefined}>
-          <span className="sw-hanger-halo absolute inset-0 rounded-full" aria-hidden />
-          <span className="sw-hanger-glyph absolute inset-0 flex items-center justify-center">
-            {waiting ? <ALoader size="xs" /> : <HangerIcon size={variant === 'desktop' ? 40 : 44} />}
-          </span>
+        <span className="sw-hanger-icon relative flex size-7 items-center justify-center rounded-full">
+          <span className="sw-hanger-halo absolute -inset-1.5 rounded-full" aria-hidden />
+          <span className="sw-hanger-glyph absolute inset-0 flex items-center justify-center">{waiting ? <ALoader size="xs" /> : <HangerIcon size={22} />}</span>
           <span className="sw-hanger-x absolute inset-0 flex items-center justify-center rounded-full bg-ink text-on-ink">
-            <Icon icon={Ic.x} size={20} />
+            <Icon icon={Ic.x} size={16} />
+          </span>
+        </span>
+        <span className={cn('sw-hanger-label grid whitespace-nowrap', variant === 'phone' && 'sw-header-label mt-0.5')} aria-hidden data-categories-label>
+          <span className="sw-hanger-label-a" data-on={!open}>
+            {t('header.categories')}
+          </span>
+          <span className="sw-hanger-label-b" data-on={open}>
+            {t('header.close')}
           </span>
         </span>
         {hint && (
@@ -262,7 +288,7 @@ function CategoriesMenu({ id, data, anchor, variant, onClose }: { id: string; da
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      const header = r.top + r.height / 2 + (variant === 'desktop' ? 32 : 28);
+      const header = r.top + r.height / 2 + (variant === 'desktop' ? 32 : 30);
       setPos({ top: header + 8, right: Math.max(12, window.innerWidth - r.right), header });
     };
     place();

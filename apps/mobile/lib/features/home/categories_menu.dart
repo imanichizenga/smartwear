@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../brand/a_loader.dart';
+import '../../brand/roomofjeans.g.dart';
 import '../../core/api.dart';
 import '../../core/providers.dart';
 import '../../design/theme.dart';
@@ -18,13 +19,20 @@ import 'category_bar.dart';
 
 const _prefHint = 'sw.categoriesHintSeen';
 const _prefOpened = 'sw.categoriesOpened';
+const _prefSessions = 'sw.categoriesSessions';
+
+/// Home sessions counted once per launch: the one-time hint waits until two have passed without the menu opening.
+bool _sessionCounted = false;
 
 /// Nudges shown this app session (the hanger swings at most [_maxNudges] times per launch).
 int _nudgesThisSession = 0;
 const _maxNudges = 3;
 
 @visibleForTesting
-void resetCategoriesNudge() => _nudgesThisSession = 0;
+void resetCategoriesNudge() {
+  _nudgesThisSession = 0;
+  _sessionCounted = false;
+}
 
 /* ------------------------------------------------------------------ data */
 
@@ -91,8 +99,9 @@ Json barNode(Json n) {
 
 /* ------------------------------------------------------------------ the header button */
 
-/// Home header action where the bell used to be: a hanger with a tiny ⌄ caret. Opens the floating categories
-/// menu; while it is open the button is an ink circle with an × that closes it.
+/// Home header action where the bell used to be: a hanger with "Categories" under it (the tab-bar label style, so
+/// header and tab bar read as one system). Opens the floating categories menu; while it is open the hanger morphs to
+/// an ink circle with an × and the label reads "Close".
 class CategoriesMenuButton extends ConsumerStatefulWidget {
   const CategoriesMenuButton({super.key});
   @override
@@ -106,13 +115,14 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
   OverlayEntry? _hint;
   Timer? _hintTimer;
 
-  /// The nudge: the hanger swings from its hook like a hanger knocked on a rail (a damped pendulum), the caret dips
-  /// and a soft gold halo breathes once. Until the shopper has opened the menu it runs up to 3 times per session
+  /// The nudge: the hanger swings from its hook like a hanger knocked on a rail (a damped pendulum), a moving-gold
+  /// sweep (the wordmark's ramp) crosses the label and a soft gold halo breathes once. Until the shopper has opened the menu it runs up to 3 times per session
   /// (2.2 s after Home appears, then every 10 s while Home stays in front); afterwards one quiet swing per session.
-  /// Reduce Motion: the halo fades in and out only. Paused offscreen (TickerMode), cancelled on any tap.
+  /// Reduce Motion: no swing and no sweep, a single opacity pulse of the label. Paused offscreen (TickerMode), cancelled on any tap.
   late final AnimationController _nudge = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
   Timer? _nudgeTimer;
   bool _halo = true;
+  bool _pressed = false;
 
   bool get _open => _route != null;
 
@@ -121,7 +131,13 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
     super.initState();
     final prefs = ref.read(prefsProvider);
     var first = const Duration(milliseconds: 2200);
-    if (prefs.getBool(_prefHint) != true) {
+    if (!_sessionCounted) {
+      _sessionCounted = true;
+      prefs.setInt(_prefSessions, (prefs.getInt(_prefSessions) ?? 0) + 1);
+    }
+    // The label explains the button now: the tooltip only for someone who still hasn't opened it after 2 sessions.
+    final sessions = prefs.getInt(_prefSessions) ?? 1;
+    if (prefs.getBool(_prefHint) != true && !_openedBefore && sessions > 2) {
       prefs.setBool(_prefHint, true);
       WidgetsBinding.instance.addPostFrameCallback((_) => _showHint());
       first = const Duration(seconds: 5); // after the one-time hint has had its moment
@@ -240,8 +256,8 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
     final rect = box.localToGlobal(Offset.zero) & box.size;
-    // The header's bottom edge: the button sits centred in the pinned 56 dp bar (true at every text scale).
-    final headerBottom = rect.center.dy + 28;
+    // The header's bottom edge: the button sits centred in the pinned bar (true at every text scale).
+    final headerBottom = rect.center.dy + homeHeaderHeight / 2;
     final route = _MenuRoute(
       anchor: rect,
       headerBottom: math.max(headerBottom, rect.bottom),
@@ -294,18 +310,18 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
     final c = context.sw;
     final reduce = context.reduceMotion;
     final s = ref.s;
-    final child = _open
+    final icon = _open
         ? Container(
             key: const ValueKey('close'),
-            width: 40,
-            height: 40,
+            width: 28,
+            height: 28,
             decoration: BoxDecoration(color: c.ink, shape: BoxShape.circle),
             alignment: Alignment.center,
-            child: Icon(Ic.x, size: 20, color: c.onInk),
+            child: Icon(Ic.x, size: 16, color: c.onInk),
           )
         : SizedBox.square(
             key: const ValueKey('hanger'),
-            dimension: 44,
+            dimension: 28,
             child: _waiting
                 ? const Center(child: ALoader(size: ALoaderSize.xs))
                 : AnimatedBuilder(
@@ -317,7 +333,6 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
                         painter: _HangerPainter(
                           color: c.ink,
                           swing: moving ? _swing(t) : 0,
-                          caretDy: moving ? _caretDip(t) : 0,
                           halo: _halo && _nudge.isAnimating ? math.sin(math.pi * t) : 0,
                           haloColor: c.accent,
                         ),
@@ -333,22 +348,103 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
       child: GestureDetector(
         key: _key,
         behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
         onTap: _toggle,
-        child: SizedBox.square(
-          dimension: 44,
-          child: Center(
-            child: AnimatedSwitcher(
-              duration: reduce ? Duration.zero : const Duration(milliseconds: 160),
-              switchInCurve: SwMotion.atelier,
-              switchOutCurve: SwMotion.atelier,
-              transitionBuilder: (w, a) => FadeTransition(
-                opacity: a,
-                child: RotationTransition(turns: Tween(begin: w.key == const ValueKey('close') ? -0.125 : 0.125, end: 0.0).animate(a), child: w),
-              ),
-              child: child,
+        child: HeaderAction(
+          active: _open,
+          pressed: _pressed,
+          label: _open ? s('header.close') : s('header.categories'),
+          labelKey: const ValueKey('categories-label'),
+          sweep: _nudge,
+          sweepOn: _nudge.isAnimating,
+          icon: AnimatedSwitcher(
+            duration: reduce ? Duration.zero : const Duration(milliseconds: 160),
+            switchInCurve: SwMotion.atelier,
+            switchOutCurve: SwMotion.atelier,
+            transitionBuilder: (w, a) => FadeTransition(
+              opacity: a,
+              child: RotationTransition(turns: Tween(begin: w.key == const ValueKey('close') ? -0.125 : 0.125, end: 0.0).animate(a), child: w),
             ),
+            child: icon,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Home header height: tall enough for an icon with its label under it (the tab bar's rhythm).
+const double homeHeaderHeight = 60;
+
+/// A labelled header action (Categories, Wishlist): a 28 dp icon box with a short label under it in the tab-bar
+/// label style (10.5 sp, w600; ink when [active], muted otherwise; text scale capped at 1.15, never wraps). The
+/// hit area is at least 44 × 44. While [sweepOn], the wordmark's moving gold passes once across the label as
+/// [sweep] runs 0 → 1 (Reduce Motion: a single opacity pulse instead). [pressed] dips the icon 2 dp with the
+/// standard press scale; a label change cross-fades in 120 ms.
+class HeaderAction extends StatelessWidget {
+  const HeaderAction({super.key, required this.icon, required this.label, this.labelKey, this.active = false, this.pressed = false, this.sweep, this.sweepOn = false});
+  final Widget icon;
+  final String label;
+  final Key? labelKey;
+  final bool active;
+  final bool pressed;
+  final Animation<double>? sweep;
+  final bool sweepOn;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.sw;
+    final reduce = context.reduceMotion;
+    final style = context.type.caption.copyWith(fontSize: 10.5, height: 1.2, letterSpacing: 0.1, color: active ? c.ink : c.muted, fontWeight: FontWeight.w600);
+    Widget text = AnimatedSwitcher(
+      duration: reduce ? Duration.zero : const Duration(milliseconds: 120),
+      layoutBuilder: (cur, prev) => Stack(alignment: Alignment.center, children: [...prev, ?cur]),
+      child: Text(label, key: ValueKey(label), style: style, maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
+    );
+    final sw = sweep;
+    if (sw != null) {
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final ramp = dark ? RojGold.rampBright : RojGold.rampDeep;
+      final base = style.color!;
+      text = AnimatedBuilder(
+        animation: sw,
+        child: text,
+        builder: (context, child) {
+          final t = sw.value;
+          if (!sweepOn || t <= 0 || t >= 1) return child!;
+          if (reduce) return Opacity(opacity: 1 - 0.55 * math.sin(math.pi * t), child: child);
+          return ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (r) {
+              // A gold band 1.2 label-widths wide slides from off the left edge to off the right edge.
+              final w = r.width * 1.2;
+              final x = -w + (r.width + w) * Curves.easeInOut.transform(t);
+              return LinearGradient(
+                colors: [base, ...ramp, base],
+                stops: const [0, .2, .35, .5, .65, .8, 1],
+              ).createShader(Rect.fromLTWH(x, 0, w, r.height));
+            },
+            child: child,
+          );
+        },
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+          AnimatedContainer(
+            duration: reduce ? Duration.zero : SwMotion.instant,
+            curve: SwMotion.standard,
+            transform: Matrix4.translationValues(0, pressed ? 2 : 0, 0),
+            child: AnimatedScale(scale: pressed ? SwMotion.pressScale : 1, duration: reduce ? Duration.zero : SwMotion.instant, child: icon),
+          ),
+          const SizedBox(height: 2),
+          MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15, child: KeyedSubtree(key: labelKey, child: text)),
+        ]),
       ),
     );
   }
@@ -357,17 +453,12 @@ class _CategoriesMenuButtonState extends ConsumerState<CategoriesMenuButton> wit
 /// Damped pendulum (radians): ±14° falling to rest over the nudge, about two and a half swings.
 double _swing(double t) => 0.24 * math.exp(-3.2 * t) * math.sin(2 * math.pi * 2.4 * t);
 
-/// The caret dips 2 dp twice in the first half, as if pointing down at the menu.
-double _caretDip(double t) => t < 0.5 ? 2.0 * math.sin(math.pi * 4 * t).abs() : 0;
-
-/// The hanger glyph, drawn at Lucide-300 weight (1.5 on a 24 grid): hook loop on top, then the shoulders; a
-/// 9 dp chevron-down caret bottom-right inside the same 44 dp box says "opens a menu". [swing] rotates the body
-/// about the hook, [caretDy] moves the caret down, [halo] (0–1) paints a soft gold disc behind.
+/// The hanger glyph, drawn at Lucide-300 weight (1.5 on a 24 grid): hook loop on top, then the shoulders, 22 dp
+/// (the tab icons' size). [swing] rotates the body about the hook, [halo] (0–1) paints a soft gold disc behind.
 class _HangerPainter extends CustomPainter {
-  const _HangerPainter({required this.color, this.swing = 0, this.caretDy = 0, this.halo = 0, this.haloColor});
+  const _HangerPainter({required this.color, this.swing = 0, this.halo = 0, this.haloColor});
   final Color color;
   final double swing;
-  final double caretDy;
   final double halo;
   final Color? haloColor;
 
@@ -382,10 +473,9 @@ class _HangerPainter extends CustomPainter {
       final r = size.width / 2 * (0.62 + 0.38 * halo);
       canvas.drawCircle(size.center(Offset.zero), r, Paint()..color = haloColor!.withValues(alpha: 0.22 * halo));
     }
-    // Hanger: 23 dp, a little left of centre so the caret has room.
-    const g = 23.0;
+    const g = 22.0;
     final k = g / 24;
-    final o = Offset((size.width - g) / 2 - 2.5, (size.height - g) / 2 - 1);
+    final o = Offset((size.width - g) / 2, (size.height - g) / 2);
     canvas.save();
     canvas.translate(o.dx, o.dy);
     canvas.scale(k);
@@ -410,19 +500,10 @@ class _HangerPainter extends CustomPainter {
       ..close();
     canvas.drawPath(body, p);
     canvas.restore();
-    // Caret: 9 dp wide, bottom-right.
-    p.strokeWidth = 1.4;
-    final cx = size.width / 2 + g / 2 - 1.5;
-    final cy = size.height / 2 + g / 2 - 3.5 + caretDy;
-    final caret = Path()
-      ..moveTo(cx - 3.2, cy - 1.6)
-      ..lineTo(cx, cy + 1.6)
-      ..lineTo(cx + 3.2, cy - 1.6);
-    canvas.drawPath(caret, p);
   }
 
   @override
-  bool shouldRepaint(_HangerPainter old) => old.color != color || old.swing != swing || old.caretDy != caretDy || old.halo != halo;
+  bool shouldRepaint(_HangerPainter old) => old.color != color || old.swing != swing || old.halo != halo;
 }
 
 /// Small ink tooltip under the button with an arrow; any tap anywhere dismisses it (and still goes through).

@@ -77,15 +77,19 @@ test('the drawer is a centred dialog on desktop', async ({ page }) => {
 
 test('the hanger nudges (swing + halo) until the menu has been opened once', async ({ page }) => {
   const hanger = await home(page, phone);
-  const glyph = page.locator('[data-categories-button] .sw-hanger').locator('visible=true');
+  const glyph = page.locator('[data-categories-button].sw-hanger').locator('visible=true');
   await expect(glyph).toHaveAttribute('data-nudge', 'loud', { timeout: 4000 });
+  // The wordmark's moving gold crosses the label while the hanger swings.
+  expect(await glyph.locator('[data-categories-label] [data-on="true"]').evaluate((el) => getComputedStyle(el).animationName)).toBe('sw-label-sweep');
+  // Only the visible word is painted gold (the hidden "Close" stays invisible).
+  expect(await glyph.locator('[data-categories-label] [data-on="false"]').evaluate((el) => getComputedStyle(el).backgroundClip)).not.toBe('text');
   await expect(glyph).not.toHaveAttribute('data-nudge', /.*/, { timeout: 3000 }); // one swing, then rest
   await hanger.click();
   expect(await page.evaluate(() => localStorage.getItem('sw.categoriesOpened'))).toBe('1');
   await page.keyboard.press('Escape');
   // Next visit: only a quiet swing (no halo).
   await page.reload();
-  await expect(page.locator('[data-categories-button] .sw-hanger').locator('visible=true')).toHaveAttribute('data-nudge', 'quiet', { timeout: 4000 });
+  await expect(page.locator('[data-categories-button].sw-hanger').locator('visible=true')).toHaveAttribute('data-nudge', 'quiet', { timeout: 4000 });
 });
 
 test('posts rail: no "From our Instagram" heading; cards carry their source (Instagram, Facebook)', async ({ page }) => {

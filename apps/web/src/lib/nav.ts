@@ -108,7 +108,7 @@ export function linkHref(link: Json | null | undefined, title?: string): string 
     case 'product':
       return `/p/${encodeURIComponent(id)}`;
     case 'brand':
-      return `/brand/${encodeURIComponent(id)}`;
+      return `/brand/${encodeURIComponent(id)}${tq}`;
     case 'look':
       return `/discover?look=${encodeURIComponent(str(link, 'id'))}`;
     default:
