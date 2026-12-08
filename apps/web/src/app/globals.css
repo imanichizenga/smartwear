@@ -284,24 +284,66 @@
 @keyframes sw-heart-burst { 0% { transform: scale(0.6); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
 @media (min-width: 768px) { .sw-rail { scroll-padding-inline: 0; } }
 
+/* RailHint: the edge with more content fades out (background-agnostic mask) and the next chevron nudges once. */
+.sw-rail-hint[data-after] > .sw-rail { mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); }
+.sw-rail-hint[data-before] > .sw-rail { mask-image: linear-gradient(to right, transparent, #000 28px); }
+.sw-rail-hint[data-before][data-after] > .sw-rail { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 44px), transparent); }
+.sw-rail-arrow { margin-top: 0; }
+.sw-rail-arrow:active { scale: 0.92; }
+.sw-rail-arrow[data-nudge='true'] > * { animation: sw-rail-nudge 1400ms ease-in-out 400ms 1 both; }
+@keyframes sw-rail-nudge { 0%, 50%, 100% { transform: translateX(0); } 25%, 75% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .sw-rail-arrow[data-nudge='true'] > * { animation: none; } }
+
 /* ------------------------------------------------------------------ Room Of Jeans (packages/brand gold, ROJ_ASSETS) */
 :root { --sw-gold-ramp: #7A5A1E, #A07731, #C79F52, #A07731, #7A5A1E; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; } }
 [data-theme='dark'] { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; }
 [data-theme='light'] { --sw-gold-ramp: #7A5A1E, #A07731, #C79F52, #A07731, #7A5A1E; }
-/* Moving gold: a 200%-wide ramp that repeats, shifted by exactly one period per loop → seamless. */
+/* The Room Of Jeans wordmark (BrandWordmark), in three layers of motion:
+ * - entrance: the word is unveiled left → right out of a soft blur while it rises 6 px (once, 1.2 s);
+ * - moving gold: a 200%-wide ramp that repeats, shifted by exactly one period per loop → seamless;
+ * - glint: every 5.2 s a slanted bright band crosses the letters, like light catching gold foil.
+ * The two backgrounds move independently through registered custom properties. Still under reduced motion. */
+@property --sw-gold-x { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+@property --sw-glint-x { syntax: '<percentage>'; inherits: false; initial-value: 100%; }
+:root { --sw-gold-glint: #F0D184; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --sw-gold-glint: #FFF6DA; } }
+[data-theme='dark'] { --sw-gold-glint: #FFF6DA; }
+[data-theme='light'] { --sw-gold-glint: #F0D184; }
 .sw-gold-text {
-  background-image: linear-gradient(90deg, var(--sw-gold-ramp));
-  background-size: 200% 100%;
-  background-repeat: repeat-x;
+  background-image:
+    linear-gradient(105deg, transparent 0 42%, color-mix(in srgb, var(--sw-gold-glint) 95%, transparent) 50%, transparent 58% 100%),
+    linear-gradient(90deg, var(--sw-gold-ramp));
+  background-size: 300% 100%, 200% 100%;
+  background-repeat: no-repeat, repeat-x;
+  background-position: var(--sw-glint-x) 0, var(--sw-gold-x) 0;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: sw-gold-sweep 3500ms linear infinite;
+  mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+  mask-size: 260% 100%;
+  mask-position: 0% 0;
+  animation:
+    sw-gold-sweep 3500ms linear infinite,
+    sw-gold-glint 5200ms ease-in-out 1400ms infinite,
+    sw-gold-in 1200ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-.sw-gold-text[data-surface='photo'] { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.35)); }
-@keyframes sw-gold-sweep { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+.sw-gold-text[data-surface='photo'] { --sw-gold-ramp: #B68A39, #DBB562, #F3D88A, #DBB562, #B68A39; --sw-gold-glint: #FFF6DA; filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.35)); }
+@keyframes sw-gold-sweep { from { --sw-gold-x: 0%; } to { --sw-gold-x: 200%; } }
+@keyframes sw-gold-glint { 0% { --sw-glint-x: 100%; } 24%, 100% { --sw-glint-x: 0%; } }
+@keyframes sw-gold-in {
+  from { mask-position: 100% 0; translate: 0 6px; filter: blur(3px); }
+  to { mask-position: 0% 0; translate: 0 0; filter: blur(0); }
+}
+.sw-gold-text[data-surface='photo'] { animation-name: sw-gold-sweep, sw-gold-glint, sw-gold-in-photo; }
+@keyframes sw-gold-in-photo {
+  from { mask-position: 100% 0; translate: 0 6px; filter: blur(3px) drop-shadow(0 1px 6px rgba(0, 0, 0, 0.35)); }
+  to { mask-position: 0% 0; translate: 0 0; filter: blur(0) drop-shadow(0 1px 6px rgba(0, 0, 0, 0.35)); }
+}
+@media (prefers-reduced-motion: reduce) { .sw-gold-text, .sw-gold-text[data-surface='photo'] { animation: none; } }
+/* Home header: the name takes exactly the width left beside the actions (≈ 11.4 em at 0.24 em tracking). */
+.sw-wordmark-fit { font-size: min(14px, calc(100cqi / 11.8)); line-height: 1.25; letter-spacing: 0.24em; overflow: visible; }
 
 .sw-loader-roj .sw-loader-box { position: relative; display: block; }
 .sw-loader-roj img { position: absolute; left: 50%; top: 50%; max-width: none; transform: translate(-50%, -50%); pointer-events: none; user-select: none; }

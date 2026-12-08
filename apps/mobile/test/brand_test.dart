@@ -73,8 +73,10 @@ void main() {
     testWidgets('Room Of Jeans: gold name, also with Reduce Motion', (t) async {
       await t.pumpWidget(_app(Brand.fallback, BrandWordmark(style: const TextStyle(fontSize: 13))));
       expect(find.text('ROOM OF JEANS'), findsOneWidget);
-      expect(find.byType(ShaderMask), findsOneWidget);
+      expect(find.byType(ShaderMask), findsWidgets);
       await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 1));
+      expect(find.text('ROOM OF JEANS'), findsOneWidget);
       await t.pumpWidget(_app(Brand.fallback, BrandWordmark(style: const TextStyle(fontSize: 13)), reduceMotion: true));
       expect(find.text('ROOM OF JEANS'), findsOneWidget);
     });

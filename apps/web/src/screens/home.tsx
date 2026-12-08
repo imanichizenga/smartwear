@@ -9,6 +9,7 @@ import { cn } from '@/components/ui/cn';
 import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
 import { Bump, ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
 import { PLink } from '@/components/ui/plink';
+import { RailHint } from '@/components/ui/rail-hint';
 import { openStories } from '@/components/home/stories';
 import { PostsSection } from '@/components/social/posts';
 import { SourceBadge, SourceRing, sourceOf, storyLabel } from '@/components/social/social';
@@ -65,7 +66,10 @@ function HomeHeader() {
         title={
           <span className="flex min-w-0 items-center gap-[10px]">
             <BrandLogo />
-            <BrandWordmark className="t-wordmark block min-w-0 truncate" />
+            {/* Sized to the space left beside the actions (container units), so the whole name always shows. */}
+            <span className="block min-w-0 flex-1 [container-type:inline-size]">
+              <BrandWordmark className="t-wordmark sw-wordmark-fit block whitespace-nowrap" />
+            </span>
           </span>
         }
         titleClass=""
@@ -157,47 +161,9 @@ function HomeSection({ s, t }: { s: Json; t: (k: string, v?: Record<string, stri
 
 /* ------------------------------------------------------------------ rails with desktop arrows */
 
+/** A product rail; the chevrons and the fading edge live in ProductRail (RailHint), on phones as well. */
 export function RailWithArrows({ items, cardWidth = 156 }: { items: Json[]; cardWidth?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ start: true, end: false });
-  const update = () => {
-    const el = ref.current?.firstElementChild as HTMLElement | null;
-    if (!el) return;
-    setEdge({ start: el.scrollLeft < 8, end: el.scrollLeft + el.clientWidth > el.scrollWidth - 8 });
-  };
-  useEffect(() => {
-    const el = ref.current?.firstElementChild as HTMLElement | null;
-    update();
-    el?.addEventListener('scroll', update, { passive: true });
-    return () => el?.removeEventListener('scroll', update);
-  }, [items.length]);
-  const go = (dir: 1 | -1) => {
-    const el = ref.current?.firstElementChild as HTMLElement | null;
-    el?.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
-  };
-  return (
-    <div ref={ref} className="group/rail relative">
-      <ProductRail items={items} cardWidth={cardWidth} />
-      {(['prev', 'next'] as const).map((k) => {
-        const hidden = k === 'prev' ? edge.start : edge.end;
-        return (
-          <button
-            key={k}
-            type="button"
-            aria-label={k === 'prev' ? 'Previous' : 'Next'}
-            onClick={() => go(k === 'prev' ? -1 : 1)}
-            className={cn(
-              'absolute top-[calc((100%-136px)/2)] z-20 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full border border-hairline bg-surface shadow-[0_8px_24px_rgba(0,0,0,.12)] transition-opacity duration-200 md:flex',
-              k === 'prev' ? '-left-5' : '-right-5',
-              hidden ? 'pointer-events-none opacity-0' : 'opacity-0 group-hover/rail:opacity-100',
-            )}
-          >
-            <Icon icon={k === 'prev' ? Ic.chevronLeft : Ic.chevronRight} size={20} />
-          </button>
-        );
-      })}
-    </div>
-  );
+  return <ProductRail items={items} cardWidth={cardWidth} />;
 }
 
 /* ------------------------------------------------------------------ stories */
@@ -246,6 +212,7 @@ function Collections({ title, items }: { title: string; items: Json[] }) {
   return (
     <section>
       <SectionHeader title={title} />
+      <RailHint arrowTop="calc((100% - 96px) / 2)">
       <div className="sw-rail gap-4 px-5 md:gap-6 md:px-0">
         {items.map((c) => (
           <PLink key={str(c, 'id')} href={`/collection/${encodeURIComponent(str(c, 'slug') || str(c, 'id'))}?title=${encodeURIComponent(str(c, 'title'))}`} label={str(c, 'title')} className="w-60 md:w-[300px] lg:w-[340px]">
@@ -255,6 +222,7 @@ function Collections({ title, items }: { title: string; items: Json[] }) {
           </PLink>
         ))}
       </div>
+      </RailHint>
     </section>
   );
 }
@@ -403,6 +371,7 @@ function LooksTeaser({ title, items }: { title: string; items: Json[] }) {
   return (
     <section>
       <SectionHeader title={title} viewAllHref="/discover" />
+      <RailHint>
       <div className="sw-rail gap-3 px-5 md:gap-4 md:px-0">
         {items.map((l) => (
           <PLink key={str(l, 'id')} href={`/discover?look=${encodeURIComponent(str(l, 'id'))}`} label={str(l, 'caption')} className="w-[146px] md:w-[180px] lg:w-[200px]">
@@ -415,6 +384,7 @@ function LooksTeaser({ title, items }: { title: string; items: Json[] }) {
           </PLink>
         ))}
       </div>
+      </RailHint>
     </section>
   );
 }

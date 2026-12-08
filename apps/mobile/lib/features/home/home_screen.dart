@@ -10,6 +10,7 @@ import '../../core/providers.dart';
 import '../../design/theme.dart';
 import '../../l10n/strings.dart';
 import '../../ui/kit.dart';
+import '../../ui/rail_hint.dart';
 import '../../ui/social.dart';
 import '../../ui/motion.dart';
 import '../shared/nav.dart';
@@ -75,7 +76,8 @@ class _HomeHeader extends ConsumerWidget {
       titleSpacing: SwSpace.s4,
       title: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
         if (BrandScope.of(context).isRoj) ...[const _HeaderLogo(), const SizedBox(width: 10)],
-        Flexible(child: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 13 * 0.32, fontSize: 13, fontWeight: FontWeight.w700))),
+        // Tighter tracking than elsewhere so the whole name fits beside the header actions; it scales down rather than clip.
+        Flexible(child: BrandWordmark(style: context.type.titleS.copyWith(letterSpacing: 14 * 0.22, fontSize: 14, fontWeight: FontWeight.w700))),
       ]),
       actions: [
         const _WishlistButton(),
@@ -255,17 +257,22 @@ class ProductRail extends ConsumerWidget {
     final wish = ref.watch(wishlistProvider).value ?? const <String>{};
     return SizedBox(
       height: productCardExtent(context, cardWidth),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s4),
-        itemBuilder: (context, i) => ProductCard(
-          product: items[i],
-          width: cardWidth,
-          wishlisted: wish.contains(items[i].str('id')),
-          onTap: () => openProduct(context, ref, items[i]),
-          onWishlist: () => toggleWishlist(context, ref, items[i].str('id')),
+      // Chevrons centred on the photos (and a fading edge) say there is more to swipe.
+      child: RailScrollHint(
+        arrowTop: cardWidth * 5 / 8,
+        builder: (context, controller) => ListView.separated(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s4),
+          itemBuilder: (context, i) => ProductCard(
+            product: items[i],
+            width: cardWidth,
+            wishlisted: wish.contains(items[i].str('id')),
+            onTap: () => openProduct(context, ref, items[i]),
+            onWishlist: () => toggleWishlist(context, ref, items[i].str('id')),
+          ),
         ),
       ),
     );
@@ -315,7 +322,10 @@ class _Collections extends StatelessWidget {
       SectionHeader(title),
       SizedBox(
         height: 240 * 5 / 4 + 112 * MediaQuery.textScalerOf(context).scale(1),
-        child: ListView.separated(
+        child: RailScrollHint(
+          arrowTop: 240 * 5 / 8,
+          builder: (context, controller) => ListView.separated(
+          controller: controller,
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
           itemCount: items.length,
@@ -337,6 +347,7 @@ class _Collections extends StatelessWidget {
               ),
             );
           },
+        ),
         ),
       ),
     ]);
@@ -553,7 +564,9 @@ class _LooksTeaser extends ConsumerWidget {
       SectionHeader(title ?? ref.s('looks.shopThisLook'), onViewAll: () => context.go('/discover')),
       SizedBox(
         height: 260,
-        child: ListView.separated(
+        child: RailScrollHint(
+          builder: (context, controller) => ListView.separated(
+          controller: controller,
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
           itemCount: items.length,
@@ -569,6 +582,7 @@ class _LooksTeaser extends ConsumerWidget {
               ]),
             ),
           ),
+        ),
         ),
       ),
     ]);

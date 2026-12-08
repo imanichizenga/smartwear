@@ -9,6 +9,7 @@ import { cn } from '../ui/cn';
 import { categoryIcon, Icon } from '../ui/icons';
 import { HeartIcon, ParticleBurst, PriceTag, Skeleton, SwatchDots, SwChip, toneOf } from '../ui/kit';
 import { PLink } from '../ui/plink';
+import { RailHint } from '../ui/rail-hint';
 import { SwImage } from '../ui/sw-image';
 
 export function WishButton({ active, onPress, label }: { active: boolean; onPress: () => void; label: string }) {
@@ -82,16 +83,18 @@ export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20v
   );
 }
 
-/** Horizontal rail of cards (156 px on phones, wider on large screens). */
+/** Horizontal rail of cards (156 px on phones, wider on large screens), with chevrons + a fading edge while there is more. */
 export function ProductRail({ items, cardWidth = 156, className }: { items: Json[]; cardWidth?: number; className?: string }) {
   return (
-    <div className={cn('sw-rail gap-4 px-5 md:px-0', className)}>
-      {items.map((p) => (
-        <div key={str(p, 'id')} className="w-[var(--cw)] md:w-[calc(var(--cw)*1.25)] xl:w-[calc(var(--cw)*1.4)]" style={{ ['--cw' as string]: `${cardWidth}px` }}>
-          <ProductCard product={p} sizes={`${Math.round(cardWidth * 1.4)}px`} />
-        </div>
-      ))}
-    </div>
+    <RailHint arrowTop="calc((100% - 136px) / 2)">
+      <div className={cn('sw-rail gap-4 px-5 md:px-0', className)}>
+        {items.map((p) => (
+          <div key={str(p, 'id')} className="w-[var(--cw)] md:w-[calc(var(--cw)*1.25)] xl:w-[calc(var(--cw)*1.4)]" style={{ ['--cw' as string]: `${cardWidth}px` }}>
+            <ProductCard product={p} sizes={`${Math.round(cardWidth * 1.4)}px`} />
+          </div>
+        ))}
+      </div>
+    </RailHint>
   );
 }
 
