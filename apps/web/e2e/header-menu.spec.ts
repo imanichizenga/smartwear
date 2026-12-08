@@ -64,15 +64,21 @@ test('Shoes shows our loader in the row, then navigates', async ({ page }) => {
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
-test('the drawer is a centred dialog on desktop', async ({ page }) => {
+test('the drawer is a full-height right drawer on desktop, with a breadcrumb', async ({ page }) => {
   const hanger = await home(page, desktop);
   await hanger.click();
   await page.getByRole('menuitem', { name: /^Women, has subcategories/ }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
+  await page.waitForTimeout(700); // the glide-in settles
   const box = (await drawer.boundingBox())!;
-  expect(box.width).toBeLessThanOrEqual(720);
-  expect(Math.abs(box.x + box.width / 2 - desktop.width / 2)).toBeLessThan(4);
+  expect(box.width).toBeLessThanOrEqual(520);
+  expect(Math.abs(box.x + box.width - desktop.width)).toBeLessThan(2);
+  expect(box.y).toBeLessThan(2);
+  expect(box.height).toBeGreaterThan(desktop.height - 4);
+  await expect(drawer.locator('nav[aria-label]').getByText('Women')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
 });
 
 test('the hanger nudges (swing + halo) until the menu has been opened once', async ({ page }) => {

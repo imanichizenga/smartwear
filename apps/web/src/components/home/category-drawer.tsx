@@ -36,10 +36,11 @@ function useCloseOnNavigate(close: () => void) {
 
 /**
  * A category's subcategories: 3-column grid (4 from tablet up), quick filters, "View all <Category> →"; nested levels
- * slide in place with a back chevron. Phones: the bottom sheet; desktop: a centred 720 px dialog.
+ * slide in place with a back chevron. Phones: the bottom sheet; tablet / desktop: a drawer gliding in from the right
+ * (the side the Categories button sits on), with a breadcrumb trail and "View all" pinned to its foot.
  */
 export function openCategoryDrawer(category: Json, quickFilters: string[] = DEFAULT_QUICK) {
-  return openSheet<void>((close) => <CategoryDrawer root={category} quickFilters={quickFilters} close={() => close()} />, { wide: true });
+  return openSheet<void>((close) => <CategoryDrawer root={category} quickFilters={quickFilters} close={() => close()} />, { wide: true, side: true });
 }
 
 function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilters: string[]; close: () => void }) {
@@ -60,10 +61,15 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
     setDir('fwd');
     setPath((p) => [...p, c]);
   };
+  const jump = (depth: number) => {
+    setDir('back');
+    setPath((p) => p.slice(0, depth + 1));
+  };
   return (
     <div
       role="group"
       aria-label={name}
+      className="md:flex md:min-h-full md:flex-col"
       onKeyDown={(e) => {
         // Backspace / Alt+← go up a level first, as Android back does in the app.
         if (path.length > 1 && (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft'))) {
@@ -72,24 +78,40 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
         }
       }}
     >
-      <div className="flex items-center gap-1 px-2 pb-1 md:px-4">
-        <span className={cn('overflow-hidden transition-[width] duration-[240ms] ease-[var(--sw-ease-atelier)]', path.length > 1 ? 'w-11' : 'w-3')}>
+      {/* Desktop drawer: where you are, every level clickable. */}
+      <nav aria-label={t('category.subcategories', { name: str(root, 'name') })} className="hidden min-h-5 items-center gap-1.5 px-8 pb-1 md:flex">
+        <span className="t-label-s text-accent">{t('header.categories')}</span>
+        {path.map((c, i) => (
+          <span key={str(c, 'id')} className="flex min-w-0 items-center gap-1.5" style={{ animation: 'sw-fade-in 240ms both' }}>
+            <Icon icon={Ic.chevronRight} size={12} className="shrink-0 text-muted" />
+            {i < path.length - 1 ? (
+              <button type="button" onClick={() => jump(i)} className="t-label-s truncate text-muted underline-offset-4 transition-colors hover:text-ink hover:underline">
+                {str(c, 'name')}
+              </button>
+            ) : (
+              <span className="t-label-s truncate text-ink" aria-current="page">{str(c, 'name')}</span>
+            )}
+          </span>
+        ))}
+      </nav>
+      <div className="flex items-center gap-1 px-2 pb-1 md:px-6 md:pb-2">
+        <span className={cn('overflow-hidden transition-[width] duration-[240ms] ease-[var(--sw-ease-atelier)]', path.length > 1 ? 'w-11' : 'w-3 md:w-2')}>
           {path.length > 1 && (
             <button type="button" onClick={up} aria-label={t('common.back')} className="flex size-11 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)]">
               <Icon icon={Ic.chevronLeft} size={22} />
             </button>
           )}
         </span>
-        <h2 key={name} className="t-display-s min-w-0 flex-1 truncate text-ink" style={{ animation: 'sw-fade-in 240ms both' }}>
+        <h2 key={name} className="t-display-s md:t-display-m min-w-0 flex-1 truncate text-ink" style={{ animation: 'sw-fade-in 240ms both' }}>
           {name}
         </h2>
         <button type="button" onClick={close} aria-label={t('common.close')} className="flex size-11 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)]">
           <Icon icon={Ic.x} size={22} />
         </button>
       </div>
-      <div key={str(here, 'id')} className={dir === 'fwd' ? 'sw-level-fwd' : 'sw-level-back'}>
+      <div key={str(here, 'id')} className={cn(dir === 'fwd' ? 'sw-level-fwd' : 'sw-level-back', 'md:flex-1')}>
         {quickFilters.some((k) => QUICK[k]) && (
-          <div className="scrollbar-none flex gap-2 overflow-x-auto px-5 py-3 md:px-6">
+          <div className="scrollbar-none flex gap-2 overflow-x-auto px-5 py-3 md:flex-wrap md:px-8 md:pb-5">
             {quickFilters.filter((k) => QUICK[k]).map((k) => {
               const q = QUICK[k]!;
               return (
@@ -105,21 +127,25 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
             })}
           </div>
         )}
-        <ul className="grid grid-cols-3 gap-x-3 gap-y-4 px-5 pb-2 pt-1 md:grid-cols-4 md:px-6">
+        <p className="t-label-s hidden px-8 pb-3 text-muted md:block">{t('category.subcategories', { name })}</p>
+        <ul className="grid grid-cols-3 gap-x-3 gap-y-4 px-5 pb-2 pt-1 md:gap-x-4 md:gap-y-6 md:px-8 md:pb-8">
           {kids.map((c, i) => (
-            <li key={str(c, 'id')} style={{ animation: `sw-reveal 360ms var(--sw-ease-atelier) ${Math.min(i, 9) * 20}ms both`, ['--rise' as string]: '8px' }}>
+            <li key={str(c, 'id')} style={{ animation: `sw-reveal 420ms var(--sw-ease-atelier) ${120 + Math.min(i, 11) * 35}ms both`, ['--rise' as string]: '10px' }}>
               <Tile category={c} icon={strN(c, 'icon') ?? icon} onDown={down} />
             </li>
           ))}
         </ul>
       </div>
-      <div className="px-5 pb-5 pt-3 md:px-6">
+      {/* Pinned to the drawer's foot on desktop, the tiles scrolling beneath it. */}
+      <div className="px-5 pb-5 pt-3 md:sticky md:bottom-0 md:border-t md:border-hairline md:bg-surface md:px-8 md:pb-8 md:pt-5">
         <NavLink
           href={categoryHref(str(here, 'slug'), name)}
-          className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-sm bg-ink text-on-ink transition-opacity hover:opacity-90"
+          className="press group/all flex h-[52px] w-full items-center justify-center gap-2 rounded-sm bg-ink text-on-ink transition-opacity hover:opacity-90"
         >
           <span className="t-title-m">{t('category.viewAll', { name })}</span>
-          <LinkPendingIcon icon={<Icon icon={Ic.arrowRight} size={18} />} size="xs" />
+          <span className="transition-transform duration-300 ease-[var(--sw-ease-atelier)] group-hover/all:translate-x-1">
+            <LinkPendingIcon icon={<Icon icon={Ic.arrowRight} size={18} />} size="xs" />
+          </span>
         </NavLink>
       </div>
     </div>
@@ -132,9 +158,11 @@ function TileFace({ category, icon }: { category: Json; icon: string | null }) {
     <>
       <span className="relative block overflow-hidden rounded-md">
         {obj(category, 'image') ? (
-          <SwImage media={obj(category, 'image')} aspect={1} rounded="rounded-md" sizes="(min-width:768px) 160px, 30vw" />
+          <span className="block transition-transform duration-500 ease-[var(--sw-ease-atelier)] group-hover/tile:scale-[1.05]">
+            <SwImage media={obj(category, 'image')} aspect={1} rounded="rounded-md" sizes="(min-width:768px) 160px, 30vw" />
+          </span>
         ) : (
-          <span className="flex aspect-square items-center justify-center rounded-md bg-blush text-ink">
+          <span className="flex aspect-square items-center justify-center rounded-md bg-blush text-ink transition-colors duration-300 group-hover/tile:bg-[color-mix(in_srgb,var(--sw-blush)_70%,var(--sw-accent))]">
             <Icon icon={categoryIcon(icon)} size={26} />
           </span>
         )}
@@ -144,7 +172,7 @@ function TileFace({ category, icon }: { category: Json; icon: string | null }) {
           </span>
         )}
       </span>
-      <span className="t-caption mt-2 block truncate text-center font-semibold text-ink">{str(category, 'name')}</span>
+      <span className="t-caption mt-2 block truncate text-center font-semibold text-ink underline-offset-4 group-hover/tile:underline md:text-[13px]">{str(category, 'name')}</span>
     </>
   );
 }
@@ -154,12 +182,12 @@ function Tile({ category, icon, onDown }: { category: Json; icon: string | null;
   const t = useT();
   if (flag(category, 'hasChildren'))
     return (
-      <button type="button" onClick={() => onDown(category)} aria-label={t('category.subcategories', { name: str(category, 'name') })} className="press block w-full">
+      <button type="button" onClick={() => onDown(category)} aria-label={t('category.subcategories', { name: str(category, 'name') })} className="press group/tile block w-full">
         <TileFace category={category} icon={icon} />
       </button>
     );
   return (
-    <PLink href={categoryHref(str(category, 'slug'), str(category, 'name'))} label={str(category, 'name')} className="block">
+    <PLink href={categoryHref(str(category, 'slug'), str(category, 'name'))} label={str(category, 'name')} className="group/tile block">
       <TileFace category={category} icon={icon} />
     </PLink>
   );
@@ -169,7 +197,7 @@ function Tile({ category, icon, onDown }: { category: Json; icon: string | null;
 
 /** The whole tree: roots as section headers ("View all" on the right), children as rows (› opens the drawer). */
 export function openAllCategories(roots: Json[], quickFilters: string[] = DEFAULT_QUICK, title = 'All categories') {
-  return openSheet<void>((close) => <AllCategories roots={roots} quickFilters={quickFilters} close={() => close()} />, { title, expand: true });
+  return openSheet<void>((close) => <AllCategories roots={roots} quickFilters={quickFilters} close={() => close()} />, { title, expand: true, side: true });
 }
 
 function AllCategories({ roots, quickFilters, close }: { roots: Json[]; quickFilters: string[]; close: () => void }) {
@@ -181,7 +209,7 @@ function AllCategories({ roots, quickFilters, close }: { roots: Json[]; quickFil
         const kids = list(r, 'children');
         return (
           <section key={str(r, 'id')} aria-label={str(r, 'name')} className="border-b border-hairline last:border-0">
-            <div className="flex items-center px-5 pb-1 pt-5">
+            <div className="flex items-center px-5 pb-1 pt-5 md:px-8">
               <h3 className="t-label flex-1 text-muted">{str(r, 'name')}</h3>
               <NavLink href={categoryHref(str(r, 'slug'), str(r, 'name'))} className="t-label-s inline-flex items-center gap-1 text-ink underline">
                 {t('common.viewAll')}

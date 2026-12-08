@@ -164,6 +164,23 @@
 @keyframes sw-sheet-down { to { transform: translateY(100%); } }
 @keyframes sw-dialog-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes sw-dialog-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+/* Side drawer (openSheet side, desktop): glides in from the right with a long, soft settle; its content follows a
+ * beat later; an accent line draws down the inner edge. Leaves faster than it arrives. */
+@media (min-width: 768px) {
+  .sw-sheet[data-side] { animation: sw-drawer-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .sw-sheet[data-side][data-closing='true'] { animation: sw-drawer-out 260ms cubic-bezier(0.4, 0, 1, 1) both; }
+  .sw-sheet[data-side] > :not(.sw-drawer-edge) { animation: sw-drawer-content 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both; }
+}
+@keyframes sw-drawer-in { from { transform: translateX(104%); } to { transform: none; } }
+@keyframes sw-drawer-out { to { transform: translateX(104%); } }
+@keyframes sw-drawer-content { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+.sw-drawer-edge {
+  background: linear-gradient(to bottom, transparent, var(--sw-accent) 18%, var(--sw-accent) 82%, transparent);
+  opacity: 0.55;
+  transform-origin: 50% 0;
+  animation: sw-drawer-edge 900ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+@keyframes sw-drawer-edge { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 0.55; } }
 
 /* Home header categories menu: hanger ⇄ ink × (160 ms rotate + cross-fade), floating card from the top-right. */
 .sw-hanger-glyph, .sw-hanger-x { transition: opacity 160ms var(--sw-ease-atelier), transform 160ms var(--sw-ease-atelier); }
@@ -277,7 +294,7 @@
   .sw-loader .sheen, .sw-loader .needle { display: none; }
   .sw-loader svg { animation: sw-pulse 1800ms ease-in-out infinite; }
   .sw-skeleton::after { animation: none; }
-  .sw-reveal, .sw-roll, .sw-bump, .sw-pop, .sw-page, .sw-shake, .sw-sheet, .sw-sheet-backdrop, .sw-toast, .sw-halo, .sw-rings > span, .sw-route-draw, .sw-stitch-run, .sw-indeterminate, .sw-pop-in, .sw-digit-in, .sw-sparkles > i, .sw-burst > i { animation: none !important; }
+  .sw-reveal, .sw-roll, .sw-bump, .sw-pop, .sw-page, .sw-shake, .sw-sheet, .sw-sheet-backdrop, .sw-sheet[data-side] > *, .sw-drawer-edge, .sw-toast, .sw-halo, .sw-rings > span, .sw-route-draw, .sw-stitch-run, .sw-indeterminate, .sw-pop-in, .sw-digit-in, .sw-sparkles > i, .sw-burst > i { animation: none !important; }
   .sw-sheen::after { display: none; }
   .press:active, .press:hover { transform: none; }
 }

@@ -16,6 +16,8 @@ interface SheetEntry {
   title?: string;
   expand?: boolean;
   wide?: boolean;
+  /** From tablet width up: a full-height drawer on the right instead of the centred dialog (phones keep the sheet). */
+  side?: boolean;
   render: (close: (v?: unknown) => void) => ReactNode;
   resolve: (v: unknown) => void;
   closing?: boolean;
@@ -27,9 +29,10 @@ const emitSheets = () => sheetSubs.forEach((f) => f());
 
 /**
  * Opens a sheet and resolves with the value passed to `close` (undefined when dismissed). On phones it's the app's
- * bottom sheet (drag handle, 86/92 % max height); from tablet width up, a centred dialog.
+ * bottom sheet (drag handle, 86/92 % max height); from tablet width up, a centred dialog — or, with `side`, a drawer
+ * that glides in from the right edge (where the desktop Categories button lives).
  */
-export function openSheet<T = unknown>(render: (close: (v?: T) => void) => ReactNode, opts: { title?: string; expand?: boolean; wide?: boolean } = {}): Promise<T | undefined> {
+export function openSheet<T = unknown>(render: (close: (v?: T) => void) => ReactNode, opts: { title?: string; expand?: boolean; wide?: boolean; side?: boolean } = {}): Promise<T | undefined> {
   return new Promise((resolve) => {
     const id = ++seq;
     sheets = [...sheets, { id, ...opts, render: render as SheetEntry['render'], resolve: resolve as (v: unknown) => void }];
@@ -46,7 +49,7 @@ function closeSheet(id: number, value?: unknown) {
     sheets = sheets.filter((x) => x.id !== id);
     emitSheets();
     s.resolve(value);
-  }, 210);
+  }, s.side ? 280 : 210);
 }
 
 export function closeAllSheets() {
@@ -78,8 +81,8 @@ function SheetView({ s, top }: { s: SheetEntry; top: boolean }) {
   }, [top]);
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center md:items-center md:p-6" role="presentation">
-      <div className="sw-sheet-backdrop absolute inset-0 bg-overlay" data-closing={s.closing} onClick={() => close()} aria-hidden />
+    <div className={cn('fixed inset-0 z-[80] flex items-end justify-center', s.side ? 'md:items-stretch md:justify-end' : 'md:items-center md:p-6')} role="presentation">
+      <div className={cn('sw-sheet-backdrop absolute inset-0 bg-overlay', s.side && 'md:backdrop-blur-[3px]')} data-closing={s.closing} onClick={() => close()} aria-hidden />
       <div
         ref={panel}
         role="dialog"
@@ -87,10 +90,13 @@ function SheetView({ s, top }: { s: SheetEntry; top: boolean }) {
         aria-label={s.title}
         tabIndex={-1}
         data-closing={s.closing}
+        data-side={s.side || undefined}
         className={cn(
           'sw-sheet relative flex w-full flex-col overflow-hidden bg-surface outline-none',
-          'rounded-t-lg md:rounded-lg md:shadow-[0_30px_80px_rgba(0,0,0,.22)]',
-          s.wide ? 'md:max-w-[720px]' : s.expand ? 'md:max-w-[560px]' : 'md:max-w-[480px]',
+          s.side
+            ? 'rounded-t-lg md:!max-h-none md:w-[min(480px,92vw)] md:max-w-none md:rounded-none md:rounded-l-lg md:shadow-[-24px_0_80px_rgba(0,0,0,.20)] lg:w-[520px]'
+            : 'rounded-t-lg md:rounded-lg md:shadow-[0_30px_80px_rgba(0,0,0,.22)]',
+          !s.side && (s.wide ? 'md:max-w-[720px]' : s.expand ? 'md:max-w-[560px]' : 'md:max-w-[480px]'),
         )}
         style={{ maxHeight: s.expand ? '92dvh' : '86dvh', transform: drag ? `translateY(${drag}px)` : undefined, transition: start.current == null ? 'transform 200ms var(--sw-ease-atelier)' : undefined }}
       >
@@ -111,15 +117,17 @@ function SheetView({ s, top }: { s: SheetEntry; top: boolean }) {
         >
           <span className="h-1 w-9 rounded-sm bg-hairline" />
         </div>
+        {/* Drawer: a thin accent line draws down the inner edge as it opens. */}
+        {s.side && <span aria-hidden className="sw-drawer-edge pointer-events-none absolute inset-y-0 left-0 z-10 hidden w-[2px] md:block" />}
         {s.title ? (
-          <div className="flex shrink-0 items-start gap-2 px-5 pb-2 pt-5 md:pt-6">
+          <div className={cn('flex shrink-0 items-start gap-2 px-5 pb-2 pt-5 md:pt-6', s.side && 'md:px-8 md:pt-8')}>
             <h2 className="t-display-s flex-1 text-ink">{s.title}</h2>
             <button type="button" aria-label="Close" onClick={() => close()} className="-mr-2 -mt-1 hidden size-10 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)] md:flex">
               <Icon icon={Ic.x} size={20} />
             </button>
           </div>
         ) : (
-          <div className="h-2 md:h-4" />
+          <div className={cn('h-2 md:h-4', s.side && 'md:h-6')} />
         )}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">{s.render(close)}</div>
       </div>
