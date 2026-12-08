@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import dynamic from 'next/dynamic';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -10,6 +11,10 @@ import { obj, type Json } from '@/lib/json';
 import { usePrefs } from '@/lib/session';
 import { cn } from '../ui/cn';
 import { Ic, Icon } from '../ui/icons';
+import { devTilesAllowed, reportMapLoad } from './map-telemetry';
+
+// Leaflet only loads when the dev tile fallback is actually used.
+const OsmMap = dynamic(() => import('./osm-map').then((m) => m.OsmMap), { ssr: false, loading: () => <span className="sw-skeleton absolute inset-0" /> });
 
 export type PinKind = 'client' | 'rider' | 'store';
 export interface MapMarker {
@@ -56,23 +61,43 @@ const authSubs = new Set<() => void>();
 if (typeof window !== 'undefined') {
   (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
     authFailed = true;
+    reportMapLoad('failed', 'google', 'Google Maps JavaScript API rejected the browser key (gm_authFailure) — check its HTTP-referrer restrictions and that Maps JavaScript API is enabled');
     authSubs.forEach((f) => f());
   };
 }
 
-/** The one map of the site (checkout, set-on-map, tracking, Rider Mode). */
+/**
+ * The one map of the site (checkout, set-on-map, tracking, Rider Mode). Renderer:
+ * * maps.provider = simulation in a non-production build → OpenStreetMap tiles (dev fallback, Leaflet);
+ * * a browser key → Google Maps JS;
+ * * otherwise → the branded plan view. Markers, routes and camera behave the same in all three.
+ */
 export function SwMap(props: SwMapProps) {
   const cfg = useMapsClient();
   const [failed, setFailed] = useState(authFailed);
+  const { theme } = usePrefs();
+  const sysDark = useMediaQuery('(prefers-color-scheme: dark)');
   useEffect(() => {
     const f = () => setFailed(true);
     authSubs.add(f);
     return () => void authSubs.delete(f);
   }, []);
   const key = typeof cfg.data?.browserApiKey === 'string' ? cfg.data.browserApiKey : null;
+  const renderer = cfg.isPending ? null : devTilesAllowed && cfg.data?.provider === 'simulation' ? 'leaflet' : key && !failed ? 'google' : 'plan';
+  useEffect(() => {
+    if (renderer === 'plan') reportMapLoad('ready', 'plan');
+  }, [renderer]);
   return (
     <div className={cn('relative h-full w-full overflow-hidden', props.className)}>
-      {cfg.isPending ? <span className="sw-skeleton absolute inset-0" /> : key && !failed ? <GoogleMap {...props} apiKey={key} mapId={(cfg.data?.mapId as string) || undefined} region={String(cfg.data?.regionCode ?? 'tz')} language={String(cfg.data?.language ?? 'en')} /> : <PlanMap {...props} />}
+      {renderer === null ? (
+        <span className="sw-skeleton absolute inset-0" />
+      ) : renderer === 'leaflet' ? (
+        <OsmMap {...props} dark={theme === 'dark' || (theme === 'system' && sysDark)} />
+      ) : renderer === 'google' ? (
+        <GoogleMap {...props} apiKey={key!} mapId={(cfg.data?.mapId as string) || undefined} region={String(cfg.data?.regionCode ?? 'tz')} language={String(cfg.data?.language ?? 'en')} />
+      ) : (
+        <PlanMap {...props} />
+      )}
       {props.searching && <SearchRings padding={props.padding} />}
     </div>
   );
@@ -152,7 +177,7 @@ export function Pin({ m, style }: { m: MapMarker; style?: CSSProperties }) {
   );
 }
 
-function GlidingPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } | null }) {
+export function GlidingPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } | null }) {
   const g = useGlide(m.point, m.heading);
   const xy = project(g);
   if (!xy) return null;
@@ -283,7 +308,7 @@ function PlanMap({ markers = [], routes = [], padding = {}, fitKey, center, zoom
   );
 }
 
-function RoutePath({ d, dashed }: { d: string; dashed: boolean }) {
+export function RoutePath({ d, dashed }: { d: string; dashed: boolean }) {
   const ref = useRef<SVGPathElement>(null);
   const [len, setLen] = useState(0);
   useEffect(() => setLen(ref.current?.getTotalLength() ?? 0), [d]);
@@ -337,6 +362,7 @@ function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center,
   // A projection overlay so the HTML pins can sit at lat/lng and follow the camera.
   useEffect(() => {
     if (!map) return;
+    const ok = google.maps.event.addListenerOnce(map, 'tilesloaded', () => reportMapLoad('ready', 'google'));
     const o = new google.maps.OverlayView();
     o.onAdd = () => undefined;
     o.draw = () => force((n) => n + 1);
@@ -350,6 +376,7 @@ function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center,
       if (c && onCameraIdle) onCameraIdle({ lat: c.lat(), lng: c.lng() });
     });
     return () => {
+      ok.remove();
       o.setMap(null);
       l1.remove();
       l2.remove();

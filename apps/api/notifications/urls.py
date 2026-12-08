@@ -14,4 +14,5 @@ urlpatterns = [
     path("admin/support", v.AdminSupportInboxView.as_view()),
     path("admin/support/<uuid:tid>", v.AdminThreadView.as_view()),
     path("admin/push-devices", v.AdminPushTokenStatusView.as_view()),
+    path("admin/push/outbox", v.AdminPushOutboxView.as_view()),
 ]

@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
+import 'package:latlong2/latlong.dart' as ll;
 
 import '../core/api.dart';
 import '../core/geo.dart';
@@ -20,9 +22,44 @@ import 'icons.dart';
 /// the Android build also injects into the manifest; on iOS it also goes in ios/Flutter/Maps.xcconfig).
 /// Without a key — or with `--dart-define=MAPS_NATIVE=false`, or under test — the branded plan view
 /// renders the same markers and routes, so a keyless build never shows a blank or crashing map.
+///
+/// Development fallback: while Admin → Settings → Google Maps → Provider is "simulation", debug and staging builds
+/// (`--dart-define=STAGING=true`) draw OpenStreetMap tiles through flutter_map (OSM tile usage policy: never in
+/// release, attribution shown). Release builds always use the Google Maps SDK. Same markers, routes and camera API.
 const _mapsKey = String.fromEnvironment('MAPS_API_KEY');
 const _nativeMaps = bool.fromEnvironment('MAPS_NATIVE', defaultValue: _mapsKey != '');
-bool get _useNative => _nativeMaps && Platform.environment['FLUTTER_TEST'] != 'true';
+const _staging = bool.fromEnvironment('STAGING');
+bool get _underTest => !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
+bool get _useNative => _nativeMaps && !_underTest;
+
+/// Debug/staging only — and tests may opt in to render the tile fallback.
+@visibleForTesting
+bool devTilesForTest = false;
+
+/// Tests swap in a tile provider without the on-disk cache (its file I/O stalls under the fake test clock).
+@visibleForTesting
+fm.TileProvider? tileProviderForTest;
+bool get _devTilesAllowed => (!kReleaseMode || _staging) && (!_underTest || devTilesForTest);
+
+enum MapRenderer { google, osm, plan }
+
+/// Which renderer [SwMap] uses for the current build and maps provider.
+MapRenderer mapRendererFor(String? provider) {
+  if (_devTilesAllowed && provider == 'simulation') return MapRenderer.osm;
+  return _useNative ? MapRenderer.google : MapRenderer.plan;
+}
+
+final _reported = <String>{};
+
+/// Reports the first map load per renderer and outcome to `/v1/telemetry/map` (Admin → Settings → Google Maps →
+/// Last map load), so after the native key is added the owner can see devices render maps. Never throws.
+void reportMapLoad(WidgetRef ref, MapRenderer r, {String? error}) {
+  if (_underTest) return;
+  final status = error == null ? 'ready' : 'failed';
+  if (!_reported.add('$status:${r.name}')) return;
+  final platform = kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android');
+  ref.read(apiProvider).post<Json>('/telemetry/map', {'platform': platform, 'status': status, 'renderer': r.name, if (error != null) 'error': error.length > 300 ? error.substring(0, 300) : error, 'appVersion': appVersion}).ignore();
+}
 
 enum PinKind { client, rider, store }
 
@@ -143,7 +180,14 @@ class SwMap extends ConsumerStatefulWidget {
 class _SwMapState extends ConsumerState<SwMap> {
   @override
   Widget build(BuildContext context) {
-    final map = _useNative ? _NativeMap(widget: widget) : _PlanMap(widget: widget);
+    final provider = ref.watch(configProvider).value?.obj('maps_google')?['provider']?.toString();
+    final renderer = mapRendererFor(provider);
+    if (renderer == MapRenderer.plan) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? reportMapLoad(ref, MapRenderer.plan) : null);
+    final map = switch (renderer) {
+      MapRenderer.google => _NativeMap(widget: widget),
+      MapRenderer.osm => _TileMap(widget: widget),
+      MapRenderer.plan => _PlanMap(widget: widget),
+    };
     return Stack(fit: StackFit.expand, children: [
       map,
       if (widget.searching) IgnorePointer(child: _SearchRings(padding: widget.padding)),
@@ -341,6 +385,7 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
       onMapCreated: (ctl) {
         _c = ctl;
         _fit();
+        reportMapLoad(ref, MapRenderer.google);
       },
       onCameraMove: (p) => _camera = LatLngD(p.target.latitude, p.target.longitude),
       onCameraIdle: () {
@@ -416,6 +461,147 @@ Future<Uint8List> _paintPin(PinKind kind, SwColors c, double dpr) async {
   final img = await rec.endRecording().toImage(size.ceil(), size.ceil());
   final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
   return bytes!.buffer.asUint8List();
+}
+
+/* ================================================================== OpenStreetMap tiles (dev fallback) */
+
+class _TileMap extends ConsumerStatefulWidget {
+  const _TileMap({required this.widget});
+  final SwMap widget;
+  @override
+  ConsumerState<_TileMap> createState() => _TileMapState();
+}
+
+class _TileMapState extends ConsumerState<_TileMap> with TickerProviderStateMixin, _Gliding, _RouteDrawing {
+  final _ctl = fm.MapController();
+  bool _ready = false;
+  Object? _fitted;
+
+  SwMap get w => widget.widget;
+
+  @override
+  void initState() {
+    super.initState();
+    syncGlides(w.markers);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncRoutes(w.routes, reduce: context.reduceMotion, loopStitch: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TileMap old) {
+    super.didUpdateWidget(old);
+    syncGlides(w.markers);
+    syncRoutes(w.routes, reduce: context.reduceMotion, loopStitch: false);
+    if (_ready && w.fitKey != _fitted) _fit();
+  }
+
+  @override
+  void onDraw() => setState(() {});
+
+  @override
+  void onGlide() => setState(() {});
+
+  @override
+  void dispose() {
+    disposeGlides();
+    disposeRoutes();
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  static ll.LatLng _ll(LatLngD p) => ll.LatLng(p.lat, p.lng);
+
+  void _fit() {
+    _fitted = w.fitKey;
+    if (w.center != null) {
+      _ctl.move(_ll(w.center!), w.zoom);
+      return;
+    }
+    final pts = [...w.markers.map((m) => m.point), ...w.routes.expand((r) => r.points)];
+    if (pts.isEmpty) return;
+    if (pts.length == 1) {
+      _ctl.move(_ll(pts.first), w.zoom);
+      return;
+    }
+    _ctl.fitCamera(fm.CameraFit.coordinates(coordinates: pts.map(_ll).toList(), padding: w.padding + const EdgeInsets.all(48), maxZoom: 17));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.sw;
+    final dark = context.isDark;
+    final start = w.center ?? (w.markers.isNotEmpty ? w.markers.first.point : darEsSalaam);
+    // Greyscale toward the brand's minimal silver (light) / charcoal (dark) Google styles.
+    final tone = dark
+        ? const ColorFilter.matrix([-0.25, -0.5, -0.08, 0, 205, -0.25, -0.5, -0.08, 0, 205, -0.25, -0.5, -0.08, 0, 210, 0, 0, 0, 1, 0])
+        : const ColorFilter.matrix([0.2, 0.62, 0.09, 0, 14, 0.2, 0.62, 0.09, 0, 13, 0.2, 0.62, 0.09, 0, 10, 0, 0, 0, 1, 0]);
+    return fm.FlutterMap(
+      mapController: _ctl,
+      options: fm.MapOptions(
+        initialCenter: _ll(start),
+        initialZoom: w.zoom,
+        backgroundColor: c.canvas,
+        interactionOptions: fm.InteractionOptions(flags: w.interactive ? fm.InteractiveFlag.all & ~fm.InteractiveFlag.rotate : fm.InteractiveFlag.none),
+        onMapReady: () {
+          _ready = true;
+          _fit();
+        },
+        onMapEvent: (e) {
+          if (e is fm.MapEventMoveEnd || e is fm.MapEventFlingAnimationEnd || e is fm.MapEventDoubleTapZoomEnd || e is fm.MapEventScrollWheelZoom) {
+            final cc = _ctl.camera.center;
+            w.onCameraIdle?.call(LatLngD(cc.latitude, cc.longitude));
+          }
+        },
+      ),
+      children: [
+        ColorFiltered(
+          colorFilter: tone,
+          child: fm.TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'africa.smartwear.app',
+            tileProvider: tileProviderForTest,
+            maxZoom: 19,
+            tileBuilder: (context, tile, image) {
+              reportMapLoad(ref, MapRenderer.osm);
+              return tile;
+            },
+            errorTileCallback: (tile, error, stack) => reportMapLoad(ref, MapRenderer.osm, error: 'OpenStreetMap tile failed: $error'),
+          ),
+        ),
+        fm.PolylineLayer(polylines: [
+          for (final r in w.routes)
+            if (r.points.length > 1)
+              fm.Polyline(
+                points: partialRoute(r.points, drawT).map(_ll).toList(),
+                strokeWidth: r.dashed ? 3 : 5,
+                color: r.dashed ? c.mapRouteSecondary : (dark ? c.ink : c.mapRoute),
+                borderStrokeWidth: r.dashed ? 0 : 2,
+                borderColor: c.surface,
+                pattern: r.dashed ? const fm.StrokePattern.dotted(spacingFactor: 3) : const fm.StrokePattern.solid(),
+              ),
+        ]),
+        fm.MarkerLayer(markers: [
+          for (final m in w.markers)
+            fm.Marker(
+              key: ValueKey('pin-${m.id}'),
+              point: _ll(shown(m)),
+              width: 60,
+              height: 60,
+              child: IgnorePointer(child: Center(child: MapPin(kind: m.kind, heading: shownHeading(m)))),
+            ),
+        ]),
+        // OSM policy: attribution always visible — kept above any sheet covering the map.
+        Padding(
+          padding: w.padding,
+          child: fm.SimpleAttributionLayer(alignment: Alignment.bottomLeft, backgroundColor: c.surface.withValues(alpha: 0.8), builder: (_) => const Text('© OpenStreetMap contributors', style: TextStyle(fontSize: 10))),
+        ),
+      ],
+    );
+  }
 }
 
 /* ================================================================== plan view (no native maps) */

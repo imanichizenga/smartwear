@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SECRET_PLACEHOLDER = "__SECRET_UNCHANGED__"
 
@@ -75,6 +75,10 @@ def _default_map_style(kind: str) -> list[dict[str, Any]]:
 
 
 class MapsGoogle(BaseModel):
+    # "simulation" = fake places and straight-ish routes (core/integrations/maps_simulation.py), no key needed.
+    # Unset → "google" when a server key is already saved (existing installs keep working), else "simulation";
+    # a passing Test connection with a key switches it to "google".
+    provider: Literal["google", "simulation"] = "simulation"
     serverApiKey: str = ""
     browserApiKey: str = ""
     mapId: str = ""
@@ -88,6 +92,13 @@ class MapsGoogle(BaseModel):
     mapStyleLight: list[dict[str, Any]] = Field(default_factory=lambda: _default_map_style("light"))
     mapStyleDark: list[dict[str, Any]] = Field(default_factory=lambda: _default_map_style("dark"))
 
+    @model_validator(mode="before")
+    @classmethod
+    def _provider_default(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("provider"):
+            data = {**data, "provider": "google" if data.get("serverApiKey") else "simulation"}
+        return data
+
     @field_validator("mapStyleLight", "mapStyleDark", mode="after")
     @classmethod
     def _brand_style_when_empty(cls, v: list[dict[str, Any]], info) -> list[dict[str, Any]]:
@@ -95,7 +106,9 @@ class MapsGoogle(BaseModel):
 
 
 class Push(BaseModel):
-    provider: Literal["expo", "fcm_apns"] = "expo"
+    # "sandbox": nothing leaves the server — every message is written to notifications.PushOutbox
+    # (Admin → Marketing → Push outbox) so campaigns, product pushes and delivery alerts can be checked visually.
+    provider: Literal["expo", "fcm_apns", "sandbox"] = "expo"
     expoAccessToken: str = ""
     fcmServiceAccountJson: str = ""
     apnsKeyP8: str = ""
@@ -568,7 +581,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry"],
     "localization": "*",
     "auth": ["googleWebClientId", "googleIosClientId", "googleAndroidClientId", "otpLength", "otpResendCooldownSeconds", "requirePhoneForCheckout", "defaultCountry", "defaultDialCode"],
-    "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode"],
+    "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider"],
     "pricing.wholesale": ["visibility", "autoTiersForRetail", "currency", "taxInclusive"],
     "delivery.pricing": ["options", "currency", "freeDeliveryThreshold"],
     "delivery.dispatch": ["deliveryPinEnabled", "offerTimeoutSeconds"],

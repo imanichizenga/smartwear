@@ -32,6 +32,33 @@ To regenerate the bundled files after changing the sources in `packages/brand/as
 
 To skip the intro (for example, for screenshots), add `?nosplash=1` to any website or admin URL.
 
+## Maps — simulation first, then Google (Settings → Google Maps Platform)
+
+| Setting | What it does |
+|---|---|
+| Maps provider | **Simulation** (default with no server key): place search, addresses and routes come from a built-in list of ~210 real Dar es Salaam places (`apps/api/core/fixtures/dar_places.json`, coordinates ±300 m) and road-like simulated routes. Nothing is called or billed. **Google**: Places API (New), Geocoding API and Routes API through the server key. |
+| Server API key | Google Cloud → APIs & Services → Credentials. Restrict to *Places API (New)*, *Geocoding API*, *Routes API*, and to the server's IP. |
+
+**Test connection** calls Geocoding, Places Autocomplete and Routes and explains every failure in plain words ("Routes API is not enabled for this key — enable it in Google Cloud → APIs & Services", invalid key, key restricted, billing off, quota). When all three pass while the provider is Simulation, it switches the provider to Google by itself. Installs that already had a key keep Google.
+
+**Last map load** (same page) shows, per platform (Android, iPhone, Web shop, Admin), whether the map last rendered and the error if not. Apps report to `POST /v1/telemetry/map` (one report per session, rate-limited).
+
+**Dev map tiles:** while the provider is Simulation, debug/staging builds (mobile: debug or `--dart-define=STAGING=true`; web/admin: `next dev`, or `NEXT_PUBLIC_DEV_MAP_TILES=1`) draw OpenStreetMap tiles under the same pins and routes. Release builds never load OSM tiles (OSM tile usage policy); they show the branded plan view instead.
+
+## Push — sandbox, then live (Settings → Push notifications)
+
+| Provider | Behaviour |
+|---|---|
+| `sandbox` | Nothing leaves the server. Every notification (campaigns, product pushes, delivery updates, chat) is written to **Marketing → Push outbox** with a phone preview, deep link and data. Campaign audiences ignore the "has a device" rule so they can be tested with seed customers (opt-outs still apply). |
+| `expo` | Live: FCM HTTP v1 for native tokens, Expo Push for legacy tokens. |
+| `fcm_apns` | Live: FCM HTTP v1 (Android) + APNs (iOS). |
+
+FCM sends retry 429/5xx up to 3 times (honouring `Retry-After`, else 0.5 s → 1 s). `UNREGISTERED` and invalid-token errors disable the token; an invalid *payload* never does. APNs 410 / `BadDeviceToken` / `DeviceTokenNotForTopic` disable the token.
+
+## Simulating a delivery (dev only)
+
+`pnpm simulate:delivery` (`manage.py simulate_delivery`) places a COD order as the demo customer at a real Dar place inside a store's zone, assigns a rider (`--assign setting|manual|auto`), and drives the whole job over the rider socket (`--transport socket|http`, `--speed`, `--seed`, `--place "Mlimani City"`). It works with fake keys: Simulation maps + Sandbox push. Watch it in Admin → Dispatch, the customer app/web tracking page and the Push outbox.
+
 ## Native build-time values
 
 - Google Maps **native** SDK key (display only; restrict it to the Android package + SHA-1 and the iOS bundle ID, Maps SDK only). All Places/Geocoding/Routes calls go through the API with the DB-stored server key.

@@ -26,29 +26,8 @@ import uuid
 import httpx
 from django.core.management.base import BaseCommand, CommandError
 
-from core.integrations import google_maps
-
-
-def decode_polyline(s: str) -> list[tuple[float, float]]:
-    """Google encoded polyline → [(lat, lng)]."""
-    pts, i, lat, lng = [], 0, 0, 0
-    while i < len(s):
-        for which in (0, 1):
-            shift = result = 0
-            while True:
-                b = ord(s[i]) - 63
-                i += 1
-                result |= (b & 0x1F) << shift
-                shift += 5
-                if b < 0x20:
-                    break
-            d = ~(result >> 1) if result & 1 else result >> 1
-            if which == 0:
-                lat += d
-            else:
-                lng += d
-        pts.append((lat / 1e5, lng / 1e5))
-    return pts
+from core.integrations import maps
+from core.integrations.polyline import decode as decode_polyline
 
 
 def curved(a: tuple[float, float], b: tuple[float, float], n: int = 40) -> list[tuple[float, float]]:
@@ -215,14 +194,14 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"  delivered ✓  (PIN {'entered' if pin else 'not required'})"))
 
     def _drive(self, rider: httpx.Client, a, b, label: str) -> None:
-        rt = google_maps.route(a, b)
+        rt = maps.get().route(a, b)
         path = decode_polyline(rt["polyline"]) if rt.get("polyline") else curved(a, b)
-        src = "Google Routes" if rt.get("polyline") else "estimated curve (configure Google Maps for real roads)"
+        src = {"routes": "Google Routes", "simulation": "the simulation provider"}.get(rt.get("source", ""), "an estimated curve (configure Google Maps for real roads)")
         self.say(f"driving {label}: {rt['distanceMeters'] / 1000:.1f} km via {src}")
         # Resample to ~25 m steps at ~7 m/s (25 km/h) — the app sends every 3–5 s, so does the simulator.
         pts = [path[0]]
         for p0, p1 in zip(path, path[1:], strict=False):
-            steps = max(1, math.ceil(google_maps.haversine_m(p0, p1) / 25))
+            steps = max(1, math.ceil(maps.haversine_m(p0, p1) / 25))
             pts.extend((p0[0] + (p1[0] - p0[0]) * k / steps, p0[1] + (p1[1] - p0[1]) * k / steps) for k in range(1, steps + 1))
         step_s = 25 / 7.0
         for i in range(1, len(pts)):
@@ -230,6 +209,6 @@ class Command(BaseCommand):
             res = self._ok(rider.post("/v1/rider/location", json={"lat": pts[i][0], "lng": pts[i][1], "heading": round(hd, 1), "speed": 7.0, "accuracy": 6, "battery": 0.74}))
             self.pos = pts[i]
             if i % 12 == 0:
-                left = google_maps.haversine_m(pts[i], b)
+                left = maps.haversine_m(pts[i], b)
                 self.say(f"  {left / 1000:.2f} km to go · next update in {res.get('nextIntervalSeconds', 3)}s")
             time.sleep(step_s / self.speed)

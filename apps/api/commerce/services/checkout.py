@@ -14,7 +14,7 @@ from django.utils import timezone
 from catalog.models import ProductVariant
 from core import settings_service
 from core.exceptions import ApiError
-from core.integrations import google_maps
+from core.integrations import maps
 from delivery.fees import compute_fee, eta_window, match_zone
 from inventory.services import nearest_store_with_stock, reserve_for_order
 
@@ -87,7 +87,7 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     store, straight_m, _ = nearest_store_with_stock(lat, lng, lines)
     pickup_store, _, _ = nearest_store_with_stock(lat, lng, lines, pickup=True)
     priced0 = cart_svc.price_for_user(user, promo_code=promo_code, locale=locale)
-    route = google_maps.route((store.location.y, store.location.x), (lat, lng)) if store and point else None
+    route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point else None
     zone = match_zone(lat, lng) if point else None
     options = []
     for opt in sorted([o for o in pricing_cfg.options if o.enabled], key=lambda o: o.sortOrder):
@@ -180,9 +180,9 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
         place_label = place_label or details[:240]
     elif not place_label:
         try:
-            rev = google_maps.reverse_geocode(lat, lng, locale) if google_maps.configured() else google_maps.offline_place(lat, lng)
+            rev = maps.get().reverse_geocode(lat, lng, locale) if maps.get().configured() else maps.offline_place(lat, lng)
         except ApiError:
-            rev = google_maps.offline_place(lat, lng)
+            rev = maps.offline_place(lat, lng)
         place_label, area = rev["address"], area or rev["area"]
     cart = cart_svc.get_cart(user)
     items = list(CartItem.objects.filter(cart=cart, saved_for_later=False).select_related("variant__product__brand"))
@@ -285,6 +285,6 @@ def _remember_place(user, lat: float, lng: float, label: str, area: str, data: d
         near.last_used_at = now
         near.save(update_fields=["last_used_at"])
         return
-    SavedPlace.objects.create(user=user, kind="recent", address=label or google_maps.offline_place(lat, lng)["address"], area=area, landmark_note=(data.get("landmarkNote") or "")[:120], location=pt, place_id=data.get("placeId") or "", last_used_at=now)
+    SavedPlace.objects.create(user=user, kind="recent", address=label or maps.offline_place(lat, lng)["address"], area=area, landmark_note=(data.get("landmarkNote") or "")[:120], location=pt, place_id=data.get("placeId") or "", last_used_at=now)
     stale = SavedPlace.objects.filter(user=user, kind="recent").order_by("-last_used_at").values_list("id", flat=True)[8:]
     SavedPlace.objects.filter(id__in=list(stale)).delete()

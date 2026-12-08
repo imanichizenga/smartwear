@@ -73,7 +73,9 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]
 AUTH_PASSWORD_VALIDATORS = [{"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}}]
 
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": E.REDIS_URL, "KEY_PREFIX": "sw"}}
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [E.REDIS_URL], "prefix": "sw:ch"}}}
+# redis-py ≥ 8 reads with a 5 s socket timeout by default, which races channels_redis' 5 s BZPOPMIN and kills idle
+# sockets every few seconds ("Timeout reading from …"). Give the layer's reads room above the blocking pop.
+CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [{"address": E.REDIS_URL, "socket_timeout": 20, "socket_connect_timeout": 5, "health_check_interval": 30}], "prefix": "sw:ch"}}}
 
 CELERY_BROKER_URL = E.REDIS_URL
 CELERY_RESULT_BACKEND = E.REDIS_URL

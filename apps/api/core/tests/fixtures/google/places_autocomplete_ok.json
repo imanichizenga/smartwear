@@ -1,0 +1,69 @@
+{
+ "suggestions": [
+  {
+   "placePrediction": {
+    "place": "places/ChIJmlimaniEXAMPLE",
+    "placeId": "ChIJmlimaniEXAMPLE",
+    "text": {
+     "text": "Mlimani City, Sam Nujoma Road, Dar es Salaam, Tanzania",
+     "matches": [
+      {
+       "endOffset": 7
+      }
+     ]
+    },
+    "structuredFormat": {
+     "mainText": {
+      "text": "Mlimani City",
+      "matches": [
+       {
+        "endOffset": 7
+       }
+      ]
+     },
+     "secondaryText": {
+      "text": "Sam Nujoma Road, Dar es Salaam, Tanzania"
+     }
+    },
+    "types": [
+     "shopping_mall",
+     "point_of_interest",
+     "establishment"
+    ],
+    "distanceMeters": 4231
+   }
+  },
+  {
+   "placePrediction": {
+    "place": "places/ChIJmlimani2EXAMPLE",
+    "placeId": "ChIJmlimani2EXAMPLE",
+    "text": {
+     "text": "Mlimani Park, Dar es Salaam, Tanzania",
+     "matches": [
+      {
+       "endOffset": 7
+      }
+     ]
+    },
+    "structuredFormat": {
+     "mainText": {
+      "text": "Mlimani Park",
+      "matches": [
+       {
+        "endOffset": 7
+       }
+      ]
+     },
+     "secondaryText": {
+      "text": "Dar es Salaam, Tanzania"
+     }
+    },
+    "types": [
+     "park",
+     "point_of_interest",
+     "establishment"
+    ]
+   }
+  }
+ ]
+}

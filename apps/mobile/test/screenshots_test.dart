@@ -10,6 +10,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart' show TileCoordinates, TileLayer, TileProvider;
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +23,7 @@ import 'package:smartwear/core/providers.dart';
 import 'package:smartwear/l10n/strings.dart';
 import 'package:smartwear/router.dart';
 import 'package:smartwear/ui/sw_image.dart';
+import 'package:smartwear/ui/sw_map.dart';
 
 final _root = Directory.current.path; // apps/mobile
 final _only = (Platform.environment['SHOTS'] ?? '').split(',').where((e) => e.isNotEmpty).toList();
@@ -115,9 +118,48 @@ Future<void> _loadFonts() async {
   await family('Lucide300', ['Lucide300.ttf']);
 }
 
+/// OSM tiles for the dev-fallback shots. Network images don't resolve inside the widget-test zone, so a first
+/// render pass records the tiles the map wants, they're fetched for real (runAsync) into a local cache, and a
+/// second pass paints them from disk. Cached across runs, so repeat runs don't touch the OSM servers.
+class _DiskTileProvider extends TileProvider {
+  _DiskTileProvider(this.dir);
+  final Directory dir;
+  final wanted = <String>{};
+  static final _clear = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X6N2cAAAAASUVORK5CYII=');
+
+  File _file(TileCoordinates c) => File('${dir.path}/${c.z}_${c.x}_${c.y}.png');
+
+  @override
+  ImageProvider getImage(TileCoordinates c, TileLayer options) {
+    final f = _file(c);
+    if (f.existsSync()) return FileImage(f);
+    wanted.add('${c.z}/${c.x}/${c.y}');
+    return MemoryImage(_clear);
+  }
+
+  /// Returns true when new tiles were downloaded (a second render pass is needed).
+  Future<bool> fetchWanted() async {
+    final todo = wanted.toList();
+    wanted.clear();
+    for (final k in todo) {
+      final f = File('${dir.path}/${k.replaceAll('/', '_')}.png');
+      if (f.existsSync()) continue;
+      final r = await http.get(Uri.parse('https://tile.openstreetmap.org/$k.png'), headers: {'User-Agent': 'flutter_map (africa.smartwear.app; dev screenshots)'});
+      if (r.statusCode == 200) f.writeAsBytesSync(r.bodyBytes);
+    }
+    return todo.isNotEmpty;
+  }
+}
+
+final _diskTiles = _DiskTileProvider(Directory('${Directory.systemTemp.path}/sw-osm-tiles')..createSync(recursive: true));
+
 class Shot {
-  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.width = 390, this.textScale = 1, this.prefs = const {}, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix});
+  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.width = 390, this.textScale = 1, this.prefs = const {}, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix, this.mapsProvider});
   final LocFix? fix;
+
+  /// maps.google.provider in /config/public; "simulation" + [devTilesForTest] renders the OSM tile fallback
+  /// with real tiles (network enabled for that shot only).
+  final String? mapsProvider;
   final double width, textScale;
   final Map<String, Object> prefs;
   final Map<String, Object Function()> overrides;
@@ -187,6 +229,13 @@ final shots = <Shot>[
   Shot('96-rider-offer', '/rider', overrides: {'/rider/me': () => {..._fx('rider_me_idle'), 'rider': {...?_fx('rider_me_idle').obj('rider'), 'presence': 'ONLINE'}, 'pendingOffer': _fx('rider_offer')}}),
   Shot('97-rider-job', '/rider', overrides: {'/rider/me': () => _fx('rider_me_job')}, fix: const LocFix(LatLngD(-6.7738, 39.2302), heading: 75, precise: true)),
   const Shot('98-rider-earnings', '/rider/earnings'),
+  // Milestone 1 — maps simulation: before = plan view (no key), after = OSM tiles in debug builds. 390/360 × 1.0/1.3.
+  for (final w in [390.0, 360.0])
+    for (final ts in [1.0, 1.3])
+      for (final prov in ['google', 'simulation']) ...[
+        Shot('sim-${w.round()}-${(ts * 10).round()}-${prov == 'google' ? 'a-plan' : 'b-osm'}-track', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', width: w, height: w == 390 ? 844 : 780, textScale: ts, mapsProvider: prov, rounds: 14),
+        Shot('sim-${w.round()}-${(ts * 10).round()}-${prov == 'google' ? 'a-plan' : 'b-osm'}-rider', '/rider', width: w, height: w == 390 ? 844 : 780, textScale: ts, mapsProvider: prov, rounds: 14, overrides: {'/rider/me': () => _fx('rider_me_job')}, fix: const LocFix(LatLngD(-6.7738, 39.2302), heading: 75, precise: true)),
+      ],
 ];
 
 const _hintSeen = {'sw.categoriesHintSeen': true, 'sw.heroPeeked': true};
@@ -252,6 +301,14 @@ void main() {
         t.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
         t.view.viewPadding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
         addTearDown(t.view.reset);
+        devTilesForTest = s.mapsProvider == 'simulation';
+        tileProviderForTest = devTilesForTest ? _diskTiles : null;
+        if (devTilesForTest) HttpOverrides.global = null; // real OSM tiles for the dev-fallback shots
+        addTearDown(() => devTilesForTest = false);
+        final overrides = {
+          if (s.mapsProvider != null) '/config/public': () => {..._fx('config'), 'maps_google': {...?_fx('config').obj('maps_google'), 'provider': s.mapsProvider}},
+          ...s.overrides,
+        };
         SharedPreferences.setMockInitialValues({'sw.theme': theme.name, 'sw.welcomed': true, ...s.prefs});
         final prefs = await SharedPreferences.getInstance();
         final tokens = TokenStore();
@@ -259,17 +316,26 @@ void main() {
         final key = GlobalKey();
         final container = ProviderContainer(overrides: [
           prefsProvider.overrideWithValue(prefs),
-          apiProvider.overrideWithValue(FixtureApi(tokens, overrides: s.overrides)),
+          apiProvider.overrideWithValue(FixtureApi(tokens, overrides: overrides)),
           if (s.fix != null) locationServiceProvider.overrideWithValue(_FixedLoc(s.fix!)),
           sessionProvider.overrideWith(() => _SignedIn(s.signedIn ? (me.obj('user') ?? me) : null)),
         ]);
         container.read(localeProvider.notifier).set(s.locale);
-        await t.pumpWidget(UncontrolledProviderScope(container: container, child: RepaintBoundary(key: key, child: const SmartWearApp())));
-        await t.pump();
-        container.read(routerProvider).go(s.path);
-        await _settle(t);
-        await s.after?.call(t);
-        await _settle(t, rounds: 6);
+        Future<void> render() async {
+          await t.pumpWidget(UncontrolledProviderScope(container: container, child: RepaintBoundary(key: key, child: const SmartWearApp())));
+          await t.pump();
+          container.read(routerProvider).go(s.path);
+          await _settle(t, rounds: s.rounds);
+          await s.after?.call(t);
+          await _settle(t, rounds: 6);
+        }
+
+        await render();
+        if (devTilesForTest && (await t.runAsync(_diskTiles.fetchWanted) ?? false)) {
+          await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 1));
+          await render();
+        }
         final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(key));
         await t.runAsync(() async {
           final ui.Image img = await boundary.toImage(pixelRatio: 2);

@@ -100,7 +100,7 @@ class SettingsTestView(APIView):
             raise ApiError.not_found("Test for this group")
         params = request.data or {}
         try:
-            result = tester(params, admin=request.user.admin) if group == "push" else tester(params)
+            result = tester(params, admin=request.user.admin) if group in ("push", "maps.google") else tester(params)
         except ApiError as e:
             result = {"ok": False, "checks": [{"name": "Connection", "ok": False, "message": e.message}], "message": e.message}
         except Exception as e:  # noqa: BLE001 - surface provider errors to the admin, never a 500
@@ -163,4 +163,58 @@ class AdminMapsConfigView(APIView):
 
     def get(self, request):
         m = settings_service.get("maps.google")
-        return Response({"browserApiKey": m.browserApiKey or None, "mapId": m.mapId or None, "regionCode": m.regionCode, "language": m.language})
+        return Response({"browserApiKey": m.browserApiKey or None, "mapId": m.mapId or None, "regionCode": m.regionCode, "language": m.language, "provider": m.provider})
+
+
+MAP_TELEMETRY_KEY = "sw:telemetry:map"
+MAP_PLATFORMS = ("android", "ios", "web", "admin")
+
+
+class MapTelemetryView(APIView):
+    """Apps report each map load: {platform, status: ready|failed, renderer?, error?, appVersion?}. Admin → Settings →
+    Google Maps shows the last result per platform, so after adding the native key the owner sees devices render maps."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def post(self, request):
+        from . import ratelimit
+        from .audit import client_ip
+
+        ratelimit.enforce("map-telemetry", client_ip(request) or "?", 30, 600)
+        d = request.data or {}
+        platform = str(d.get("platform") or "").lower()
+        status = str(d.get("status") or "").lower()
+        if platform not in MAP_PLATFORMS or status not in ("ready", "failed"):
+            raise ApiError.bad_request("platform must be android|ios|web|admin and status ready|failed")
+        entry = {
+            "status": status, "renderer": str(d.get("renderer") or "")[:24], "error": str(d.get("error") or "")[:300],
+            "appVersion": str(d.get("appVersion") or "")[:32], "at": timezone.now().isoformat(),
+        }
+        import json
+
+        try:
+            settings_service.redis_client().hset(MAP_TELEMETRY_KEY, platform, json.dumps(entry))
+        except Exception:  # noqa: BLE001 — telemetry must never break a map
+            pass
+        return Response(status=204)
+
+
+class AdminMapTelemetryView(APIView):
+    permission_classes = [AdminPerm("settings.view")]
+
+    def get(self, request):
+        import json
+
+        try:
+            raw = settings_service.redis_client().hgetall(MAP_TELEMETRY_KEY) or {}
+        except Exception:  # noqa: BLE001
+            raw = {}
+        out = {}
+        for k, v in raw.items():
+            k = k.decode() if isinstance(k, bytes) else k
+            try:
+                out[k] = json.loads(v)
+            except (TypeError, ValueError):
+                continue
+        return Response({"provider": settings_service.get("maps.google").provider, "platforms": {p: out.get(p) for p in MAP_PLATFORMS}})

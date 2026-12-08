@@ -124,3 +124,15 @@
   .sw-loader-roj img { animation: sw-pulse 1800ms ease-in-out infinite; }
   #sw-boot { transition: none; }
 }
+
+/* Dev-only OpenStreetMap fallback (maps.provider = simulation): toned toward the brand's minimal silver / dark styles. */
+.sw-osm .leaflet-tile-pane { filter: grayscale(1) sepia(0.06) brightness(1.05) contrast(0.88); }
+.sw-osm-dark .leaflet-tile-pane { filter: invert(1) grayscale(1) brightness(0.78) contrast(0.92); }
+.sw-osm.leaflet-container { background: var(--sw-canvas); font: inherit; }
+.sw-osm .leaflet-control-attribution { background: color-mix(in srgb, var(--sw-surface) 80%, transparent); font-size: 10px; border-radius: 6px 0 0 0; }
+.sw-osm .leaflet-control-attribution a { color: inherit; }
+
+/* Push preview: a phone's own lock-screen wallpaper, bezel and text (device chrome, not brand UI) — fixed, so the
+   preview's Light/Dark toggle shows the phone's theme whatever theme the admin itself is in. */
+.sw-phone-light { border-color: #e8e4dc; background: radial-gradient(120% 80% at 50% 0%, #f6efe2 0%, #e7e2d8 60%); color: #141416; }
+.sw-phone-dark { border-color: #1b1b1d; background: radial-gradient(120% 80% at 50% 0%, #3a3328 0%, #141416 60%); color: #fff; }

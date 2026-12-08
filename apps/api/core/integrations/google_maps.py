@@ -38,6 +38,56 @@ def _require():
         raise ApiError.not_configured("Google Maps", "Enter the server API key in Settings → Google Maps.")
 
 
+# Admin-facing names of each Google API (as they appear in Google Cloud → APIs & Services).
+API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API"}
+
+
+def explain(api: str, *, status: str | int | None = None, message: str = "", reason: str = "") -> str:
+    """One human sentence for any Google Maps failure — shown in Admin, never a stack trace.
+    `status` is the Geocoding `status` ("REQUEST_DENIED"…) or the HTTP code / google.rpc status of the newer APIs;
+    `reason` is the google.rpc.ErrorInfo reason (API_KEY_INVALID, SERVICE_DISABLED…) when there is one."""
+    name = API_NAMES.get(api, api)
+    m = (message or "").lower()
+    st = str(status or "").upper()
+    r = (reason or "").upper()
+    if r == "API_KEY_INVALID" or "api key not valid" in m or "provided api key is invalid" in m:
+        return "The server API key is not valid — copy it again from Google Cloud → APIs & Services → Credentials."
+    if r in ("API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED") or "referer restrictions" in m or "ip address" in m and "not authorized" in m:
+        return f"This key is restricted to other apps, websites or IP addresses — allow this server for the {name} in Google Cloud → Credentials (a server key needs no website restriction)."
+    if r == "API_KEY_SERVICE_BLOCKED" or "requests to this api" in m and "are blocked" in m:
+        return f"This key is not allowed to call the {name} — add it under API restrictions in Google Cloud → Credentials."
+    if r == "SERVICE_DISABLED" or "has not been used in project" in m or "it is disabled" in m or "not authorized to use this api" in m or "api is not enabled" in m:
+        return f"{name} is not enabled for this key — enable it in Google Cloud → APIs & Services."
+    if r == "BILLING_DISABLED" or "billing" in m:
+        return "Billing is not enabled on the Google Cloud project — add a billing account in Google Cloud → Billing."
+    if st in ("OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT", "RESOURCE_EXHAUSTED", "429") or r == "RATE_LIMIT_EXCEEDED":
+        return f"{name} quota is used up for now — raise the quota in Google Cloud → APIs & Services → Quotas, or try again later."
+    if st in ("INVALID_REQUEST", "INVALID_ARGUMENT", "400"):
+        return f"{name} rejected the request: {message or 'invalid request'}"
+    if st in ("REQUEST_DENIED", "PERMISSION_DENIED", "403"):
+        return f"{name} refused this key: {message or 'request denied'} — check the key in Google Cloud → Credentials."
+    if st in ("UNKNOWN_ERROR", "UNAVAILABLE", "INTERNAL", "500", "502", "503", "504"):
+        return f"{name} is having trouble right now — try again in a minute."
+    if st == "NETWORK":
+        return f"{name} could not be reached — check this server's internet connection."
+    return f"{name}: {message or st or 'unknown error'}"
+
+
+def _rpc_error(r: httpx.Response, d: dict) -> tuple[str, str, str]:
+    """(status, message, reason) from a google.rpc error body ({"error": {code, message, status, details[]}})."""
+    e = d.get("error") or {}
+    reason = next((x.get("reason", "") for x in e.get("details") or [] if isinstance(x, dict) and x.get("reason")), "")
+    return str(e.get("status") or r.status_code), e.get("message", f"HTTP {r.status_code}"), reason
+
+
+def _json(r: httpx.Response) -> dict:
+    try:
+        d = r.json() if r.content else {}
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
 def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     lat1, lng1, lat2, lng2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
@@ -75,10 +125,12 @@ def autocomplete(text: str, *, session_token: str, lat: float | None, lng: float
             "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.distanceMeters,suggestions.placePrediction.types",
         })
     except httpx.HTTPError as e:
-        raise ApiError.upstream("Google Places", "search is unavailable right now") from e
-    d = r.json() if r.content else {}
+        raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
+    d = _json(r)
     if not r.is_success:
-        raise ApiError.upstream("Google Places", (d.get("error") or {}).get("message", f"HTTP {r.status_code}"))
+        st, msg, reason = _rpc_error(r, d)
+        logger.warning("places autocomplete %s: %s", st, msg)
+        raise ApiError.upstream("Google Places", explain("places", status=st, message=msg, reason=reason))
     out = []
     for s in d.get("suggestions", []):
         p = s.get("placePrediction")
@@ -107,10 +159,12 @@ def place_details(place_id: str, *, session_token: str | None, language: str = "
     try:
         r = httpx.get(f"{PLACES}/places/{place_id}", params=params, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress,shortFormattedAddress,location,plusCode,addressComponents"})
     except httpx.HTTPError as e:
-        raise ApiError.upstream("Google Places", "details are unavailable right now") from e
-    d = r.json() if r.content else {}
+        raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
+    d = _json(r)
     if not r.is_success:
-        raise ApiError.upstream("Google Places", (d.get("error") or {}).get("message", f"HTTP {r.status_code}"))
+        st, msg, reason = _rpc_error(r, d)
+        logger.warning("place details %s: %s", st, msg)
+        raise ApiError.upstream("Google Places", explain("places", status=st, message=msg, reason=reason))
     loc = d.get("location") or {}
     out = {
         "placeId": d.get("id", place_id), "name": (d.get("displayName") or {}).get("text", ""), "address": d.get("shortFormattedAddress") or d.get("formattedAddress", ""),
@@ -139,12 +193,15 @@ def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, A
         r = httpx.get(GEOCODE, params={"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language, "result_type": "street_address|premise|point_of_interest|route|sublocality|neighborhood"}, timeout=6)
         d = r.json()
     except (httpx.HTTPError, ValueError) as e:
-        raise ApiError.upstream("Google Geocoding", "unavailable right now") from e
+        raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") == "ZERO_RESULTS":
-        r = httpx.get(GEOCODE, params={"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language}, timeout=6)
-        d = r.json()
+        try:
+            d = httpx.get(GEOCODE, params={"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language}, timeout=6).json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") not in ("OK", "ZERO_RESULTS"):
-        raise ApiError.upstream("Google Geocoding", f"{d.get('status')}: {d.get('error_message', '')}")
+        logger.warning("reverse geocode %s: %s", d.get("status"), d.get("error_message"))
+        raise ApiError.upstream("Google Geocoding", explain("geocode", status=d.get("status"), message=d.get("error_message", "")))
     results = d.get("results") or []
     best = results[0] if results else {}
     area = _area(best.get("address_components", []))
@@ -170,7 +227,9 @@ def geocode_text(text: str, *, lat: float | None = None, lng: float | None = Non
     try:
         d = httpx.get(GEOCODE, params=params, timeout=6).json()
     except (httpx.HTTPError, ValueError) as e:
-        raise ApiError.upstream("Google Geocoding", "unavailable right now") from e
+        raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
+    if d.get("status") not in ("OK", "ZERO_RESULTS"):
+        raise ApiError.upstream("Google Geocoding", explain("geocode", status=d.get("status"), message=d.get("error_message", "")))
     res = (d.get("results") or [None])[0]
     if not res:
         return None
@@ -199,13 +258,15 @@ def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str |
                 "destination": {"location": {"latLng": {"latitude": dest[0], "longitude": dest[1]}}},
                 "travelMode": m, **({"routingPreference": "TRAFFIC_AWARE"} if m in ("DRIVE", "TWO_WHEELER") else {}),
             }, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"})
-            d = r.json()
+            d = _json(r)
             if r.is_success and d.get("routes"):
                 rt = d["routes"][0]
                 out = {"distanceMeters": int(rt.get("distanceMeters", 0)), "durationSeconds": int(str(rt.get("duration", "0s")).rstrip("s") or 0), "polyline": (rt.get("polyline") or {}).get("encodedPolyline", ""), "source": "routes", "mode": m}
                 _cache_set(key, out, cfg.routeCacheSeconds)
                 return out
-            logger.info("routes %s failed: %s", m, (d.get("error") or {}).get("message"))
+            if not r.is_success:
+                st, msg, reason = _rpc_error(r, d)
+                logger.warning("routes %s: %s", m, explain("routes", status=st, message=msg, reason=reason))
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("routes error: %s", e)
     return fallback

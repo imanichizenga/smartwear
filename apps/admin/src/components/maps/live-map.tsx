@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { AdvancedMarker, APIProvider, ColorScheme, Map as GMap, Polygon, Polyline, useMap } from '@vis.gl/react-google-maps';
 import { Minus, Plus, Scan } from 'lucide-react';
@@ -8,7 +9,11 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { boundsOf, decodePolyline, type LatLng } from '@/lib/geo';
 import { MarkerDot, type MarkerKind, type RiderState } from './markers';
+import { devTilesAllowed, reportAdminMapLoad } from './map-telemetry';
 import { useGlide } from './use-glide';
+
+// Leaflet only loads when the dev tile fallback is actually used (maps.provider = simulation, non-production).
+const OsmLiveMap = dynamic(() => import('./osm-live-map').then((m) => m.OsmLiveMap), { ssr: false, loading: () => <div className="sw-skeleton absolute inset-0 rounded-none" /> });
 
 export interface MapMarker {
   id: string;
@@ -57,17 +62,26 @@ interface MapsConfig {
   mapId: string | null;
   regionCode: string;
   language: string;
+  provider?: 'google' | 'simulation';
 }
 
-const DAR: LatLng = { lat: -6.7924, lng: 39.2083 };
-const toPath = (p: MapRoute['path']) => (typeof p === 'string' ? decodePolyline(p) : p);
+export const DAR: LatLng = { lat: -6.7924, lng: 39.2083 };
+export const toPath = (p: MapRoute['path']) => (typeof p === 'string' ? decodePolyline(p) : p);
 
-/** One map for every admin screen: Google when a browser key is configured, otherwise a schematic plan view. */
+/**
+ * One map for every admin screen: OpenStreetMap tiles while maps.provider = simulation (non-production builds only),
+ * Google when a browser key is configured, otherwise a schematic plan view.
+ */
 export function LiveMap(props: LiveMapProps) {
   const { data: cfg, isPending } = useQuery({ queryKey: ['maps-config'], queryFn: () => api<MapsConfig>('/admin/maps/config'), staleTime: 10 * 60_000 });
+  const dark = useDark();
+  const renderer = isPending ? null : devTilesAllowed && cfg?.provider === 'simulation' ? 'leaflet' : cfg?.browserApiKey ? 'google' : 'plan';
+  useEffect(() => {
+    if (renderer === 'plan') reportAdminMapLoad('ready', 'plan');
+  }, [renderer]);
   return (
     <div className={cn('relative overflow-hidden bg-canvas', props.className)}>
-      {isPending ? <div className="sw-skeleton absolute inset-0 rounded-none" /> : cfg?.browserApiKey ? <GoogleLiveMap {...props} cfg={cfg} /> : <SchematicMap {...props} />}
+      {renderer === null ? <div className="sw-skeleton absolute inset-0 rounded-none" /> : renderer === 'leaflet' ? <OsmLiveMap {...props} dark={dark} /> : renderer === 'google' ? <GoogleLiveMap {...props} cfg={cfg!} /> : <SchematicMap {...props} />}
       {props.overlay}
     </div>
   );
@@ -115,6 +129,7 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, onMapClick, c
           <GoogleMarker key={m.id} m={m} />
         ))}
         <FitBounds markers={markers} routes={routes} fitKey={fitKey} />
+        <MapReady />
       </GMap>
     </APIProvider>
   );
@@ -129,6 +144,19 @@ function GoogleMarker({ m }: { m: MapMarker }) {
       </DropZone>
     </AdvancedMarker>
   );
+}
+
+/** Reports the first rendered Google map (and a rejected key) to Settings → Google Maps → Last map load. */
+function MapReady() {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    const w = window as unknown as { gm_authFailure?: () => void };
+    w.gm_authFailure = () => reportAdminMapLoad('failed', 'google', 'Google Maps JavaScript API rejected the admin map key (gm_authFailure) — check its HTTP-referrer restrictions');
+    const l = google.maps.event.addListenerOnce(map, 'tilesloaded', () => reportAdminMapLoad('ready', 'google'));
+    return () => l.remove();
+  }, [map]);
+  return null;
 }
 
 function FitBounds({ markers, routes, fitKey }: { markers: MapMarker[]; routes: MapRoute[]; fitKey?: string }) {
@@ -299,7 +327,7 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, onMapClick, ce
   );
 }
 
-function SchematicPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } }) {
+export function SchematicPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } }) {
   const g = useGlide(m.position, m.heading);
   const p = project(g.pos);
   return (

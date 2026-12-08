@@ -20,6 +20,7 @@
     "worker": "cd apps/api && uv run celery -A smartwear worker -l info -Q media,notifications,dispatch,scheduled,sms",
     "worker:beat": "cd apps/api && uv run celery -A smartwear beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler",
     "simulate:rider": "cd apps/api && uv run python manage.py simulate_rider",
+    "simulate:delivery": "cd apps/api && uv run python manage.py simulate_delivery",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css}\""
   },
   "devDependencies": {

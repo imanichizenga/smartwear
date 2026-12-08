@@ -72,6 +72,8 @@ export const AuthSchema = z.object({
 });
 
 export const MapsGoogleSchema = z.object({
+  /** "simulation" = fake places and straight-ish routes, no key; "google" after the key passes Test connection. */
+  provider: z.enum(['google', 'simulation']).default('simulation'),
   /** Server key with Places (New), Geocoding and Routes enabled. */
   serverApiKey: secret(),
   /** Browser key (HTTP-referrer restricted) for the admin map rendering. */
@@ -89,7 +91,8 @@ export const MapsGoogleSchema = z.object({
 });
 
 export const PushSchema = z.object({
-  provider: z.enum(['expo', 'fcm_apns']).default('expo'),
+  /** "sandbox": nothing leaves the server; messages land in Admin → Marketing → Push outbox. */
+  provider: z.enum(['expo', 'fcm_apns', 'sandbox']).default('expo'),
   expoAccessToken: secret(),
   fcmServiceAccountJson: secret(),
   apnsKeyP8: secret(),
@@ -307,7 +310,7 @@ export const PUBLIC_CONFIG_PICK = {
   checkout: ['extraFields', 'slideToConfirm', 'allowGuestCheckout', 'minOrderAmount', 'showDeliveryEstimateOnPdp', 'promoCodeEntry'],
   localization: '*',
   auth: ['googleWebClientId', 'googleIosClientId', 'googleAndroidClientId', 'otpLength', 'otpResendCooldownSeconds', 'requirePhoneForCheckout', 'defaultCountry', 'defaultDialCode'],
-  'maps.google': ['mapStyleLight', 'mapStyleDark', 'regionCode'],
+  'maps.google': ['mapStyleLight', 'mapStyleDark', 'regionCode', 'provider'],
   'pricing.wholesale': ['visibility', 'autoTiersForRetail', 'currency', 'taxInclusive'],
   'delivery.pricing': ['options', 'currency', 'freeDeliveryThreshold'],
   'delivery.dispatch': ['deliveryPinEnabled', 'offerTimeoutSeconds'],

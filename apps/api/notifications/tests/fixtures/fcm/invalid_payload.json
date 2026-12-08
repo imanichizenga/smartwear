@@ -1,0 +1,22 @@
+{
+ "error": {
+  "code": 400,
+  "message": "Invalid value at 'message.android.notification.image' (TYPE_STRING), \"not a url\"",
+  "status": "INVALID_ARGUMENT",
+  "details": [
+   {
+    "@type": "type.googleapis.com/google.rpc.BadRequest",
+    "fieldViolations": [
+     {
+      "field": "message.android.notification.image",
+      "description": "Invalid value at 'message.android.notification.image' (TYPE_STRING), \"not a url\""
+     }
+    ]
+   },
+   {
+    "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+    "errorCode": "INVALID_ARGUMENT"
+   }
+  ]
+ }
+}

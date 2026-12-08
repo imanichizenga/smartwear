@@ -1,4 +1,5 @@
-"""Push delivery from DB credentials: FCM HTTP v1 (Android + iOS, the Flutter apps), plus Expo and direct APNs for older tokens."""
+"""Push delivery from DB credentials: FCM HTTP v1 (Android + iOS, the Flutter apps), plus Expo and direct APNs for older tokens.
+With Settings → Push → provider = "sandbox" nothing leaves the server: each message is written to PushOutbox instead."""
 from __future__ import annotations
 
 import json
@@ -16,6 +17,9 @@ from .models import PushToken
 
 logger = logging.getLogger("smartwear.push")
 EXPO_URL = "https://exp.host/--/api/v2/push/send"
+FCM_RETRY_STATUSES = {429, 500, 502, 503, 504}
+FCM_MAX_ATTEMPTS = 3
+_sleep = time.sleep  # patched in tests
 
 
 def _expo(tokens: list[PushToken], title: str, body: str, data: dict, *, sound: str | None, channel: str, priority: str) -> dict[str, Any]:
@@ -95,23 +99,62 @@ def _fcm(tokens: list[PushToken], title: str, body: str, data: dict, channel: st
     with httpx.Client(timeout=10, headers={"Authorization": f"Bearer {creds.token}"}, limits=httpx.Limits(max_connections=8)) as c:
 
         def one(t: PushToken) -> tuple[PushToken, str | None]:
-            try:
-                r = c.post(url, json=_fcm_message(t, title, body, data, channel, image, priority))
-            except httpx.HTTPError as e:
-                return t, str(e)[:80]
-            if r.is_success:
-                return t, None
-            return t, ((r.json() if r.content else {}).get("error") or {}).get("status", f"HTTP {r.status_code}")
+            return t, _fcm_post(c, url, _fcm_message(t, title, body, data, channel, image, priority))
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             for t, err in pool.map(one, tokens):
                 if err is None:
                     ok_tokens.append(t.pk)
                 else:
-                    errors.append(err)
-                    if err in ("NOT_FOUND", "UNREGISTERED", "INVALID_ARGUMENT"):
+                    code, _, bad_token = err.partition("|")
+                    errors.append(code)
+                    if bad_token:
                         PushToken.objects.filter(pk=t.pk).update(disabled_at=_now())
     return {"sent": len(tokens), "ok": len(ok_tokens), "errors": errors[:5], "okTokens": ok_tokens}
+
+
+def _fcm_error(r: httpx.Response) -> tuple[str, bool]:
+    """(error code, token is dead). FCM v1 puts the precise code in details[].errorCode (UNREGISTERED,
+    INVALID_ARGUMENT, QUOTA_EXCEEDED, UNAVAILABLE, …); the google.rpc status is the fallback."""
+    try:
+        e = (r.json() if r.content else {}).get("error") or {}
+    except ValueError:
+        e = {}
+    details = [d for d in e.get("details") or [] if isinstance(d, dict)]
+    code = next((d["errorCode"] for d in details if d.get("errorCode")), "") or e.get("status") or f"HTTP {r.status_code}"
+    if code in ("UNREGISTERED", "NOT_FOUND"):
+        return code, True
+    if code == "INVALID_ARGUMENT":
+        # Only a malformed *token* kills the device; a bad payload (e.g. image URL) must not disable every token.
+        fields = [v.get("field", "") for d in details for v in d.get("fieldViolations") or [] if isinstance(v, dict)]
+        about_token = any("token" in f for f in fields) or "registration token" in str(e.get("message", "")).lower()
+        return code, about_token
+    return code, False
+
+
+def _fcm_post(c: httpx.Client, url: str, msg: dict) -> str | None:
+    """One message with retry: 429 / 5xx back off (Retry-After when given, else 0.5 s → 1 s, capped at 10 s).
+    Returns None on success, else "CODE" or "CODE|dead" when the token should be disabled."""
+    for attempt in range(FCM_MAX_ATTEMPTS):
+        try:
+            r = c.post(url, json=msg)
+        except httpx.HTTPError as e:
+            if attempt + 1 < FCM_MAX_ATTEMPTS:
+                _sleep(0.5 * 2**attempt)
+                continue
+            return str(e)[:80] or "NETWORK"
+        if r.is_success:
+            return None
+        if r.status_code in FCM_RETRY_STATUSES and attempt + 1 < FCM_MAX_ATTEMPTS:
+            try:
+                wait = float(r.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 0.5 * 2**attempt
+            _sleep(min(max(wait, 0.1), 10.0))
+            continue
+        code, dead = _fcm_error(r)
+        return f"{code}|dead" if dead else code
+    return "UNAVAILABLE"
 
 
 _apns_jwt: dict[str, Any] = {}
@@ -128,22 +171,74 @@ def _apns(tokens: list[PushToken], title: str, body: str, data: dict, sound: str
     ok, errors = 0, []
     with httpx.Client(http2=True, timeout=10, headers={"authorization": f"bearer {_apns_jwt['token']}", "apns-topic": cfg.apnsBundleId, "apns-push-type": "alert"}) as c:
         for t in tokens:
-            r = c.post(f"{host}/3/device/{t.token}", json={"aps": {"alert": {"title": title, "body": body}, "sound": sound or "default"}, **data})
+            try:
+                r = c.post(f"{host}/3/device/{t.token}", json={"aps": {"alert": {"title": title, "body": body}, "sound": sound or "default"}, **data})
+            except httpx.HTTPError as e:
+                errors.append(str(e)[:80] or "NETWORK")
+                continue
             if r.status_code == 200:
                 ok += 1
             else:
                 reason = (r.json() if r.content else {}).get("reason", f"HTTP {r.status_code}")
                 errors.append(reason)
-                if reason in ("BadDeviceToken", "Unregistered"):
+                if reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
                     PushToken.objects.filter(pk=t.pk).update(disabled_at=_now())
     return {"sent": len(tokens), "ok": ok, "errors": errors[:5]}
 
 
-def send(tokens: list[PushToken], title: str, body: str, data: dict | None = None, *, sound: str | None = "default", channel: str = "default", priority: str = "high", image: str | None = None) -> dict[str, Any]:
+def _source(data: dict) -> str:
+    t = str(data.get("type") or data.get("kind") or "")
+    if data.get("productId") or t == "product":
+        return "product"
+    if t == "campaign":
+        return "campaign"
+    if t == "chat" or data.get("threadId"):
+        return "chat"
+    if t.startswith(("order", "job", "delivery", "rider", "dispatch", "call")) or data.get("orderId") or data.get("jobId"):
+        return "delivery"
+    return "system"
+
+
+def route_of(data: dict) -> str:
+    """Where a tap opens — the same rules as the app's PushService.routeOf (apps/mobile/lib/core/push.dart)."""
+    r = str(data.get("route") or "")
+    if r.startswith("/"):
+        return r
+    if data.get("threadId"):
+        return f"/chat/{data['threadId']}"
+    if data.get("orderId"):
+        return f"/orders/{data['orderId']}/track"
+    if data.get("productSlug"):
+        return f"/p/{data['productSlug']}"
+    if data.get("campaignId"):
+        return f"/campaign/{data['campaignId']}"
+    return ""
+
+
+SANDBOX_MAX_TOKENLESS = 500  # one "no device" row per recipient, capped so a big audience can't flood the table
+
+
+def _sandbox(tokens: list[PushToken], title: str, body: str, data: dict, *, channel: str, priority: str, image: str | None, users=(), admins=()) -> dict[str, Any]:
+    from .models import PushOutbox
+
+    link = route_of(data)
+    common = {"title": title[:200], "body": body or "", "image": image or "", "data": data, "deep_link": link[:500], "channel": channel[:32], "priority": priority[:8], "source": _source(data)}
+    rows = [PushOutbox(user_id=t.user_id, admin_id=t.admin_id, token=t, platform=(t.platform or "android")[:8], provider=t.provider, **common) for t in tokens]
+    have = {t.user_id for t in tokens if t.user_id} | {f"a{t.admin_id}" for t in tokens if t.admin_id}
+    extra = [PushOutbox(user=u, **common) for u in users if u.id not in have] + [PushOutbox(admin=a, **common) for a in admins if f"a{a.id}" not in have]
+    PushOutbox.objects.bulk_create(rows + extra[:SANDBOX_MAX_TOKENLESS])
+    logger.info("push sandbox: %s message(s) written to the outbox — %s", len(rows) + min(len(extra), SANDBOX_MAX_TOKENLESS), title)
+    return {"sent": len(tokens), "ok": len(tokens), "errors": [], "okTokens": [t.pk for t in tokens], "sandbox": True, "outbox": len(rows) + min(len(extra), SANDBOX_MAX_TOKENLESS)}
+
+
+def send(tokens: list[PushToken], title: str, body: str, data: dict | None = None, *, sound: str | None = "default", channel: str = "default", priority: str = "high", image: str | None = None, users=(), admins=()) -> dict[str, Any]:
     """Delivers to every live token through the service that issued it (FCM for the Flutter apps; Expo / direct
-    APNs tokens from older builds still work). `okTokens` lists the token ids that were accepted."""
+    APNs tokens from older builds still work). `okTokens` lists the token ids that were accepted.
+    `users` / `admins` name the intended recipients; the sandbox also records those without a device."""
     data = data or {}
     tokens = [t for t in tokens if t.disabled_at is None]
+    if settings_service.get("push").provider == "sandbox":
+        return _sandbox(tokens, title, body, data, channel=channel, priority=priority, image=image, users=users, admins=admins)
     if not tokens:
         return {"sent": 0, "ok": 0, "errors": [], "okTokens": [], "message": "No registered devices"}
     groups = {p: [t for t in tokens if t.provider == p] for p in ("fcm", "expo", "apns")}
@@ -162,8 +257,8 @@ def send(tokens: list[PushToken], title: str, body: str, data: dict | None = Non
 
 
 def send_to_user(user, title: str, body: str, data: dict | None = None, **kw) -> dict[str, Any]:
-    return send(list(PushToken.objects.filter(user=user, disabled_at__isnull=True)), title, body, data, **kw)
+    return send(list(PushToken.objects.filter(user=user, disabled_at__isnull=True)), title, body, data, users=[user], **kw)
 
 
 def send_to_admin(admin, title: str, body: str, data: dict | None = None) -> dict[str, Any]:
-    return send(list(PushToken.objects.filter(admin=admin, disabled_at__isnull=True)), title, body, data)
+    return send(list(PushToken.objects.filter(admin=admin, disabled_at__isnull=True)), title, body, data, admins=[admin])

@@ -80,3 +80,27 @@ class ChatMessage(models.Model):
     class Meta:
         ordering = ["created_at", "id"]
         constraints = [models.UniqueConstraint(fields=["thread", "client_id"], condition=~models.Q(client_id=""), name="uniq_chat_client_id")]
+
+
+class PushOutbox(UUIDModel):
+    """Push provider = sandbox: every message that would have left the server, for visual checking in
+    Admin → Marketing → Push outbox (campaigns, product pushes, delivery alerts). Nothing is sent."""
+
+    user = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    admin = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    token = models.ForeignKey(PushToken, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # android / ios / web from the token; "none" = the recipient has no registered device (shown so audiences are complete).
+    platform = models.CharField(max_length=8, default="none")
+    provider = models.CharField(max_length=8, blank=True, default="")
+    title = models.CharField(max_length=200)
+    body = models.TextField(blank=True, default="")
+    image = models.URLField(max_length=1000, blank=True, default="")
+    data = models.JSONField(default=dict, blank=True)
+    deep_link = models.CharField(max_length=500, blank=True, default="")
+    channel = models.CharField(max_length=32, blank=True, default="")
+    priority = models.CharField(max_length=8, blank=True, default="")
+    # campaign / product / delivery / chat / system — from data["type"].
+    source = models.CharField(max_length=24, blank=True, default="system", db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["-created_at"], name="push_outbox_recent")]

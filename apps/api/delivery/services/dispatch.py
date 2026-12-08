@@ -22,7 +22,7 @@ from django.utils import timezone
 
 from core import settings_service
 from core.exceptions import ApiError
-from core.integrations import google_maps
+from core.integrations import maps
 from notifications.realtime import broadcast
 
 from .. import state
@@ -116,7 +116,7 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     # ~20 m apart, so comparing consecutive updates would never cross the thresholds.
     last = RiderLocationPing.objects.filter(rider=rider).order_by("-recorded_at").only("recorded_at", "location", "job_id").first()
     job_id = jobs[0].id if jobs else None
-    moved = google_maps.haversine_m((last.location.y, last.location.x), (lat, lng)) if last else 1e9
+    moved = maps.haversine_m((last.location.y, last.location.x), (lat, lng)) if last else 1e9
     if last is None or last.job_id != job_id or abs((at - last.recorded_at).total_seconds()) >= PING_SAMPLE_SECONDS or moved >= PING_SAMPLE_METERS:
         RiderLocationPing.objects.create(rider=rider, job=jobs[0] if jobs else None, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at)
     payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "at": at.isoformat()}
@@ -142,14 +142,14 @@ def _refresh_eta(job: DeliveryJob, lat: float, lng: float) -> None:
     target = job.pickup if to_store else job.dropoff
     leg = "to_store" if to_store else "to_client"
     now = timezone.now()
-    straight = google_maps.haversine_m((lat, lng), (target.y, target.x))
+    straight = maps.haversine_m((lat, lng), (target.y, target.x))
     stale = not job.eta_updated_at or (now - job.eta_updated_at).total_seconds() > 45 or job.route_leg != leg
     if stale:
-        rt = google_maps.route((lat, lng), (target.y, target.x))
+        rt = maps.get().route((lat, lng), (target.y, target.x))
         job.eta_seconds, job.route_polyline = rt["durationSeconds"], rt["polyline"]
     else:
         # Between Routes calls, scale the last ETA by remaining straight-line distance.
-        job.eta_seconds = max(30, int(straight * google_maps.DETOUR_FACTOR / 6.5)) if not job.eta_seconds else min(job.eta_seconds, max(30, int(straight * google_maps.DETOUR_FACTOR / 6.0)))
+        job.eta_seconds = max(30, int(straight * maps.DETOUR_FACTOR / 6.5)) if not job.eta_seconds else min(job.eta_seconds, max(30, int(straight * maps.DETOUR_FACTOR / 6.0)))
     job.route_leg = leg
     job.eta_updated_at = now if stale else job.eta_updated_at
     fields = ["eta_seconds", "route_polyline", "route_leg", "eta_updated_at"]
@@ -210,7 +210,7 @@ def create_job(order) -> DeliveryJob:
         return existing
     pricing = settings_service.get("delivery.pricing")
     if order.destination is not None:
-        dist = order.distance_m or int(google_maps.haversine_m((order.store.location.y, order.store.location.x), (order.destination.y, order.destination.x)) * google_maps.DETOUR_FACTOR)
+        dist = order.distance_m or int(maps.haversine_m((order.store.location.y, order.store.location.x), (order.destination.y, order.destination.x)) * maps.DETOUR_FACTOR)
         dropoff = order.destination
     else:
         # Manual delivery details without GPS: no coordinates to route to. The store stands in as the job's point
@@ -396,7 +396,7 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
             raise ApiError("That PIN doesn't match. Ask the customer to check their app.", status_code=400, code="pin_invalid", details={"attemptsRemaining": max(0, 5 - job.pin_attempts)})
     # Proximity check only when the customer gave real coordinates (manual orders without GPS have none).
     if to == "ARRIVED" and lat is not None and lng is not None and job.order.destination is not None:
-        dist = google_maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
+        dist = maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
         if dist > 600:
             raise ApiError.conflict("too_far", f"You're {dist / 1000:.1f} km from the drop-off. Get closer before marking arrived.")
     field = RIDER_STEPS.get(to)

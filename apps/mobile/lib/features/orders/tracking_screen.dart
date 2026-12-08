@@ -204,11 +204,10 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           top: context.safe.top + SwSpace.s2,
           left: SwSpace.s4,
           right: SwSpace.s4,
-          child: Row(children: [
+          // spaceBetween + a loose Flexible: the pill stays centred but shrinks ("updating…" ellipsizes) on 360-wide phones at large text.
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             SwIconButton(icon: Ic.arrowLeft, semanticLabel: s('common.back'), filled: true, onPressed: () => context.canPop() ? context.pop() : context.go('/orders')),
-            const Spacer(),
-            _TopPill(o: o, stale: stale),
-            const Spacer(),
+            Flexible(child: Padding(padding: const EdgeInsets.symmetric(horizontal: SwSpace.s2), child: _TopPill(o: o, stale: stale))),
             if (o.strN('shareToken') != null && phase != TrackPhase.delivered && phase != TrackPhase.closed)
               SwIconButton(icon: Ic.share2, semanticLabel: s('track.shareLink'), filled: true, onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: '$apiUrl/v1/track/${o.str('shareToken')}'));
@@ -373,7 +372,7 @@ class _TopPill extends ConsumerWidget {
           const SizedBox(width: SwSpace.s2),
           const ALoader(size: ALoaderSize.xs),
           const SizedBox(width: 4),
-          Text(s('common.updating'), style: context.type.caption.copyWith(color: c.muted)),
+          Flexible(child: Text(s('common.updating'), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption.copyWith(color: c.muted))),
         ],
       ]),
     );

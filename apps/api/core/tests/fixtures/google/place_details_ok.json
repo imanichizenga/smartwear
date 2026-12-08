@@ -1,0 +1,46 @@
+{
+ "id": "ChIJmlimaniEXAMPLE",
+ "formattedAddress": "Sam Nujoma Rd, Dar es Salaam, Tanzania",
+ "shortFormattedAddress": "Sam Nujoma Rd, Dar es Salaam",
+ "location": {
+  "latitude": -6.7724,
+  "longitude": 39.2234
+ },
+ "plusCode": {
+  "globalCode": "6G5X66HF+29",
+  "compoundCode": "66HF+29 Dar es Salaam, Tanzania"
+ },
+ "displayName": {
+  "text": "Mlimani City",
+  "languageCode": "en"
+ },
+ "addressComponents": [
+  {
+   "longText": "Sam Nujoma Road",
+   "shortText": "Sam Nujoma Rd",
+   "types": [
+    "route"
+   ],
+   "languageCode": "en"
+  },
+  {
+   "longText": "Mlimani",
+   "shortText": "Mlimani",
+   "types": [
+    "sublocality_level_1",
+    "sublocality",
+    "political"
+   ],
+   "languageCode": "en"
+  },
+  {
+   "longText": "Dar es Salaam",
+   "shortText": "Dar es Salaam",
+   "types": [
+    "locality",
+    "political"
+   ],
+   "languageCode": "en"
+  }
+ ]
+}

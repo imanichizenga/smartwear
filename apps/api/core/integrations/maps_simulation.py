@@ -1,0 +1,203 @@
+"""
+maps.provider = "simulation" — the same functions and return shapes as `google_maps.py`, with no network and no key.
+
+* Places: a bundled gazetteer of real Dar es Salaam places (`core/fixtures/dar_places.json`), fuzzy prefix
+  search biased by distance from the caller.
+* Reverse geocode: the nearest gazetteer place plus a Plus Code (via `google_maps.offline_place`).
+* Routes: a believable road-like line — the straight line split into 25–40 m steps with a gentle, deterministic
+  curve — as an encoded polyline; distance = 1.3 × straight line, duration from the travel-mode speed preset.
+
+Used for development, CI and demos before real keys exist; Admin → Settings → Google Maps switches to Google.
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import math
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from core import settings_service
+from core.exceptions import ApiError
+
+from . import polyline
+from .google_maps import haversine_m, is_plus_code, offline_place, plus_code
+
+ROUTE_FACTOR = 1.3
+# City speeds (km/h) per Routes travel mode — a motorbike threads Dar traffic faster than a car.
+SPEED_KMH = {"TWO_WHEELER": 28.0, "DRIVE": 22.0, "BICYCLE": 14.0, "WALK": 4.8}
+_FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "dar_places.json"
+_OLC = "23456789CFGHJMPQRVWX"
+
+
+def configured() -> bool:
+    return True
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]+", " ", s).strip()
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"\s+", "-", _norm(name))
+
+
+@lru_cache(maxsize=1)
+def places() -> tuple[dict[str, Any], ...]:
+    raw = json.loads(_FIXTURE.read_text())["places"]
+    return tuple({"id": f"sim:{_slug(n)}", "name": n, "area": a, "lat": la, "lng": ln, "norm": _norm(n), "words": _norm(n).split()} for n, a, la, ln in raw)
+
+
+def _by_id(place_id: str) -> dict[str, Any] | None:
+    return next((p for p in places() if p["id"] == place_id), None)
+
+
+def _match_rank(q: str, p: dict[str, Any]) -> tuple[int, list[dict[str, int]]] | None:
+    """0 name prefix · 1 word prefix · 2 area prefix · 3 substring · 4 fuzzy; with highlight offsets into the name."""
+    name = p["norm"]
+    if name.startswith(q):
+        return 0, [{"start": 0, "end": len(q)}]
+    idx = name.find(" " + q)
+    if idx >= 0:
+        return 1, [{"start": idx + 1, "end": idx + 1 + len(q)}]
+    if _norm(p["area"]).startswith(q):
+        return 2, []
+    idx = name.find(q)
+    if idx >= 0 and len(q) >= 3:
+        return 3, [{"start": idx, "end": idx + len(q)}]
+    if len(q) >= 4 and any(difflib.SequenceMatcher(None, q, w[: len(q) + 1]).ratio() >= 0.75 for w in p["words"]):
+        return 4, []
+    return None
+
+
+def autocomplete(text: str, *, session_token: str, lat: float | None, lng: float | None, language: str = "en") -> list[dict[str, Any]]:
+    q = _norm(text[:120])
+    if len(q) < 2:
+        return []
+    hits = []
+    for p in places():
+        m = _match_rank(q, p)
+        if m is None:
+            continue
+        d = haversine_m((lat, lng), (p["lat"], p["lng"])) if lat is not None and lng is not None else None
+        # Distance bias: within the same match quality, nearer places first (1 rank ≈ 8 km).
+        score = m[0] + (min(d, 40000) / 8000 if d is not None else 0)
+        hits.append((score, p, m[1], d))
+    hits.sort(key=lambda h: (h[0], h[1]["name"]))
+    return [
+        {"placeId": p["id"], "primary": p["name"], "secondary": f"{p['area']}, Dar es Salaam", "matches": matches, "distanceMeters": int(d) if d is not None else None, "types": ["point_of_interest", "simulation"]}
+        for _s, p, matches, d in hits[:5]
+    ]
+
+
+def place_details(place_id: str, *, session_token: str | None, language: str = "en") -> dict[str, Any]:
+    p = _by_id(place_id)
+    if p is None:
+        raise ApiError.not_found("Place")
+    return {"placeId": p["id"], "name": p["name"], "address": f"{p['name']}, {p['area']}", "lat": p["lat"], "lng": p["lng"], "plusCode": plus_code(p["lat"], p["lng"]), "area": p["area"]}
+
+
+def nearest(lat: float, lng: float) -> tuple[dict[str, Any], float]:
+    best = min(places(), key=lambda p: haversine_m((lat, lng), (p["lat"], p["lng"])))
+    return best, haversine_m((lat, lng), (best["lat"], best["lng"]))
+
+
+def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, Any]:
+    p, d = nearest(lat, lng)
+    off = offline_place(lat, lng)
+    if d <= 2500:
+        near = "Karibu na" if language == "sw" else "Near"
+        address = p["name"] if d <= 60 else f"{near} {p['name']}"
+        return {"lat": lat, "lng": lng, "address": address, "area": p["area"], "plusCode": off["plusCode"], "placeId": p["id"] if d <= 60 else ""}
+    return off
+
+
+def _olc_decode(code: str) -> tuple[float, float, float]:
+    """Full Plus Code → (lat, lng, cell size in degrees) at the cell centre."""
+    digits = code.upper().replace("+", "").rstrip("0")
+    lat = lng = 0.0
+    res = 20.0
+    for i in range(0, min(len(digits), 10), 2):
+        lat += _OLC.index(digits[i]) * res
+        lng += _OLC.index(digits[i + 1]) * res if i + 1 < len(digits) else 0
+        last = res
+        res /= 20.0
+    return lat - 90 + last / 2, lng - 180 + last / 2, last
+
+
+def plus_code_to_point(text: str, ref: tuple[float, float]) -> tuple[float, float] | None:
+    code = text.strip().split()[0].upper()
+    head = code.split("+")[0]
+    try:
+        if len(head) >= 8:
+            lat, lng, _ = _olc_decode(code)
+            return lat, lng
+        # Short code (e.g. "6672+GW Dar es Salaam"): borrow the missing prefix from the reference point.
+        pad = 8 - len(head)
+        full = plus_code(*ref)[:pad] + code
+        lat, lng, _ = _olc_decode(full)
+        span = 20.0 / 20 ** (pad // 2 - 1) if pad else 0  # cell size of the last borrowed pair
+        if span:
+            if lat - ref[0] > span / 2:
+                lat -= span
+            elif ref[0] - lat > span / 2:
+                lat += span
+            if lng - ref[1] > span / 2:
+                lng -= span
+            elif ref[1] - lng > span / 2:
+                lng += span
+        return lat, lng
+    except (ValueError, IndexError, UnboundLocalError):
+        return None
+
+
+def geocode_text(text: str, *, lat: float | None = None, lng: float | None = None, language: str = "en") -> dict[str, Any] | None:
+    text = text.strip()
+    if is_plus_code(text):
+        pt = plus_code_to_point(text, (lat, lng) if lat is not None and lng is not None else (-6.7924, 39.2083))
+        if pt is None:
+            return None
+        rev = reverse_geocode(pt[0], pt[1], language)
+        return {"placeId": "", "name": text, "address": rev["address"], "lat": pt[0], "lng": pt[1], "area": rev["area"], "plusCode": plus_code(*pt)}
+    hits = autocomplete(text, session_token="", lat=lat, lng=lng, language=language)
+    if not hits:
+        return None
+    d = place_details(hits[0]["placeId"], session_token=None, language=language)
+    return {**d, "name": text}
+
+
+def _road_like(a: tuple[float, float], b: tuple[float, float]) -> list[tuple[float, float]]:
+    """Straight line in 25–40 m steps with a gentle deterministic bow plus a faint wiggle — reads as a road."""
+    dist = haversine_m(a, b)
+    if dist < 1:
+        return [a, b]
+    seed = int(hashlib.sha1(f"{a[0]:.5f},{a[1]:.5f}>{b[0]:.5f},{b[1]:.5f}".encode(), usedforsecurity=False).hexdigest()[:8], 16)
+    step = 25 + seed % 16  # 25–40 m
+    n = max(2, math.ceil(dist / step))
+    side = 1 if seed & 1 else -1
+    bow = side * min(0.08, 120 / dist + 0.03)  # fraction of the length; gentler on long trips
+    wiggle = 0.006 * (1 + (seed >> 4) % 3)
+    k = 2 + (seed >> 8) % 3
+    # Perpendicular in degree space, corrected for longitude shrink at this latitude.
+    coslat = math.cos(math.radians((a[0] + b[0]) / 2))
+    dy, dx = b[0] - a[0], (b[1] - a[1]) * coslat
+    px, py = -dy, dx
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        off = bow * math.sin(math.pi * t) + wiggle * math.sin(k * math.pi * t) * math.sin(math.pi * t)
+        out.append((a[0] + dy * t + py * off, a[1] + (dx * t + px * off) / coslat))
+    return out
+
+
+def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str | None = None, cache: bool = True) -> dict[str, Any]:
+    mode = mode or settings_service.get("maps.google").routesTravelMode
+    pts = _road_like(origin, dest)
+    distance = haversine_m(origin, dest) * ROUTE_FACTOR
+    speed = SPEED_KMH.get(mode, SPEED_KMH["TWO_WHEELER"]) / 3.6
+    return {"distanceMeters": int(distance), "durationSeconds": max(30, int(distance / speed)) if distance > 5 else 0, "polyline": polyline.encode(pts), "source": "simulation", "mode": mode}

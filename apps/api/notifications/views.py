@@ -389,3 +389,44 @@ class AdminPushTokenStatusView(APIView):
 
     def get(self, request):
         return Response({"devices": PushToken.objects.filter(admin=request.user.admin, disabled_at__isnull=True).count()})
+
+
+# ================================================================ push sandbox outbox
+def outbox_out(o) -> dict:
+    who = o.user or o.admin
+    return {
+        "id": str(o.id), "createdAt": o.created_at.isoformat(), "platform": o.platform, "provider": o.provider, "source": o.source,
+        "title": o.title, "body": o.body, "image": o.image or None, "deepLink": o.deep_link or None, "data": o.data, "channel": o.channel,
+        "priority": o.priority,
+        "recipient": {"kind": "admin" if o.admin_id else "customer", "id": str(who.id), "name": getattr(who, "display_name", None) or getattr(who, "name", "") or "", "phone": getattr(who, "phone", None)} if who else None,
+    }
+
+
+class AdminPushOutboxView(APIView):
+    """Push provider = sandbox: what would have been sent (newest first). ?source=campaign|product|delivery|chat|system"""
+
+    permission_classes = [AdminPerm("marketing.manage")]
+
+    def get(self, request):
+        from core import settings_service
+
+        from .models import PushOutbox
+
+        cursor, limit = page_params(request, 30, 100)
+        qs = PushOutbox.objects.select_related("user", "admin")
+        if request.query_params.get("source"):
+            qs = qs.filter(source=request.query_params["source"])
+        if request.query_params.get("q"):
+            q = request.query_params["q"]
+            qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q) | Q(user__phone__icontains=q) | Q(user__name__icontains=q))
+        rows, nxt = keyset(qs, ["-created_at", "-id"], cursor, limit)
+        return Response({"items": [outbox_out(o) for o in rows], "nextCursor": nxt, "sandbox": settings_service.get("push").provider == "sandbox", "total": PushOutbox.objects.count()})
+
+    def delete(self, request):
+        from core.audit import audit
+
+        from .models import PushOutbox
+
+        n, _ = PushOutbox.objects.all().delete()
+        audit("push.outbox.clear", "push_outbox", "*", request=request, meta={"deleted": n})
+        return Response({"deleted": n})

@@ -129,11 +129,13 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     section: 'Integrations',
     description: 'Place search, geocoding and routes are proxied through the API with this server key. The app binary only holds a display-only key.',
     layout: [
+      { title: 'Provider', description: 'Simulation works with no key: real Dar es Salaam places, believable routes, nothing billed. Add the server key, save, then Test connection — when every check passes the provider switches to Google by itself.', fields: ['provider'] },
       { title: 'Keys', fields: ['serverApiKey', 'browserApiKey', 'mapId'] },
       { title: 'Search & routing', fields: ['regionCode', 'language', 'autocompleteRadiusMeters', 'routesTravelMode', 'routeCacheSeconds'] },
       { title: 'Map style', description: 'Google map style JSON for light and dark — the minimal silver look by default.', fields: ['mapStyleLight', 'mapStyleDark'] },
     ],
     fields: {
+      provider: { label: 'Maps provider', options: { simulation: 'Simulation — fake places and straight-ish routes (no key)', google: 'Google Maps Platform' } },
       serverApiKey: { label: 'Server API key', help: 'Restrict to Places API (New), Geocoding API and Routes API, by server IP.' },
       browserApiKey: { label: 'Admin map key', help: 'Maps JavaScript API, restricted to your admin domain.' },
       mapId: { label: 'Map ID', help: 'Brand styling for admin maps. Without it the admin uses Google’s demo Map ID (default Google colours). In Cloud Console → Map management, create a JavaScript vector Map ID and attach a style made from the Light/Dark JSON below.' },
@@ -145,18 +147,19 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       mapStyleLight: { label: 'Light style JSON', json: true },
       mapStyleDark: { label: 'Dark style JSON', json: true },
     },
-    test: { label: 'Makes a Geocoding, Places Autocomplete and Routes call and reports which APIs are enabled.' },
+    test: { label: 'Makes a Geocoding, Places Autocomplete and Routes call and reports which APIs are enabled. Passing switches the provider from simulation to Google.' },
   },
   push: {
     title: 'Push notifications',
     section: 'Integrations',
     description: 'Order milestones, rider alerts and campaigns. The SmartWear apps receive push through Firebase Cloud Messaging on Android and iPhone.',
     layout: [
+      { title: 'Sending', description: 'Sandbox sends nothing: every notification is written to Marketing → Push outbox with a phone preview, so campaigns, product pushes and delivery alerts can be checked before real credentials exist.', fields: ['provider'] },
       { title: 'Firebase Cloud Messaging', description: 'Firebase console → Project settings → Service accounts → Generate new private key. Paste the whole JSON file. For iPhones, also upload your APNs auth key in Firebase (Cloud Messaging tab).', fields: ['fcmServiceAccountJson'] },
-      { title: 'Legacy devices', description: 'Only for app builds that registered Expo or direct-APNs tokens. Each device is sent through the service that issued its token automatically.', fields: ['provider', 'expoAccessToken', 'apnsKeyP8', 'apnsKeyId', 'apnsTeamId', 'apnsBundleId', 'apnsSandbox'] },
+      { title: 'Legacy devices', description: 'Only for app builds that registered Expo or direct-APNs tokens. Each device is sent through the service that issued its token automatically.', fields: ['expoAccessToken', 'apnsKeyP8', 'apnsKeyId', 'apnsTeamId', 'apnsBundleId', 'apnsSandbox'] },
     ],
     fields: {
-      provider: { label: 'Legacy provider', options: { expo: 'Expo Push', fcm_apns: 'Direct APNs' } },
+      provider: { label: 'Mode', options: { sandbox: 'Sandbox — write to the Push outbox, send nothing', expo: 'Live — FCM, plus Expo Push for legacy tokens', fcm_apns: 'Live — FCM, plus direct APNs for legacy tokens' } },
       expoAccessToken: { label: 'Expo access token' },
       fcmServiceAccountJson: { label: 'FCM service account JSON', multiline: true },
       apnsKeyP8: { label: 'APNs key (.p8)', multiline: true },
@@ -165,7 +168,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       apnsBundleId: { label: 'Bundle ID' },
       apnsSandbox: { label: 'APNs sandbox' },
     },
-    test: { label: 'Sends a test notification to your own registered devices.' },
+    test: { label: 'Sends a test notification to your own registered devices (in sandbox: writes one to the Push outbox).' },
   },
   payments: {
     title: 'Payments',

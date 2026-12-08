@@ -7,6 +7,8 @@ urlpatterns = [
     path("ready", v.ReadyView.as_view()),
     path("v1/config/public", v.PublicConfigView.as_view()),
     path("v1/admin/maps/config", v.AdminMapsConfigView.as_view()),
+    path("v1/telemetry/map", v.MapTelemetryView.as_view()),
+    path("v1/admin/telemetry/map", v.AdminMapTelemetryView.as_view()),
     path("v1/admin/settings", v.SettingsGroupsView.as_view()),
     path("v1/admin/settings/status", v.IntegrationStatusView.as_view()),
     path("v1/admin/settings/<str:group>", v.SettingsGroupView.as_view()),

@@ -19,7 +19,7 @@ from core import ratelimit, settings_service
 from core.audit import audit, client_ip
 from core.exceptions import ApiError
 from core.idempotency import idempotent
-from core.integrations import google_maps
+from core.integrations import maps
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
 
@@ -238,7 +238,7 @@ class PlacesView(APIView):
             make_default = bool(d.get("isDefault")) or first
             if make_default:
                 SavedPlace.objects.filter(user=user, is_default=True).update(is_default=False)
-            p = SavedPlace.objects.create(user=user, kind=kind, label=(d.get("label") or "")[:60], address=(d.get("address") or google_maps.offline_place(lat, lng)["address"])[:240], area=(d.get("area") or "")[:80], landmark_note=(d.get("landmarkNote") or "")[:120], location=Point(lng, lat, srid=4326), place_id=(d.get("placeId") or "")[:300], plus_code=(d.get("plusCode") or "")[:32], is_default=make_default)
+            p = SavedPlace.objects.create(user=user, kind=kind, label=(d.get("label") or "")[:60], address=(d.get("address") or maps.offline_place(lat, lng)["address"])[:240], area=(d.get("area") or "")[:80], landmark_note=(d.get("landmarkNote") or "")[:120], location=Point(lng, lat, srid=4326), place_id=(d.get("placeId") or "")[:300], plus_code=(d.get("plusCode") or "")[:32], is_default=make_default)
         return Response(place_out(p), status=201)
 
 
@@ -292,10 +292,10 @@ class PlaceAutocompleteView(APIView):
         token = q.get("session") or str(uuid.uuid4())
         lat = float(q["lat"]) if q.get("lat") else None
         lng = float(q["lng"]) if q.get("lng") else None
-        if google_maps.is_plus_code(text):
-            hit = google_maps.geocode_text(text, lat=lat, lng=lng, language=locale_of(request))
+        if maps.is_plus_code(text):
+            hit = maps.get().geocode_text(text, lat=lat, lng=lng, language=locale_of(request))
             return Response({"session": token, "items": [{"placeId": hit["placeId"], "primary": text.upper(), "secondary": hit["address"], "matches": [], "location": {"lat": hit["lat"], "lng": hit["lng"]}, "kind": "plus_code"}] if hit else []})
-        items = google_maps.autocomplete(text, session_token=token, lat=lat, lng=lng, language=locale_of(request))
+        items = maps.get().autocomplete(text, session_token=token, lat=lat, lng=lng, language=locale_of(request))
         return Response({"session": token, "items": items})
 
 
@@ -304,7 +304,7 @@ class PlaceDetailsView(APIView):
 
     def get(self, request, place_id: str):
         _maps_rate(request)
-        return Response(google_maps.place_details(place_id, session_token=request.query_params.get("session"), language=locale_of(request)))
+        return Response(maps.get().place_details(place_id, session_token=request.query_params.get("session"), language=locale_of(request)))
 
 
 class ReverseGeocodeView(APIView):
@@ -313,12 +313,13 @@ class ReverseGeocodeView(APIView):
     def get(self, request):
         _maps_rate(request)
         lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
-        if not google_maps.configured():
-            return Response({**google_maps.offline_place(lat, lng), "offline": True})
+        provider = maps.get()
+        if not provider.configured():
+            return Response({**maps.offline_place(lat, lng), "offline": True})
         try:
-            return Response(google_maps.reverse_geocode(lat, lng, locale_of(request)))
+            return Response(provider.reverse_geocode(lat, lng, locale_of(request)))
         except ApiError:
-            return Response({**google_maps.offline_place(lat, lng), "offline": True})
+            return Response({**maps.offline_place(lat, lng), "offline": True})
 
 
 class MapsClientConfigView(APIView):
@@ -329,7 +330,7 @@ class MapsClientConfigView(APIView):
 
     def get(self, request):
         m = settings_service.get("maps.google")
-        resp = Response({"browserApiKey": m.browserApiKey or None, "mapId": m.mapId or None, "regionCode": m.regionCode, "language": m.language})
+        resp = Response({"browserApiKey": m.browserApiKey or None, "mapId": m.mapId or None, "regionCode": m.regionCode, "language": m.language, "provider": m.provider})
         resp["Cache-Control"] = "public, max-age=300"
         return resp
 
@@ -768,7 +769,7 @@ class DeliveryEstimateView(APIView):
         cur = settings_service.get("delivery.pricing").currency
         if store is None:
             return Response({"available": False, "storeName": None, "minMinutes": None, "maxMinutes": None, "arrivesBy": None, "fee": None, "currency": cur})
-        route = google_maps.route((store.location.y, store.location.x), (lat, lng))
+        route = maps.get().route((store.location.y, store.location.x), (lat, lng))
         opt = next((o for o in settings_service.get("delivery.pricing").options if o.enabled and o.kind != "pickup"), None)
         if opt is None:
             return Response({"available": False, "currency": cur})

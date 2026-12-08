@@ -1,6 +1,6 @@
 import {
   AtSign, BarChart3, Boxes, ClipboardList, FolderTree, Gauge, Home, Image as ImageIcon, LayoutGrid, Map, MapPin, Megaphone, MessageCircle, Package,
-  RotateCcw, Ruler, ScrollText, Settings, Star, Store, Tag, Ticket, Users, UsersRound, Bike, HandCoins, Wallet, type LucideIcon,
+  RotateCcw, Ruler, ScrollText, Settings, Star, Store, Tag, Ticket, Users, UsersRound, Bike, HandCoins, Wallet, BellRing, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -59,6 +59,7 @@ export const NAV: NavGroup[] = [
       { href: '/marketing/social', label: 'Social', icon: AtSign, perm: 'marketing.manage', keywords: 'instagram facebook whatsapp status reels posts review', badge: 'socialReview' },
       { href: '/marketing/promos', label: 'Promo codes', icon: Ticket, perm: 'marketing.manage', keywords: 'discounts coupons' },
       { href: '/marketing/campaigns', label: 'Campaigns', icon: Megaphone, perm: 'marketing.manage', keywords: 'push sms' },
+      { href: '/marketing/push-outbox', label: 'Push outbox', icon: BellRing, perm: 'marketing.manage', keywords: 'sandbox notifications preview test push' },
     ],
   },
   { label: 'Insights', items: [{ href: '/reports', label: 'Reports', icon: BarChart3, perm: 'reports.view' }] },

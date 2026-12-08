@@ -1,0 +1,19 @@
+{
+ "error": {
+  "code": 429,
+  "message": "Quota exceeded for quota metric 'Compute Routes requests' and limit 'Compute Routes requests per minute' of service 'routes.googleapis.com' for consumer 'project_number:123456789012'.",
+  "status": "RESOURCE_EXHAUSTED",
+  "details": [
+   {
+    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    "reason": "RATE_LIMIT_EXCEEDED",
+    "domain": "googleapis.com",
+    "metadata": {
+     "service": "routes.googleapis.com",
+     "quota_metric": "routes.googleapis.com/compute_routes_requests",
+     "quota_limit": "ComputeRoutesRequestsPerMinutePerProject"
+    }
+   }
+  ]
+ }
+}

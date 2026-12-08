@@ -1,0 +1,102 @@
+'use client';
+
+import 'leaflet/dist/leaflet.css';
+import { useEffect, useRef, useState } from 'react';
+import type * as Leaflet from 'leaflet';
+import { Minus, Plus, Scan } from 'lucide-react';
+import { boundsOf, type LatLng } from '@/lib/geo';
+import { reportAdminMapLoad } from './map-telemetry';
+import { DAR, SchematicPin, toPath, type LiveMapProps } from './live-map';
+
+/**
+ * Development fallback while maps.provider = "simulation" (non-production builds only — OSM tile usage policy):
+ * OpenStreetMap streets toned to the brand silver/dark styles, with the exact same zones, routes and live pins as
+ * the Google and plan renderers drawn through Leaflet's projection.
+ */
+export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, onMapClick, center = DAR, dark }: LiveMapProps & { dark: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // The map lives in state (not a ref) so overlays can project through it during render.
+  const [map, setMap] = useState<Leaflet.Map | null>(null);
+  const [, setFrame] = useState(0);
+  const click = useRef(onMapClick);
+  useEffect(() => {
+    click.current = onMapClick;
+  }, [onMapClick]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let m: Leaflet.Map | null = null;
+    void import('leaflet').then((L) => {
+      if (cancelled || !box.current) return;
+      m = L.map(box.current, { zoomControl: false, center, zoom: 13, zoomSnap: 0.25 });
+      m.attributionControl.setPrefix(false);
+      const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', crossOrigin: true });
+      tiles.once('load', () => reportAdminMapLoad('ready', 'leaflet'));
+      tiles.once('tileerror', () => reportAdminMapLoad('failed', 'leaflet', 'OpenStreetMap tiles could not be loaded'));
+      tiles.addTo(m);
+      m.on('move zoom resize viewreset', () => setFrame((n) => n + 1));
+      m.on('click', (e: Leaflet.LeafletMouseEvent) => click.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
+      setMap(m);
+    });
+    return () => {
+      cancelled = true;
+      m?.remove();
+      setMap(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fit = () => {
+    const m = map;
+    if (!m) return;
+    const pts = [...markers.map((x) => x.position), ...routes.flatMap((r) => toPath(r.path)), ...zones.flatMap((z) => z.polygon.map(([lng, lat]) => ({ lat, lng })))];
+    const b = boundsOf(pts);
+    if (!b) return;
+    if (pts.length === 1) m.setView(pts[0]!, 15);
+    else m.fitBounds([[b.s, b.w], [b.n, b.e]], { padding: [64, 64], maxZoom: 16 });
+  };
+  useEffect(fit, [map, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const project = (p: LatLng) => {
+    const pt = map!.latLngToContainerPoint([p.lat, p.lng]);
+    return { x: pt.x, y: pt.y };
+  };
+  // `isolate`: Leaflet's panes use z-index 400–1000; keep them inside the map so drawers and popovers stay on top.
+  return (
+    <div className="absolute inset-0 isolate">
+      <div ref={box} className={`sw-osm absolute inset-0 bg-canvas ${dark ? 'sw-osm-dark' : ''}`} />
+      {map && (
+        <>
+          <svg className="pointer-events-none absolute inset-0 z-[401] h-full w-full" aria-hidden>
+            {zones.map((z) => (
+              <polygon key={z.id} points={z.polygon.map(([lng, lat]) => { const p = project({ lat, lng }); return `${p.x},${p.y}`; }).join(' ')} fill={z.color} fillOpacity={0.08} stroke={z.color} strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" />
+            ))}
+            {routes.map((r) => {
+              const pts = toPath(r.path).map(project);
+              if (pts.length < 2) return null;
+              const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+              return r.dashed ? (
+                <path key={r.id} d={d} fill="none" stroke="var(--sw-map-route-secondary)" strokeWidth={2.5} strokeDasharray="2 7" strokeLinecap="round" />
+              ) : (
+                <g key={r.id}>
+                  <path d={d} fill="none" stroke="var(--sw-surface)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+                  <path d={d} fill="none" stroke={r.tone === 'secondary' ? 'var(--sw-map-route-secondary)' : 'var(--sw-map-route)'} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              );
+            })}
+          </svg>
+          <div className="pointer-events-none absolute inset-0 z-[402] [&>*]:pointer-events-auto">
+            {markers.map((m) => (
+              <SchematicPin key={m.id} m={m} project={project} />
+            ))}
+          </div>
+          <div className="absolute bottom-8 right-3 z-[403] flex flex-col overflow-hidden rounded-sm border border-hairline bg-surface shadow-floating">
+            <button type="button" aria-label="Zoom in" onClick={() => map.zoomIn()} className="flex size-9 items-center justify-center hover:bg-ink/5"><Plus className="size-4" strokeWidth={1.5} /></button>
+            <button type="button" aria-label="Zoom out" onClick={() => map.zoomOut()} className="flex size-9 items-center justify-center border-t border-hairline hover:bg-ink/5"><Minus className="size-4" strokeWidth={1.5} /></button>
+            <button type="button" aria-label="Fit everything" onClick={fit} className="flex size-9 items-center justify-center border-t border-hairline hover:bg-ink/5"><Scan className="size-4" strokeWidth={1.5} /></button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,67 @@
+{
+ "plus_code": {
+  "compound_code": "6672+GW Dar es Salaam, Tanzania",
+  "global_code": "6GFP6672+GW"
+ },
+ "results": [
+  {
+   "address_components": [
+    {
+     "long_name": "Ali Hassan Mwinyi Road",
+     "short_name": "Ali Hassan Mwinyi Rd",
+     "types": [
+      "route"
+     ]
+    },
+    {
+     "long_name": "Mikocheni",
+     "short_name": "Mikocheni",
+     "types": [
+      "political",
+      "sublocality",
+      "sublocality_level_1"
+     ]
+    },
+    {
+     "long_name": "Dar es Salaam",
+     "short_name": "Dar es Salaam",
+     "types": [
+      "locality",
+      "political"
+     ]
+    },
+    {
+     "long_name": "Tanzania",
+     "short_name": "TZ",
+     "types": [
+      "country",
+      "political"
+     ]
+    }
+   ],
+   "formatted_address": "Ali Hassan Mwinyi Rd, Mikocheni, Dar es Salaam, Tanzania",
+   "geometry": {
+    "location": {
+     "lat": -6.77,
+     "lng": 39.242
+    },
+    "location_type": "GEOMETRIC_CENTER",
+    "viewport": {
+     "northeast": {
+      "lat": -6.7686,
+      "lng": 39.2433
+     },
+     "southwest": {
+      "lat": -6.7713,
+      "lng": 39.2406
+     }
+    }
+   },
+   "place_id": "ChIJx8kV0nNNXBgR0mEXAMPLE01",
+   "types": [
+    "route"
+   ]
+  }
+ ],
+ "status": "OK"
+}

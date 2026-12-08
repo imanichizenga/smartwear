@@ -15,6 +15,7 @@ import { fmtAgo } from '@/lib/format';
 import { SETTINGS_META } from '@/lib/settings-meta';
 import { BrandVersionPanel } from './brand-version';
 import { MetaPanel } from './meta-panel';
+import { MapsPanel, PushPanel } from './provider-panels';
 import { SchemaForm, type JsonSchema, type SecretState } from './schema-form';
 
 type Obj = Record<string, never>;
@@ -116,6 +117,8 @@ export function SettingsEditor({ group, initial, integration, currency }: { grou
         <fieldset disabled={!canManage} className="min-w-0">
           {group === 'branding' && <BrandVersionPanel value={value} onChange={setValue} />}
           {(group === 'meta' || group === 'social.instagram' || group === 'social.whatsapp') && <MetaPanel group={group} value={saved.value} dirty={dirty} />}
+          {group === 'maps.google' && <MapsPanel value={saved.value} />}
+          {group === 'push' && <PushPanel value={saved.value} />}
           <SchemaForm group={group} schema={initial.schema} value={value as Obj} onChange={setValue} meta={meta} secrets={saved.secrets} canReveal={canReveal} currency={currency} />
         </fieldset>
         {testable && (

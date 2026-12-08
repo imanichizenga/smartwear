@@ -127,41 +127,67 @@ def test_google_auth(params: dict) -> dict:
     return _result(checks)
 
 
-def test_maps(params: dict) -> dict:
+def test_maps(params: dict, admin=None) -> dict:
+    """Geocoding, Places (New) and Routes with the saved server key. Every failure becomes one human sentence
+    (google_maps.explain). With no key the simulation provider is checked instead; once every Google check passes,
+    the provider switches from simulation to Google."""
+    from . import google_maps, maps_simulation
+    from .google_maps import _json, _rpc_error, explain
+
     cfg = settings_service.get("maps.google")
     if not cfg.serverApiKey:
-        return _result([_check("Server key", False, "Not configured — enter the server API key")])
+        sim = maps_simulation.route((-6.7924, 39.2083), (-6.7735, 39.2695))
+        return _result([
+            _check("Simulation provider", cfg.provider == "simulation", f"Active — {len(maps_simulation.places())} Dar es Salaam places, sample route {sim['distanceMeters'] / 1000:.1f} km" if cfg.provider == "simulation" else "Provider is Google but no key is saved — search will fail; switch Provider to Simulation or add the key", optional=cfg.provider == "simulation"),
+            _check("Server key", False, "Not configured — enter the server API key, save, then test again to switch from simulation to Google"),
+        ])
     checks = []
     lat, lng = -6.7924, 39.2083  # Dar es Salaam city centre
     with httpx.Client(timeout=10) as c:
         try:
-            r = c.get("https://maps.googleapis.com/maps/api/geocode/json", params={"latlng": f"{lat},{lng}", "key": cfg.serverApiKey})
-            d = r.json()
+            d = _json(c.get(google_maps.GEOCODE, params={"latlng": f"{lat},{lng}", "key": cfg.serverApiKey}))
             ok = d.get("status") == "OK"
-            checks.append(_check("Geocoding API", ok, d.get("results", [{}])[0].get("formatted_address", "") if ok else f"{d.get('status')}: {d.get('error_message', '')}"))
-        except (httpx.HTTPError, ValueError) as e:
-            checks.append(_check("Geocoding API", False, str(e)))
+            checks.append(_check("Geocoding API", ok, d.get("results", [{}])[0].get("formatted_address", "") if ok else explain("geocode", status=d.get("status"), message=d.get("error_message", ""))))
+        except httpx.HTTPError:
+            checks.append(_check("Geocoding API", False, explain("geocode", status="NETWORK")))
         try:
-            r = c.post("https://places.googleapis.com/v1/places:autocomplete", json={"input": "Mlimani City", "locationBias": {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": 20000.0}}, "includedRegionCodes": [cfg.regionCode]}, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "suggestions.placePrediction.text"})
-            d = r.json()
-            ok = r.is_success
-            checks.append(_check("Places API (New) — Autocomplete", ok, f"{len(d.get('suggestions', []))} suggestions" if ok else (d.get("error", {}) or {}).get("message", f"HTTP {r.status_code}")))
-        except (httpx.HTTPError, ValueError) as e:
-            checks.append(_check("Places API (New) — Autocomplete", False, str(e)))
+            r = c.post(f"{google_maps.PLACES}/places:autocomplete", json={"input": "Mlimani City", "locationBias": {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": 20000.0}}, "includedRegionCodes": [cfg.regionCode]}, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "suggestions.placePrediction.text"})
+            d = _json(r)
+            if r.is_success:
+                checks.append(_check("Places API (New) — Autocomplete", True, f"{len(d.get('suggestions', []))} suggestions"))
+            else:
+                st, msg, reason = _rpc_error(r, d)
+                checks.append(_check("Places API (New) — Autocomplete", False, explain("places", status=st, message=msg, reason=reason)))
+        except httpx.HTTPError:
+            checks.append(_check("Places API (New) — Autocomplete", False, explain("places", status="NETWORK")))
         try:
-            r = c.post("https://routes.googleapis.com/directions/v2:computeRoutes", json={"origin": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}, "destination": {"location": {"latLng": {"latitude": -6.7735, "longitude": 39.2695}}}, "travelMode": "DRIVE"}, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters"})
-            d = r.json()
-            ok = r.is_success and bool(d.get("routes"))
-            checks.append(_check("Routes API", ok, f"{d['routes'][0].get('distanceMeters', 0)} m, {d['routes'][0].get('duration')}" if ok else (d.get("error", {}) or {}).get("message", f"HTTP {r.status_code}")))
-        except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
-            checks.append(_check("Routes API", False, str(e)))
-    return _result(checks)
+            r = c.post(google_maps.ROUTES, json={"origin": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}, "destination": {"location": {"latLng": {"latitude": -6.7735, "longitude": 39.2695}}}, "travelMode": "DRIVE"}, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters"})
+            d = _json(r)
+            if r.is_success and d.get("routes"):
+                checks.append(_check("Routes API", True, f"{d['routes'][0].get('distanceMeters', 0)} m, {d['routes'][0].get('duration')}"))
+            elif r.is_success:
+                checks.append(_check("Routes API", False, "Routes API answered without a route for a known city trip — try again in a minute"))
+            else:
+                st, msg, reason = _rpc_error(r, d)
+                checks.append(_check("Routes API", False, explain("routes", status=st, message=msg, reason=reason)))
+        except httpx.HTTPError:
+            checks.append(_check("Routes API", False, explain("routes", status="NETWORK")))
+    result = _result(checks)
+    if result["ok"] and cfg.provider == "simulation":
+        settings_service.update("maps.google", {"provider": "google"}, admin=admin)
+        result["checks"].append(_check("Provider", True, "Switched from simulation to Google — search, addresses and routes now use your key"))
+    return result
 
 
 def test_push(params: dict, admin=None) -> dict:
     from notifications.push import send_to_admin
 
     cfg = settings_service.get("push")
+    if cfg.provider == "sandbox":
+        if admin is None:
+            return _result([_check("Sandbox", False, "Sign in as an admin to write a test message")])
+        r = send_to_admin(admin, "SmartWear test", "Push notifications are working (sandbox).", {"type": "system", "route": "/"})
+        return _result([_check("Sandbox", True, f"Nothing leaves the server — {r.get('outbox', 0)} test message(s) written to Admin → Marketing → Push outbox. Switch the provider to FCM/APNs or Expo after adding credentials.")])
     checks = [_check("Provider", True, cfg.provider)]
     if cfg.provider == "fcm_apns" and not (cfg.fcmServiceAccountJson or cfg.apnsKeyP8):
         return _result(checks + [_check("Credentials", False, "Not configured — add the FCM service account JSON and/or the APNs key")])
@@ -236,7 +262,7 @@ def configured_state(group: str) -> bool:
     if group == "payments":
         return data["cashOnDeliveryEnabled"] or data["mobileMoneyProvider"] != "none"
     if group == "push":
-        return data["provider"] == "expo" or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
+        return data["provider"] in ("expo", "sandbox") or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
     if group in ("social.instagram", "social.whatsapp", "social.facebook") and not data.get("enabled"):
         return False
     return all(bool(data.get(f)) for f in meta.requiredFields)
