@@ -11,7 +11,7 @@ import { LinkPendingIcon, NavLink } from '@/components/ui/nav-link';
 import { api } from '@/lib/api';
 import { useT } from '@/lib/hooks';
 import { flag, list, str, strN, type Json } from '@/lib/json';
-import { categoryHref, DEFAULT_QUICK, openAllCategories, openCategoryDrawer } from './category-drawer';
+import { categoryHref, DEFAULT_QUICK, OPEN_CATEGORIES_EVENT, openAllCategories, openCategoryDrawer } from './category-drawer';
 
 const HINT_KEY = 'sw.categoriesHintSeen';
 const OPENED_KEY = 'sw.categoriesOpened';
@@ -213,6 +213,21 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
     setData(m);
     setOpen(true);
   };
+
+  // "Back to categories" from a category drawer: the visible button (phone header or desktop top bar) reopens the menu.
+  useEffect(() => {
+    const show = async () => {
+      const r = btn.current?.getBoundingClientRect();
+      if (!r || r.width === 0 || r.height === 0) return;
+      const m = data ?? (await load());
+      if (!m) return;
+      setData(m);
+      setOpen(true);
+    };
+    const on = () => void show();
+    window.addEventListener(OPEN_CATEGORIES_EVENT, on);
+    return () => window.removeEventListener(OPEN_CATEGORIES_EVENT, on);
+  }, [data, load]);
 
   const close = useCallback((focusButton = true) => {
     setOpen(false);

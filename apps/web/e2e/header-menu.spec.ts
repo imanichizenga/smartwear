@@ -81,6 +81,17 @@ test('the drawer is a full-height right drawer on desktop, with a breadcrumb', a
   await expect(drawer).toHaveCount(0);
 });
 
+test('the drawer\'s back button returns to the main categories menu', async ({ page }) => {
+  const hanger = await home(page, desktop);
+  await hanger.click();
+  await page.getByRole('menuitem', { name: /^Women, has subcategories/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: /^Back: Categories/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole('menu')).toBeVisible();
+});
+
 test('the hanger nudges (swing + halo) until the menu has been opened once', async ({ page }) => {
   const hanger = await home(page, phone);
   const glyph = page.locator('[data-categories-button].sw-hanger').locator('visible=true');

@@ -39,11 +39,17 @@ function useCloseOnNavigate(close: () => void) {
  * slide in place with a back chevron. Phones: the bottom sheet; tablet / desktop: a drawer gliding in from the right
  * (the side the Categories button sits on), with a breadcrumb trail and "View all" pinned to its foot.
  */
-export function openCategoryDrawer(category: Json, quickFilters: string[] = DEFAULT_QUICK) {
-  return openSheet<void>((close) => <CategoryDrawer root={category} quickFilters={quickFilters} close={() => close()} />, { wide: true, side: true });
+export function openCategoryDrawer(category: Json, quickFilters: string[] = DEFAULT_QUICK, opts: { toMain?: () => void } = {}) {
+  return openSheet<void>((close) => <CategoryDrawer root={category} quickFilters={quickFilters} close={() => close()} toMain={opts.toMain ?? openCategoriesMenu} />, { wide: true, side: true });
 }
 
-function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilters: string[]; close: () => void }) {
+/** Asks the visible Categories button (phone header / desktop top bar) to open the main categories menu. */
+export const OPEN_CATEGORIES_EVENT = 'sw:open-categories-menu';
+function openCategoriesMenu() {
+  window.dispatchEvent(new Event(OPEN_CATEGORIES_EVENT));
+}
+
+function CategoryDrawer({ root, quickFilters, close, toMain }: { root: Json; quickFilters: string[]; close: () => void; toMain: () => void }) {
   const t = useT();
   const [path, setPath] = useState<Json[]>([root]);
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
@@ -52,8 +58,13 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
   const name = str(here, 'name');
   const icon = [...path].reverse().map((c) => strN(c, 'icon')).find(Boolean) ?? null;
   const kids = list(here, 'children');
+  // Back to the main categories: the drawer glides out while the menu (or the list it came from) comes back.
+  const main = () => {
+    close();
+    toMain();
+  };
   const up = () => {
-    if (path.length < 2) return;
+    if (path.length < 2) return main();
     setDir('back');
     setPath((p) => p.slice(0, -1));
   };
@@ -72,7 +83,7 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
       className="md:flex md:min-h-full md:flex-col"
       onKeyDown={(e) => {
         // Backspace / Alt+← go up a level first, as Android back does in the app.
-        if (path.length > 1 && (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft'))) {
+        if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft')) {
           e.preventDefault();
           up();
         }
@@ -80,7 +91,9 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
     >
       {/* Desktop drawer: where you are, every level clickable. */}
       <nav aria-label={t('category.subcategories', { name: str(root, 'name') })} className="hidden min-h-5 items-center gap-1.5 px-8 pb-1 md:flex">
-        <span className="t-label-s text-accent">{t('header.categories')}</span>
+        <button type="button" onClick={main} className="t-label-s text-accent underline-offset-4 hover:underline">
+          {t('header.categories')}
+        </button>
         {path.map((c, i) => (
           <span key={str(c, 'id')} className="flex min-w-0 items-center gap-1.5" style={{ animation: 'sw-fade-in 240ms both' }}>
             <Icon icon={Ic.chevronRight} size={12} className="shrink-0 text-muted" />
@@ -95,13 +108,10 @@ function CategoryDrawer({ root, quickFilters, close }: { root: Json; quickFilter
         ))}
       </nav>
       <div className="flex items-center gap-1 px-2 pb-1 md:px-6 md:pb-2">
-        <span className={cn('overflow-hidden transition-[width] duration-[240ms] ease-[var(--sw-ease-atelier)]', path.length > 1 ? 'w-11' : 'w-3 md:w-2')}>
-          {path.length > 1 && (
-            <button type="button" onClick={up} aria-label={t('common.back')} className="flex size-11 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)]">
-              <Icon icon={Ic.chevronLeft} size={22} />
-            </button>
-          )}
-        </span>
+        {/* Always a way back: up a level, or — at the top — to the main categories. */}
+        <button type="button" onClick={up} aria-label={path.length > 1 ? t('common.back') : `${t('common.back')}: ${t('header.categories')}`} title={path.length > 1 ? undefined : t('header.categories')} className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-[color-mix(in_srgb,var(--sw-ink)_6%,transparent)]">
+          <Icon icon={Ic.chevronLeft} size={22} />
+        </button>
         <h2 key={name} className="t-display-s md:t-display-m min-w-0 flex-1 truncate text-ink" style={{ animation: 'sw-fade-in 240ms both' }}>
           {name}
         </h2>
@@ -232,7 +242,7 @@ function MenuRowLike({ category: c, icon, quickFilters }: { category: Json; icon
   const label = <span className="t-body-l min-w-0 flex-1 truncate text-ink" style={{ fontSize: 17, fontWeight: 500 }}>{str(c, 'name')}</span>;
   if (flag(c, 'hasChildren'))
     return (
-      <button type="button" className={cls} aria-label={`${str(c, 'name')}, ${t('menu.hasSubcategories')}`} onClick={() => void openCategoryDrawer(c, quickFilters)}>
+      <button type="button" className={cls} aria-label={`${str(c, 'name')}, ${t('menu.hasSubcategories')}`} onClick={() => void openCategoryDrawer(c, quickFilters, { toMain: () => {} })}>
         <Icon icon={categoryIcon(icon)} size={24} />
         {label}
         <Icon icon={Ic.chevronRight} size={16} className="text-muted" />
