@@ -8,7 +8,7 @@ from django.db.models import Q
 from core.models import TimeStamped, UUIDModel
 
 VEHICLE_TYPES = [("MOTORBIKE", "Motorbike"), ("BICYCLE", "Bicycle"), ("CAR", "Car"), ("ON_FOOT", "On foot")]
-JOB_STATUSES = [(s, s.replace("_", " ").title()) for s in ("SEARCHING", "OFFERED", "ACCEPTED", "AT_STORE", "PICKED_UP", "EN_ROUTE", "ARRIVED", "COMPLETED", "CANCELLED", "NO_RIDER")]
+JOB_STATUSES = [(s, s.replace("_", " ").title()) for s in ("SEARCHING", "OFFERED", "ACCEPTED", "STARTED", "AT_STORE", "PICKED_UP", "EN_ROUTE", "ARRIVED", "COMPLETED", "CANCELLED", "NO_RIDER")]
 
 
 class DeliveryZone(UUIDModel):
@@ -94,6 +94,7 @@ class DeliveryJob(UUIDModel):
     searching_since = models.DateTimeField(null=True, blank=True)
     no_rider_alerted_at = models.DateTimeField(null=True, blank=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
     at_store_at = models.DateTimeField(null=True, blank=True)
     picked_up_at = models.DateTimeField(null=True, blank=True)
     en_route_at = models.DateTimeField(null=True, blank=True)
@@ -106,6 +107,9 @@ class DeliveryJob(UUIDModel):
     eta_seconds = models.PositiveIntegerField(null=True, blank=True)
     eta_updated_at = models.DateTimeField(null=True, blank=True)
     nearby_notified_at = models.DateTimeField(null=True, blank=True)
+    # Arrival rule: when the rider's fixes first came (and stayed) within the arrival radius; cleared on leaving.
+    inside_since = models.DateTimeField(null=True, blank=True)
+    cash_collected_at = models.DateTimeField(null=True, blank=True)
     pin_attempts = models.PositiveSmallIntegerField(default=0)
     pickup_photo = models.ForeignKey("media.Media", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     proof_photo = models.ForeignKey("media.Media", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

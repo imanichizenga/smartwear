@@ -36,6 +36,13 @@ RIDER_KEY = "sw:rider:{id}"
 PING_SAMPLE_SECONDS = 15
 PING_SAMPLE_METERS = 40
 NEARBY_SECONDS = 180
+ETA_REFRESH_SECONDS = 20  # Routes call at most this often per job (or at once on a new leg)
+MAX_ACCURACY_M = 150  # fixes rougher than this are not used (no broadcast, no arrival decision)
+MAX_SPEED_MPS = 60  # 216 km/h: a jump faster than this from the last fix is a GPS glitch
+MIN_BROADCAST_GAP_S = 0.8  # throttle: a burst of fixes still reaches clients at most ~1/s
+ARRIVAL_ACCURACY_CREDIT_M = 30  # distance − min(accuracy, 30) ≤ radius
+LEAVE_MARGIN_M = 150  # ARRIVED → EN_ROUTE again when this far outside the radius
+START_FIX_MAX_AGE_S = 120
 
 
 def _r():
@@ -104,14 +111,33 @@ def _store_location(rider: Rider, lat: float, lng: float, heading: float | None,
 
 
 def update_location(rider: Rider, *, lat: float, lng: float, heading: float | None = None, speed: float | None = None, accuracy: float | None = None, battery: float | None = None, recorded_at=None) -> dict[str, Any]:
+    """One fix from the rider app (socket `rider.location`, or the HTTP batch fallback). Validates (accuracy cap,
+    impossible speed), stores Redis GEO + a sampled ping, broadcasts to dispatch and — from Start on — to the
+    customer's order room, refreshes the ETA (≤ every 20 s) and applies the arrival rule."""
     if rider.presence == "OFFLINE":
         raise ApiError.conflict("offline", "Go online to share your location")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         raise ApiError.bad_request("Invalid coordinates")
+    cfg = _cfg()
     now = timezone.now()
     at = recorded_at or now
-    _store_location(rider, lat, lng, heading, at, persist=True)
     jobs = list(DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).select_related("order"))
+    moving = speed is None or speed >= 1.0
+    cadence = (cfg.locationIntervalMovingSeconds if (jobs and moving) else cfg.locationIntervalIdleSeconds, 8)
+    if battery is not None and battery < 0.2:
+        cadence = (cadence[0] * 2, cadence[1] * 2)
+    hint = {"nextIntervalSeconds": cadence[0], "distanceFilterMeters": cadence[1], "activeJobs": [str(j.id) for j in jobs]}
+    # Validation: a rough or impossible fix is acknowledged but not used.
+    if accuracy is not None and accuracy > MAX_ACCURACY_M:
+        return {"ok": True, "ignored": "inaccurate", **hint}
+    prev, prev_at = rider.last_location, rider.last_seen_at
+    gap = (at - prev_at).total_seconds() if prev_at else None
+    if prev is not None and gap is not None and gap > 0:
+        if maps.haversine_m((prev.y, prev.x), (lat, lng)) / gap > MAX_SPEED_MPS:
+            return {"ok": True, "ignored": "impossible_speed", **hint}
+    if gap is not None and gap < 0:
+        return {"ok": True, "ignored": "out_of_order", **hint}
+    _store_location(rider, lat, lng, heading, at, persist=True)
     # Sample against the last *saved* ping (not the previous update): riders report every 3–5 s and
     # ~20 m apart, so comparing consecutive updates would never cross the thresholds.
     last = RiderLocationPing.objects.filter(rider=rider).order_by("-recorded_at").only("recorded_at", "location", "job_id").first()
@@ -119,20 +145,48 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     moved = maps.haversine_m((last.location.y, last.location.x), (lat, lng)) if last else 1e9
     if last is None or last.job_id != job_id or abs((at - last.recorded_at).total_seconds()) >= PING_SAMPLE_SECONDS or moved >= PING_SAMPLE_METERS:
         RiderLocationPing.objects.create(rider=rider, job=jobs[0] if jobs else None, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at)
-    payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "at": at.isoformat()}
-    broadcast("dispatch", payload)
+    throttled = gap is not None and gap < MIN_BROADCAST_GAP_S
+    payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "accuracy": accuracy, "at": at.isoformat()}
+    if not throttled:
+        broadcast("dispatch", payload)
     for job in jobs:
-        _refresh_eta(job, lat, lng)
-        broadcast(f"order.{job.order_id}", payload | {"etaSeconds": job.eta_seconds, "routeLeg": job.route_leg})
-    # Battery-adaptive cadence hint for the app (seconds between updates, metres between updates)
-    cadence = (3, 10) if jobs else (10, 30)
-    if battery is not None and battery < 0.2:
-        cadence = (cadence[0] * 2, cadence[1] * 2)
-    return {"ok": True, "nextIntervalSeconds": cadence[0], "distanceFilterMeters": cadence[1], "activeJobs": [str(j.id) for j in jobs]}
+        _refresh_eta(job, lat, lng, at=at)
+        _arrival_rule(job, lat, lng, accuracy, at)
+        if not throttled and job.status in state.SHARES_LOCATION:
+            broadcast(f"order.{job.order_id}", payload | {"orderId": str(job.order_id), "etaSeconds": job.eta_seconds, "routeLeg": job.route_leg})
+    return {"ok": True, **hint}
 
 
-def _refresh_eta(job: DeliveryJob, lat: float, lng: float) -> None:
-    to_store = job.status in ("ACCEPTED", "AT_STORE")
+def _arrival_rule(job: DeliveryJob, lat: float, lng: float, accuracy: float | None, at) -> None:
+    """Server-decided arrival: within `arrivalRadiusMeters` (accuracy-adjusted, credit ≤ 30 m) for
+    `arrivalDwellSeconds` → ARRIVED (+ `job.arrived` to rider, customer and dispatch). Any fix outside resets the
+    dwell, so GPS jitter across the edge never arrives early. Leaving by more than 150 m returns to EN_ROUTE."""
+    if job.order.destination is None or job.status not in ("EN_ROUTE", "ARRIVED"):
+        return
+    cfg = _cfg()
+    dist = maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
+    effective = dist - min(accuracy if accuracy is not None else ARRIVAL_ACCURACY_CREDIT_M, ARRIVAL_ACCURACY_CREDIT_M)
+    if job.status == "ARRIVED":
+        if dist > cfg.arrivalRadiusMeters + LEAVE_MARGIN_M:
+            DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
+            advance(job, "EN_ROUTE", actor="system")
+            job.refresh_from_db()
+        return
+    if effective > cfg.arrivalRadiusMeters:
+        if job.inside_since is not None:
+            job.inside_since = None
+            DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
+        return
+    if job.inside_since is None:
+        job.inside_since = at
+        DeliveryJob.objects.filter(pk=job.pk).update(inside_since=at)
+    if (at - job.inside_since).total_seconds() >= cfg.arrivalDwellSeconds:
+        advance(job, "ARRIVED", actor="system")
+        job.refresh_from_db()
+
+
+def _refresh_eta(job: DeliveryJob, lat: float, lng: float, *, at=None) -> None:
+    to_store = job.status in ("ACCEPTED", "STARTED", "AT_STORE")
     if not to_store and job.order.destination is None:
         # Manual details without GPS: there is no point to route to, so no live ETA/route for this leg.
         if job.eta_seconds is not None or job.route_polyline or job.route_leg != "to_client":
@@ -141,12 +195,20 @@ def _refresh_eta(job: DeliveryJob, lat: float, lng: float) -> None:
         return
     target = job.pickup if to_store else job.dropoff
     leg = "to_store" if to_store else "to_client"
-    now = timezone.now()
+    now = at or timezone.now()  # the fix's own time: the cadence follows the ride, not the request
     straight = maps.haversine_m((lat, lng), (target.y, target.x))
-    stale = not job.eta_updated_at or (now - job.eta_updated_at).total_seconds() > 45 or job.route_leg != leg
+    stale = not job.eta_updated_at or (now - job.eta_updated_at).total_seconds() > ETA_REFRESH_SECONDS or job.route_leg != leg
     if stale:
         rt = maps.get().route((lat, lng), (target.y, target.x))
+        rerouted = rt["polyline"] != job.route_polyline
         job.eta_seconds, job.route_polyline = rt["durationSeconds"], rt["polyline"]
+        if rerouted:
+            ev = {"type": "job.route", "jobId": str(job.id), "orderId": str(job.order_id), "polyline": job.route_polyline, "routeLeg": leg, "etaSeconds": job.eta_seconds}
+            broadcast("dispatch", ev)
+            if job.rider_id:
+                broadcast(f"rider.{job.rider_id}", ev)
+            if job.status in state.SHARES_LOCATION:
+                broadcast(f"order.{job.order_id}", ev)
     else:
         # Between Routes calls, scale the last ETA by remaining straight-line distance.
         job.eta_seconds = max(30, int(straight * maps.DETOUR_FACTOR / 6.5)) if not job.eta_seconds else min(job.eta_seconds, max(30, int(straight * maps.DETOUR_FACTOR / 6.0)))
@@ -376,17 +438,22 @@ def decline(rider: Rider, offer_id: int, reason: str = "") -> None:
         transaction.on_commit(lambda: run_dispatch_round.delay(str(job.id)))
 
 
-RIDER_STEPS = {"AT_STORE": "at_store_at", "PICKED_UP": "picked_up_at", "EN_ROUTE": "en_route_at", "ARRIVED": "arrived_at", "COMPLETED": "completed_at"}
+RIDER_STEPS = {"STARTED": "started_at", "AT_STORE": "at_store_at", "PICKED_UP": "picked_up_at", "EN_ROUTE": "en_route_at", "ARRIVED": "arrived_at", "COMPLETED": "completed_at"}
 
 
 @transaction.atomic
-def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: str | None = None, photo_id=None, lat: float | None = None, lng: float | None = None) -> DeliveryJob:
+def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: str | None = None, photo_id=None, lat: float | None = None, lng: float | None = None, cash_collected: bool = False) -> DeliveryJob:
     from commerce.services.orders import reveal_pin, transition
 
     job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order", "rider__user").get(pk=job.pk)
     state.assert_delivery(job.status, to, actor)
     order = job.order
-    if to == "COMPLETED" and actor == "rider" and settings_service.get("delivery.dispatch").deliveryPinEnabled:
+    cfg = _cfg()
+    if to == "STARTED" and actor == "rider" and cfg.startRequiresNearStore:
+        _assert_near_store(job, lat, lng, cfg.startMaxDistanceFromStoreMeters)
+    if to == "COMPLETED" and cash_collected:
+        job.cash_collected_at = timezone.now()
+    if to == "COMPLETED" and actor == "rider" and cfg.deliveryPinEnabled:
         expected = reveal_pin(order)
         if job.pin_attempts >= 5:
             raise ApiError("Too many wrong PINs. Call the customer or support.", status_code=429, code="pin_locked")
@@ -394,6 +461,12 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
             job.pin_attempts += 1
             job.save(update_fields=["pin_attempts"])
             raise ApiError("That PIN doesn't match. Ask the customer to check their app.", status_code=400, code="pin_invalid", details={"attemptsRemaining": max(0, 5 - job.pin_attempts)})
+    # After the PIN (a wrong PIN is always reported as such): photo, then the cash for pay-on-delivery.
+    if to == "COMPLETED" and actor == "rider":
+        if cfg.proofPhotoRequired and not photo_id:
+            raise ApiError("Take a photo at the door to complete this delivery", status_code=400, code="photo_required")
+        if cfg.codRequiresCashConfirm and order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID" and not cash_collected:
+            raise ApiError("Confirm you collected the cash first", status_code=400, code="cash_not_confirmed", details={"amount": order.total, "currency": order.currency})
     # Proximity check only when the customer gave real coordinates (manual orders without GPS have none).
     if to == "ARRIVED" and lat is not None and lng is not None and job.order.destination is not None:
         dist = maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
@@ -412,16 +485,36 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     if order_to and order.status != order_to:
         if to == "PICKED_UP" and order.status in ("PREPARING", "READY_FOR_PICKUP"):
             transition(order, "ASSIGNED", actor="system", notify_customer=False)
-        transition(order, order_to, actor="rider" if actor == "rider" else ("system" if to == "EN_ROUTE" else "admin"), actor_id=actor_id)
+        transition(order, order_to, actor=actor if actor in ("rider", "system") else ("system" if to == "EN_ROUTE" else "admin"), actor_id=actor_id)
     if to in ("PICKED_UP", "EN_ROUTE"):
         Rider.objects.filter(pk=job.rider_id).update(presence="EN_ROUTE")
     if to == "COMPLETED":
         from django.db.models import F
 
         Rider.objects.filter(pk=job.rider_id).update(deliveries_count=F("deliveries_count") + 1, presence="IDLE" if active_job_count(job.rider) == 0 else "ASSIGNED")
-    payload = {"type": "job.status", "jobId": str(job.id), "orderId": str(order.id), "status": to}
+    if to != "ARRIVED":
+        job.inside_since = None
+        DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
+    # Named events for the steps clients react to specially (Start → live sharing; arrival banner; celebration).
+    kind = {"STARTED": "job.started", "ARRIVED": "job.arrived", "COMPLETED": "job.completed"}.get(to, "job.status")
+    payload = {"type": kind, "jobId": str(job.id), "orderId": str(order.id), "status": to, "by": actor}
+    if to == "STARTED" and job.rider and job.rider.last_location:
+        payload["riderLocation"] = {"lat": job.rider.last_location.y, "lng": job.rider.last_location.x, "heading": job.rider.last_heading}
     transaction.on_commit(lambda: (broadcast("dispatch", payload), broadcast(f"order.{order.id}", payload), broadcast(f"rider.{job.rider_id}", payload)))
     return job
+
+
+def _assert_near_store(job: DeliveryJob, lat: float | None, lng: float | None, max_m: int) -> None:
+    """Start needs location permission (a fresh fix) and the rider within `startMaxDistanceFromStoreMeters`."""
+    rider = job.rider
+    if lat is None or lng is None:
+        fresh = rider and rider.last_location and rider.last_seen_at and (timezone.now() - rider.last_seen_at).total_seconds() <= START_FIX_MAX_AGE_S
+        if not fresh:
+            raise ApiError.conflict("location_needed", "Turn on location to start — the customer follows you live from here")
+        lat, lng = rider.last_location.y, rider.last_location.x
+    dist = maps.haversine_m((lat, lng), (job.pickup.y, job.pickup.x))
+    if dist > max_m:
+        raise ApiError.conflict("too_far_from_store", f"You're {dist / 1000:.1f} km from {job.store.name}. Start when you're at the store.", {"distanceMeters": int(dist), "maxMeters": max_m})
 
 
 @transaction.atomic
@@ -430,11 +523,11 @@ def rider_release(job: DeliveryJob, rider: Rider, reason: str) -> DeliveryJob:
     from commerce.services.orders import add_event, transition
 
     job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order").get(pk=job.pk)
-    if job.rider_id != rider.id or job.status not in ("ACCEPTED", "AT_STORE"):
+    if job.rider_id != rider.id or job.status not in ("ACCEPTED", "STARTED", "AT_STORE"):
         raise ApiError.conflict("cannot_release", "You can only hand back a delivery before pickup")
     state.assert_delivery(job.status, "SEARCHING", "rider")
     DeliveryOffer.objects.filter(job=job, rider=rider, status="ACCEPTED").update(status="DECLINED", decline_reason=f"released: {reason}"[:60])
-    job.status, job.rider, job.accepted_at, job.at_store_at, job.searching_since, job.round = "SEARCHING", None, None, None, timezone.now(), 0
+    job.status, job.rider, job.accepted_at, job.started_at, job.at_store_at, job.searching_since, job.round = "SEARCHING", None, None, None, None, timezone.now(), 0
     job.route_polyline, job.eta_seconds, job.route_leg = "", None, ""
     job.save()
     Rider.objects.filter(pk=rider.pk).update(presence="IDLE")
@@ -453,7 +546,7 @@ def manual_assign(job: DeliveryJob, rider: Rider, *, admin) -> DeliveryJob:
     if rider.status != "ACTIVE":
         raise ApiError.bad_request("That rider isn't active")
     if job.rider_id and job.status in state.RIDER_HOLDS:
-        if job.status not in ("ACCEPTED", "AT_STORE"):
+        if job.status not in ("ACCEPTED", "STARTED", "AT_STORE"):
             raise ApiError.conflict("picked_up", "The order is already picked up — reassigning isn't possible")
         old = job.rider
         job.status = "SEARCHING"
@@ -487,6 +580,8 @@ def cancel_job(job: DeliveryJob, *, actor: str, reason: str) -> None:
         r = Rider.objects.get(pk=rider_id)
         Rider.objects.filter(pk=rider_id).update(presence="IDLE" if active_job_count(r) == 0 else "ASSIGNED")
         transaction.on_commit(lambda: broadcast(f"rider.{rider_id}", {"type": "job.cancelled", "jobId": str(job.id), "reason": reason}))
+    ev = {"type": "job.cancelled", "jobId": str(job.id), "orderId": str(job.order_id), "status": "CANCELLED"}
+    transaction.on_commit(lambda: (broadcast("dispatch", ev), broadcast(f"order.{job.order_id}", ev)))
 
 
 @transaction.atomic
@@ -552,7 +647,7 @@ def job_out(j: DeliveryJob, *, for_rider: bool = False) -> dict[str, Any]:
     order = j.order
     show_exact = j.status in state.RIDER_HOLDS
     has_point = order.destination is not None
-    nav_target = j.pickup if j.status in ("ACCEPTED", "AT_STORE") else (j.dropoff if has_point else None)
+    nav_target = j.pickup if j.status in ("ACCEPTED", "STARTED", "AT_STORE") else (j.dropoff if has_point else None)
     out = {
         "id": str(j.id), "status": j.status, "orderId": str(order.id), "orderNumber": order.number, "earning": j.earning, "currency": j.currency, "distanceMeters": j.distance_m,
         "store": {"id": str(j.store_id), "name": j.store.name, "address": j.store.address, "phone": j.store.phone or None, "location": {"lat": j.pickup.y, "lng": j.pickup.x}},
@@ -565,8 +660,10 @@ def job_out(j: DeliveryJob, *, for_rider: bool = False) -> dict[str, Any]:
         "payment": {"method": order.payment_method, "collect": order.total if order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID" else 0},
         "items": [{"title": i.title, "options": i.options_label, "qty": i.qty} for i in order.items.all()],
         "route": j.route_polyline or None, "routeLeg": j.route_leg or None, "etaSeconds": j.eta_seconds, "pinRequired": settings_service.get("delivery.dispatch").deliveryPinEnabled,
-        "nextStep": {"ACCEPTED": "AT_STORE", "AT_STORE": "PICKED_UP", "PICKED_UP": "EN_ROUTE", "EN_ROUTE": "ARRIVED", "ARRIVED": "COMPLETED"}.get(j.status),
-        "timeline": {k: getattr(j, f"{k}_at").isoformat() if getattr(j, f"{k}_at") else None for k in ("accepted", "at_store", "picked_up", "en_route", "arrived", "completed")},
+        "cashConfirmRequired": settings_service.get("delivery.dispatch").codRequiresCashConfirm and order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID",
+        "photoRequired": settings_service.get("delivery.dispatch").proofPhotoRequired,
+        "nextStep": {"ACCEPTED": "STARTED", "STARTED": "AT_STORE", "AT_STORE": "PICKED_UP", "PICKED_UP": "EN_ROUTE", "EN_ROUTE": "ARRIVED", "ARRIVED": "COMPLETED"}.get(j.status),
+        "timeline": {k: getattr(j, f"{k}_at").isoformat() if getattr(j, f"{k}_at") else None for k in ("accepted", "started", "at_store", "picked_up", "en_route", "arrived", "completed")},
         "navigationUrl": f"https://www.google.com/maps/dir/?api=1&destination={nav_target.y},{nav_target.x}&travelmode=driving" if show_exact and nav_target is not None else None,
     }
     return out

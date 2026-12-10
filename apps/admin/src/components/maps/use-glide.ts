@@ -1,46 +1,35 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { lerpAngle, type LatLng } from '@/lib/geo';
+import { useEffect, useMemo, useState } from 'react';
+import { RouteFollower } from '@smartwear/shared';
+import type { LatLng } from '@/lib/geo';
 
 /**
- * Riders report every 3–5s; drawing the raw points makes them jump. This eases the displayed
- * position (and heading, the short way round) to each new fix over `ms`, so the dot glides.
- * Reduce Motion → snaps.
+ * Riders report every 3–5 s; drawing the raw points makes them jump. The shared RouteFollower moves the displayed
+ * position along the rider's route (when known) over the gap between fixes, never backwards, dead-reckoning ≤ 3 s,
+ * with the bearing eased the short way round — the same motion as the customer's tracking page. Reduce Motion snaps.
  */
-export function useGlide(target: LatLng, heading: number | null | undefined, ms = 1200): { pos: LatLng; heading: number | null } {
+export function useGlide(target: LatLng, heading: number | null | undefined, track?: LatLng[] | null): { pos: LatLng; heading: number | null } {
+  const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const follower = useMemo(() => new RouteFollower(reduce), [reduce]);
   const [state, setState] = useState({ pos: target, heading: heading ?? null });
-  const from = useRef(state);
-  const cur = useRef(state);
+  const trackKey = track && track.length >= 2 ? `${track.length}:${track[0]!.lat},${track[0]!.lng}:${track[track.length - 1]!.lat}` : '';
 
   useEffect(() => {
-    const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const to = { pos: target, heading: heading ?? cur.current.heading };
-    if (reduce || (cur.current.pos.lat === target.lat && cur.current.pos.lng === target.lng && cur.current.heading === to.heading)) {
-      const t = setTimeout(() => {
-        cur.current = to;
-        setState(to);
-      }, 0);
-      return () => clearTimeout(t);
-    }
-    from.current = cur.current;
-    const start = performance.now();
+    follower.setRoute(track ?? null, performance.now());
+  }, [follower, trackKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    follower.push({ lat: target.lat, lng: target.lng, heading }, performance.now());
     let raf = 0;
     const tick = (now: number) => {
-      const k = Math.min(1, (now - start) / ms);
-      const e = 1 - (1 - k) ** 3; // ease-out cubic: arrives softly
-      const f = from.current;
-      const next = {
-        pos: { lat: f.pos.lat + (to.pos.lat - f.pos.lat) * e, lng: f.pos.lng + (to.pos.lng - f.pos.lng) * e },
-        heading: f.heading != null && to.heading != null ? lerpAngle(f.heading, to.heading, e) : to.heading,
-      };
-      cur.current = next;
-      setState(next);
-      if (k < 1) raf = requestAnimationFrame(tick);
+      const s = follower.state(now);
+      setState({ pos: { lat: s.lat, lng: s.lng }, heading: s.heading });
+      if (follower.moving(now)) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target.lat, target.lng, heading, ms]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [follower, target.lat, target.lng, heading]);
 
   return state;
 }

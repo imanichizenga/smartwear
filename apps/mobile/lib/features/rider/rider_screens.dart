@@ -552,7 +552,7 @@ class _JobScreen extends ConsumerWidget {
     final c = context.sw;
     final j = st.job!;
     final status = j.str('status');
-    final toStore = status == 'ACCEPTED' || status == 'AT_STORE';
+    final toStore = status == 'ACCEPTED' || status == 'STARTED' || status == 'AT_STORE';
     final store = LatLngD.fromJson(j.obj('store')?['location']);
     final drop = LatLngD.fromJson(j.obj('dropoff')?['location']);
     final route = decodePolyline(j.strN('route'));
@@ -561,13 +561,14 @@ class _JobScreen extends ConsumerWidget {
     final collect = j.obj('payment')?.integer('collect') ?? 0;
     final cur = j.str('currency', 'TZS');
     final (label, step, icon) = switch (status) {
-      'ACCEPTED' => (s('rider.arrivedAtStore'), 'AT_STORE', Ic.store),
+      'ACCEPTED' => (s('rider.start'), 'STARTED', Ic.navigation),
+      'STARTED' => (s('rider.arrivedAtStore'), 'AT_STORE', Ic.store),
       'AT_STORE' => (s('rider.pickedUp'), 'PICKED_UP', Ic.package),
       'PICKED_UP' || 'EN_ROUTE' => (s('rider.arrived'), 'ARRIVED', Ic.mapPin),
       _ => (j.flag('pinRequired') ? s('rider.enterPin') : s('rider.complete'), 'COMPLETED', Ic.keyRound),
     };
     final stepKey = switch (status) {
-      'ACCEPTED' => 'ACCEPTED',
+      'ACCEPTED' || 'STARTED' => 'ACCEPTED',
       'AT_STORE' => 'AT_STORE',
       'ARRIVED' => 'ARRIVED',
       _ => 'EN_ROUTE',
@@ -725,10 +726,19 @@ class _JobScreen extends ConsumerWidget {
                     variant: step == 'COMPLETED' ? SwButtonVariant.premium : SwButtonVariant.primary,
                     onPressed: () async {
                       try {
+                        // Pay on delivery: confirm the cash first (server-enforced when the setting is on).
+                        final cash = step == 'COMPLETED' && j.flag('cashConfirmRequired');
+                        if (cash) {
+                          final amount = formatMoney(collect, cur);
+                          final ok = await showSwSheet<bool>(context, title: s('rider.confirmCash.title', {'amount': amount}), builder: (_) => _CashSheet(amount: amount));
+                          if (ok != true || !context.mounted) return;
+                        }
                         if (step == 'COMPLETED' && j.flag('pinRequired')) {
                           final pin = await showSwSheet<String>(context, title: s('rider.enterPin'), builder: (_) => const _PinSheet());
                           if (pin == null) return;
-                          await ref.read(riderProvider.notifier).step('COMPLETED', pin: pin);
+                          await ref.read(riderProvider.notifier).step('COMPLETED', pin: pin, cashCollected: cash);
+                        } else if (step == 'COMPLETED') {
+                          await ref.read(riderProvider.notifier).step('COMPLETED', cashCollected: cash);
                         } else {
                           await ref.read(riderProvider.notifier).step(step);
                         }
@@ -751,7 +761,7 @@ class _JobScreen extends ConsumerWidget {
 class _JobSteps extends StatelessWidget {
   const _JobSteps({required this.status});
   final String status;
-  static const _order = ['ACCEPTED', 'AT_STORE', 'EN_ROUTE', 'ARRIVED'];
+  static const _order = ['ACCEPTED', 'STARTED', 'AT_STORE', 'EN_ROUTE', 'ARRIVED'];
   @override
   Widget build(BuildContext context) {
     final c = context.sw;
@@ -781,6 +791,23 @@ class _JobSteps extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _CashSheet extends ConsumerWidget {
+  const _CashSheet({required this.amount});
+  final String amount;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(SwSpace.s5, 0, SwSpace.s5, SwSpace.s6),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(s('rider.confirmCash.body', {'amount': amount}), style: context.type.bodyS.copyWith(color: context.sw.muted)),
+        const SizedBox(height: SwSpace.s5),
+        SwButton(label: s('rider.cashCollected'), icon: Ic.check, large: true, expand: true, haptic: true, onPressed: () => Navigator.of(context).pop(true)),
+      ]),
     );
   }
 }

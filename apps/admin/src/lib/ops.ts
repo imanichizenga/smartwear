@@ -4,7 +4,7 @@ import type { LatLng } from './geo';
 
 export type OrderStatus =
   | 'PENDING_PAYMENT' | 'CONFIRMED' | 'PREPARING' | 'READY_FOR_PICKUP' | 'ASSIGNED' | 'PICKED_UP' | 'ON_THE_WAY' | 'ARRIVED' | 'DELIVERED' | 'CANCELLED' | 'REFUNDED' | 'FAILED';
-export type JobStatus = 'SEARCHING' | 'OFFERED' | 'ACCEPTED' | 'AT_STORE' | 'PICKED_UP' | 'EN_ROUTE' | 'ARRIVED' | 'COMPLETED' | 'CANCELLED' | 'NO_RIDER';
+export type JobStatus = 'SEARCHING' | 'OFFERED' | 'ACCEPTED' | 'STARTED' | 'AT_STORE' | 'PICKED_UP' | 'EN_ROUTE' | 'ARRIVED' | 'COMPLETED' | 'CANCELLED' | 'NO_RIDER';
 export type Presence = 'OFFLINE' | 'IDLE' | 'ASSIGNED' | 'EN_ROUTE';
 
 export interface Sla {
@@ -162,9 +162,10 @@ const ORDER_TONE: Record<OrderStatus, Tone> = {
 export const orderTone = (s: string): Tone => ORDER_TONE[s as OrderStatus] ?? 'neutral';
 
 const JOB_LABEL: Record<JobStatus, string> = {
-  SEARCHING: 'Finding rider', OFFERED: 'Offer out', ACCEPTED: 'To store', AT_STORE: 'At store', PICKED_UP: 'Picked up', EN_ROUTE: 'On the way', ARRIVED: 'Arrived', COMPLETED: 'Delivered', CANCELLED: 'Cancelled', NO_RIDER: 'No rider',
+  SEARCHING: 'Finding rider', OFFERED: 'Offer out', ACCEPTED: 'Assigned — waiting to start', STARTED: 'To store', AT_STORE: 'At store', PICKED_UP: 'Picked up', EN_ROUTE: 'On the way', ARRIVED: 'Arrived', COMPLETED: 'Delivered', CANCELLED: 'Cancelled', NO_RIDER: 'No rider',
 };
-export const jobLabel = (s: string) => JOB_LABEL[s as JobStatus] ?? s;
+/** In manual dispatch (the default) a waiting job isn't searching — it is waiting for an admin: "To assign". */
+export const jobLabel = (s: string, mode?: DispatchBoard['mode']) => (mode === 'manual' && s === 'SEARCHING' ? 'To assign' : JOB_LABEL[s as JobStatus] ?? s);
 export const jobTone = (s: string): Tone => (s === 'NO_RIDER' ? 'danger' : s === 'SEARCHING' || s === 'OFFERED' ? 'warning' : s === 'COMPLETED' ? 'success' : s === 'CANCELLED' ? 'neutral' : 'ink');
 
 export const presenceState = (p: Presence) => (p === 'IDLE' ? 'idle' : p === 'ASSIGNED' ? 'assigned' : p === 'EN_ROUTE' ? 'en_route' : 'offline') as 'idle' | 'assigned' | 'en_route' | 'offline';

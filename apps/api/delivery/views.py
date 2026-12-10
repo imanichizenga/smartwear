@@ -122,7 +122,8 @@ class RiderJobView(APIView):
         return Response(dispatch.job_out(self._job(request, jid), for_rider=True))
 
     def post(self, request, jid):
-        """{step: AT_STORE|PICKED_UP|EN_ROUTE|ARRIVED|COMPLETED, pin?, photoMediaId?, lat?, lng?, scan?} or {release: reason}"""
+        """{step: STARTED|AT_STORE|PICKED_UP|EN_ROUTE|ARRIVED|COMPLETED, pin?, photoMediaId?, lat?, lng?, scan?, cashCollected?}
+        or {release: reason}"""
         job = self._job(request, jid)
         r = _rider(request)
         d = request.data or {}
@@ -143,7 +144,7 @@ class RiderJobView(APIView):
         if step == "EN_ROUTE" and job.status == "AT_STORE":
             dispatch.advance(job, "PICKED_UP", actor="rider", actor_id=str(r.user_id), photo_id=photo)
             job.refresh_from_db()
-        job = dispatch.advance(job, step, actor="rider", actor_id=str(r.user_id), pin=d.get("pin"), photo_id=photo, lat=d.get("lat"), lng=d.get("lng"))
+        job = dispatch.advance(job, step, actor="rider", actor_id=str(r.user_id), pin=d.get("pin"), photo_id=photo, lat=d.get("lat"), lng=d.get("lng"), cash_collected=d.get("cashCollected") is True)
         if step == "PICKED_UP" and d.get("startDelivery", True):
             job = dispatch.advance(job, "EN_ROUTE", actor="rider", actor_id=str(r.user_id))
         return Response(dispatch.job_out(DeliveryJob.objects.select_related("order", "store").get(id=job.id), for_rider=True))

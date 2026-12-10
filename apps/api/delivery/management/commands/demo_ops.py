@@ -89,10 +89,17 @@ class Command(BaseCommand):
         from accounts.models import AdminUser
 
         dispatch.manual_assign(job, r, admin=AdminUser.objects.order_by("created_at").first())
-        for step in ("AT_STORE", "PICKED_UP", "EN_ROUTE"):
+        for step in ("STARTED", "AT_STORE", "PICKED_UP", "EN_ROUTE"):
             job.refresh_from_db()
             dispatch.advance(job, step, actor="admin")
         mid = ((job.pickup.y + job.dropoff.y) / 2, (job.pickup.x + job.dropoff.x) / 2)
+        # Staged: the half-way point is "minutes" after the last fix, so the impossible-speed filter accepts it.
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        type(r).objects.filter(pk=r.pk).update(last_seen_at=timezone.now() - timedelta(minutes=8))
+        r.refresh_from_db()
         dispatch.update_location(r, lat=mid[0], lng=mid[1], heading=dispatch_bearing(job), speed=7.5, accuracy=6)
         self.stdout.write(self.style.SUCCESS(f"Ready: {len(placed) - 1} orders waiting, {placed[-1]['number']} on the way with {r.user.name}."))
 

@@ -78,6 +78,17 @@ FCM sends retry 429/5xx up to 3 times (honouring `Retry-After`, else 0.5 s → 1
 
 The decision is made by the server (`GET /maps/reverse?lat=&lng=&accuracy=` returns `confirm: auto|pin` and `nearSaved`).
 
+## Dispatch — assign, Start, arrival (Settings → Dispatch rules)
+
+- **Mode** defaults to *Manual*: new orders wait under **To assign** in Dispatch. Drag an order onto a rider or use Assign.
+- **Start**: the rider presses Start near the store (`startRequiresNearStore`, `startMaxDistanceFromStoreMeters` = 300 m, with a
+  fix less than 2 minutes old). From then on the customer follows the rider live.
+- **Arrival**: the server marks the order arrived when the rider stays within `arrivalRadiusMeters` (60 m; up to 30 m of GPS
+  accuracy is credited) for `arrivalDwellSeconds` (8 s). The rider can also press "I've arrived".
+- **Completing**: delivery PIN (`deliveryPinEnabled`), optional door photo (`proofPhotoRequired`), and for pay on delivery the
+  rider confirms the cash (`codRequiresCashConfirm`).
+- **Rider app cadence**: `locationIntervalMovingSeconds` (3 s) and `locationIntervalIdleSeconds` (15 s); doubled below 20 % battery.
+
 ## Order numbers (Settings → Orders)
 
 `commerce.orderNumberPrefix` (default `RJ`, 1–6 capital letters) prefixes **new** order numbers: `RJ-7K3M-Q9`. Orders placed before a change keep their number. Numbers are unique without the prefix, so admin order search, payments search and the support inbox find an order by its code with either prefix (`SW-7K3M-Q9`, `RJ-7K3M-Q9` or `7K3M-Q9`). Payment references follow the order's own prefix unless **Payments → Reference prefix** is set; references already issued are stored and keep resolving.

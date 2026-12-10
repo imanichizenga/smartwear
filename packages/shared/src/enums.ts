@@ -36,6 +36,7 @@ export const DELIVERY_JOB_STATUSES = [
   'SEARCHING',
   'OFFERED',
   'ACCEPTED',
+  'STARTED',
   'AT_STORE',
   'PICKED_UP',
   'EN_ROUTE',

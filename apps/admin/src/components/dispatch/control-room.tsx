@@ -16,7 +16,7 @@ import { api, ApiError } from '@/lib/api';
 import { useCan } from '@/lib/admin-context';
 import { cn } from '@/lib/cn';
 import { fmtMoney } from '@/lib/format';
-import { distanceMeters, fmtDistance, fmtEta } from '@/lib/geo';
+import { decodePolyline, distanceMeters, fmtDistance, fmtEta } from '@/lib/geo';
 import { jobLabel, jobTone, presenceLabel, presenceState, VEHICLES, type DispatchBoard, type DispatchJob, type RiderAdmin } from '@/lib/ops';
 import { useRealtime, type RealtimeEvent } from '@/lib/realtime';
 import { minutesSince, useNow } from '@/lib/use-now';
@@ -91,10 +91,14 @@ export function ControlRoom({ initial, currency }: { initial: DispatchBoard; cur
     for (const j of jobs) {
       ms.push({ id: `j-${j.jobId}`, kind: 'client', position: j.dropoff, label: selJob === j.jobId ? `${j.number} · ${j.dropoff.area}` : undefined, selected: selJob === j.jobId, dimmed: !!selJob && selJob !== j.jobId, onClick: () => { setSelJob(j.jobId); setSelRider(null); } });
     }
+    const trackOf = (riderId: string) => {
+      const route = data.jobs.find((x) => x.rider?.id === riderId && x.route)?.route;
+      return route ? decodePolyline(route) : null;
+    };
     for (const r of riders) {
       if (!r.location) continue;
       ms.push({
-        id: `r-${r.id}`, kind: 'rider', position: r.location, heading: r.location.heading, state: presenceState(r.presence), label: selRider === r.id || dragging ? r.name.split(' ')[0] : undefined,
+        id: `r-${r.id}`, kind: 'rider', position: r.location, heading: r.location.heading, track: trackOf(r.id), state: presenceState(r.presence), label: selRider === r.id || dragging ? r.name.split(' ')[0] : undefined,
         selected: selRider === r.id, dropTarget: !!dragging && r.presence === 'IDLE', onClick: () => { setSelRider(r.id); setSelJob(null); },
         onDrop: canAssign ? (orderId) => { const j = data.jobs.find((x) => x.orderId === orderId); if (j) void assign(j, r.id); } : undefined,
       });
@@ -133,7 +137,7 @@ export function ControlRoom({ initial, currency }: { initial: DispatchBoard; cur
             <div className="flex flex-1 rounded-sm bg-ink/5 p-0.5" role="tablist">
               {(['queue', 'active', 'riders'] as Tab[]).map((t) => (
                 <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('h-8 flex-1 rounded-[3px] text-[12.5px] font-semibold capitalize transition-colors', tab === t ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}>
-                  {t === 'queue' ? `Queue ${queue.length}` : t === 'active' ? `Active ${active.length}` : `Riders ${riders.length}`}
+                  {t === 'queue' ? `${data.mode === 'manual' ? 'To assign' : 'Queue'} ${queue.length}` : t === 'active' ? `Active ${active.length}` : `Riders ${riders.length}`}
                 </button>
               ))}
             </div>
@@ -152,6 +156,7 @@ export function ControlRoom({ initial, currency }: { initial: DispatchBoard; cur
                 <motion.div key={j.jobId} layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ type: 'spring', damping: 30, stiffness: 340 }}>
                   <JobCard
                     j={j}
+                    mode={data.mode}
                     now={now}
                     currency={currency}
                     selected={selJob === j.jobId}
@@ -169,7 +174,7 @@ export function ControlRoom({ initial, currency }: { initial: DispatchBoard; cur
                 </motion.div>
               ))}
           </AnimatePresence>
-          {tab === 'queue' && queue.length === 0 && <EmptyState icon={<Radar />} title="Queue is clear" body="Every paid order has a rider. New orders appear here the moment they are confirmed." />}
+          {tab === 'queue' && queue.length === 0 && <EmptyState icon={<Radar />} title={data.mode === 'manual' ? 'Nothing to assign' : 'Queue is clear'} body={data.mode === 'manual' ? 'New orders wait here for you to assign a rider — drag one onto a rider on the map, or use Assign.' : 'Every paid order has a rider. New orders appear here the moment they are confirmed.'} />}
           {tab === 'active' && active.length === 0 && <EmptyState icon={<Bike />} title="Nothing on the road" body="Deliveries in progress show up here with live ETAs." />}
           {tab === 'riders' && riders.length === 0 && <EmptyState icon={<Bike />} title="No riders online" body="Riders appear when they go online in Rider Mode." action={<AppLink href="/riders" className="text-sm font-semibold underline-offset-4 hover:underline">Manage riders</AppLink>} />}
         </div>
@@ -228,7 +233,7 @@ function slaRank(j: DispatchJob) {
   return j.sla.level === 'danger' ? 2 : j.sla.level === 'warning' ? 1 : 0;
 }
 
-function JobCard({ j, now, currency, selected, draggable, onSelect, onDragStart, onDragEnd }: { j: DispatchJob; now: number; currency: string; selected: boolean; draggable: boolean; onSelect: () => void; onDragStart: () => void; onDragEnd: () => void }) {
+function JobCard({ j, mode, now, currency, selected, draggable, onSelect, onDragStart, onDragEnd }: { j: DispatchJob; mode: DispatchBoard['mode']; now: number; currency: string; selected: boolean; draggable: boolean; onSelect: () => void; onDragStart: () => void; onDragEnd: () => void }) {
   const waited = minutesSince(j.searchingSince ?? j.placedAt, now);
   return (
     <button
@@ -252,7 +257,7 @@ function JobCard({ j, now, currency, selected, draggable, onSelect, onDragStart,
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="font-semibold tabular">{j.number}</span>
-          <Chip tone={jobTone(j.status)}>{jobLabel(j.status)}</Chip>
+          <Chip tone={jobTone(j.status)}>{jobLabel(j.status, mode)}</Chip>
           <span className="ml-auto text-[13px] font-semibold tabular">{fmtMoney(j.total, currency)}</span>
         </div>
         <div className="mt-1.5 flex items-center gap-1.5 truncate text-[13px] text-muted">
@@ -319,7 +324,7 @@ function JobPanel({ j, data, now, currency, canAssign, onClose, onAssign, onAuto
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="font-display text-xl">{j.number}</span>
-            <Chip tone={jobTone(j.status)}>{jobLabel(j.status)}</Chip>
+            <Chip tone={jobTone(j.status)}>{jobLabel(j.status, data.mode)}</Chip>
           </div>
           <div className="mt-1 text-[13px] text-muted" suppressHydrationWarning>{j.store.name} → {j.dropoff.area || 'Customer'} · {fmtMoney(j.total, currency)} · placed {minutesSince(j.placedAt, now)} min ago</div>
           {j.sla.label && <div className={cn('mt-1.5 flex items-center gap-1.5 text-xs font-semibold', j.sla.level === 'danger' ? 'text-danger' : 'text-warning')}><AlertTriangle className="size-3.5" strokeWidth={2} /> {j.sla.label}</div>}
@@ -385,7 +390,7 @@ function RiderPanel({ r, data, onClose, onPickJob }: { r: RiderAdmin; data: Disp
       </div>
       <div className="flex items-center justify-between gap-2 border-t border-hairline px-5 py-3">
         {current ? (
-          <Button variant="secondary" size="sm" icon={<Package strokeWidth={1.5} />} onClick={() => onPickJob(current.jobId)}>{current.number} · {jobLabel(current.status)}</Button>
+          <Button variant="secondary" size="sm" icon={<Package strokeWidth={1.5} />} onClick={() => onPickJob(current.jobId)}>{current.number} · {jobLabel(current.status, data.mode)}</Button>
         ) : (
           <span className="text-[13px] text-muted">Free for the next order</span>
         )}

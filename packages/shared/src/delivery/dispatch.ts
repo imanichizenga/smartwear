@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { VEHICLE_TYPES, type VehicleType } from '../enums';
 
 export const DispatchSettingsSchema = z.object({
-  mode: z.enum(['auto', 'manual', 'hybrid']).default('auto'),
+  /** manual (default, the owner's workflow): new jobs wait in "To assign"; auto/hybrid offer to riders. */
+  mode: z.enum(['auto', 'manual', 'hybrid']).default('manual'),
   /** 'sequential' offers one rider at a time; 'batch' offers to N riders and first to accept wins. */
   strategy: z.enum(['sequential', 'batch']).default('sequential'),
   batchSize: z.number().int().min(1).max(10).default(3),
@@ -20,6 +21,17 @@ export const DispatchSettingsSchema = z.object({
   weights: z.object({ distance: z.number().default(1), rating: z.number().default(0.15), recency: z.number().default(0.05) }).default({ distance: 1, rating: 0.15, recency: 0.05 }),
   deliveryPinEnabled: z.boolean().default(true),
   deliveryPinLength: z.number().int().min(4).max(6).default(4),
+  /** Arrival rule: within the radius (distance − min(accuracy, 30)) for the dwell time → ARRIVED (server-decided). */
+  arrivalRadiusMeters: z.number().int().min(20).max(500).default(60),
+  arrivalDwellSeconds: z.number().int().min(0).max(120).default(8),
+  startRequiresNearStore: z.boolean().default(true),
+  startMaxDistanceFromStoreMeters: z.number().int().min(50).max(20000).default(300),
+  proofPhotoRequired: z.boolean().default(false),
+  codRequiresCashConfirm: z.boolean().default(true),
+  assignmentSound: z.boolean().default(true),
+  locationIntervalMovingSeconds: z.number().int().min(1).max(30).default(3),
+  locationIntervalIdleSeconds: z.number().int().min(5).max(120).default(15),
+  chatReadOnlyAfterHours: z.number().int().min(1).max(720).default(48),
   workingHours: z.object({ start: z.string().regex(/^\d{2}:\d{2}$/).default('07:00'), end: z.string().regex(/^\d{2}:\d{2}$/).default('22:00'), timezone: z.string().default('Africa/Dar_es_Salaam') }).default({ start: '07:00', end: '22:00', timezone: 'Africa/Dar_es_Salaam' }),
 });
 export type DispatchSettings = z.infer<typeof DispatchSettingsSchema>;

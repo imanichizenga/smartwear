@@ -20,7 +20,7 @@ from core.integrations import google_maps, polyline
 from delivery.models import DeliveryJob
 from delivery.services import dispatch
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("auto_dispatch")]
 FIX = Path(__file__).resolve().parents[2] / "core" / "tests" / "fixtures" / "google"
 
 
@@ -41,10 +41,22 @@ def _deliver_to_tracking(world, c, rc):  # noqa: F811
     dispatch.run_round(str(job.id))
     offer = rc.get("/v1/rider/me").json()["pendingOffer"]
     jid = rc.post(f"/v1/rider/offers/{offer['id']}/accept", {}, format="json").json()["job"]["id"]
+    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED"}, format="json").status_code == 200
     rc.post(f"/v1/rider/jobs/{jid}", {"step": "AT_STORE"}, format="json")
     rc.post(f"/v1/rider/jobs/{jid}", {"step": "PICKED_UP", "scan": f"SWPICK:{o['id']}"}, format="json")
+    _ride_time(job)  # the 2 km to the client took minutes, not milliseconds (else the impossible-speed filter drops it)
     rc.post("/v1/rider/location", {"points": [{"lat": -6.7600, "lng": 39.2600, "heading": 270, "accuracy": 8}]}, format="json")
     return q, c.get(f"/v1/me/orders/{o['id']}").json()
+
+
+def _ride_time(job, minutes: int = 10) -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from delivery.models import Rider
+
+    Rider.objects.filter(jobs=job).update(last_seen_at=timezone.now() - timedelta(minutes=minutes))
 
 
 def test_simulation_provider_full_path_stays_offline(world):  # noqa: F811

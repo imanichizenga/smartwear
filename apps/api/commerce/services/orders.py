@@ -190,7 +190,8 @@ def rider_public(rider) -> dict[str, Any]:
 def order_out(order: Order, *, viewer: str = "customer", locale: str = "en") -> dict[str, Any]:
     job = getattr(order, "delivery", None)
     show_rider = job is not None and job.rider_id and job.status in state.RIDER_HOLDS + ["COMPLETED"]
-    rider_live = job is not None and job.rider_id and job.status in state.RIDER_HOLDS
+    # Customers see the rider move only from Start on; admins (dispatch) from assignment.
+    rider_live = job is not None and job.rider_id and job.status in (state.SHARES_LOCATION if viewer == "customer" else state.RIDER_HOLDS)
     pin_visible = viewer == "customer" and job is not None and job.status in state.RIDER_HOLDS and settings_service.get("delivery.dispatch").deliveryPinEnabled
     label = STATUS_LABELS.get(order.status, (order.status, order.status))
     out: dict[str, Any] = {
@@ -212,7 +213,7 @@ def order_out(order: Order, *, viewer: str = "customer", locale: str = "en") -> 
             "riderLocation": {**_point(job.rider.last_location), "heading": job.rider.last_heading, "at": job.rider.last_seen_at.isoformat() if job.rider.last_seen_at else None} if rider_live and job.rider.last_location else None,
             "route": job.route_polyline or None, "routeLeg": job.route_leg or None, "distanceMeters": job.distance_m,
             "searchingSince": job.searching_since.isoformat() if job.searching_since else None,
-            "timeline": {k: getattr(job, f"{k}_at").isoformat() if getattr(job, f"{k}_at") else None for k in ("accepted", "at_store", "picked_up", "en_route", "arrived", "completed")},
+            "timeline": {k: getattr(job, f"{k}_at").isoformat() if getattr(job, f"{k}_at") else None for k in ("accepted", "started", "at_store", "picked_up", "en_route", "arrived", "completed")},
         } if job else None,
         "pin": reveal_pin(order) if pin_visible else None,
         "canCancel": state.can_order(order.status, "CANCELLED", "customer"),

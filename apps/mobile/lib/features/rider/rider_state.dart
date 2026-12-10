@@ -76,7 +76,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
       case 'job.assigned':
         if (e['job'] is Map) state = AsyncData(s.copy(job: Map<String, dynamic>.from(e['job'] as Map), offer: null));
         refresh();
-      case 'job.cancelled' || 'job.reassigned' || 'job.status':
+      case 'job.cancelled' || 'job.reassigned' || 'job.status' || 'job.started' || 'job.arrived' || 'job.completed':
         refresh();
     }
   }
@@ -162,11 +162,11 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     if (state.value?.offer != null) state = AsyncData(_s.copy(offer: null));
   }
 
-  Future<void> step(String step, {String? pin}) async {
+  Future<void> step(String step, {String? pin, bool cashCollected = false}) async {
     final job = _s.job;
     if (job == null) return;
     final here = _s.here;
-    final r = await _api.post<Json>('/rider/jobs/${job.str('id')}', {'step': step, 'pin': ?pin, if (here != null) 'lat': here.lat, if (here != null) 'lng': here.lng});
+    final r = await _api.post<Json>('/rider/jobs/${job.str('id')}', {'step': step, 'pin': ?pin, if (cashCollected) 'cashCollected': true, if (here != null) 'lat': here.lat, if (here != null) 'lng': here.lng});
     HapticFeedback.mediumImpact();
     if (r.str('status') == 'COMPLETED') {
       state = AsyncData(_s.copy(job: null, justCompleted: r));

@@ -5,7 +5,8 @@ import dynamic from 'next/dynamic';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { DAR, lerpAngle, type LatLng } from '@/lib/geo';
+import { RouteFollower } from '@smartwear/shared';
+import { DAR, type LatLng } from '@/lib/geo';
 import { useConfig, useMediaQuery, useReducedMotion } from '@/lib/hooks';
 import { obj, type Json } from '@/lib/json';
 import { usePrefs } from '@/lib/session';
@@ -22,6 +23,10 @@ export interface MapMarker {
   kind: PinKind;
   point: LatLng;
   heading?: number | null;
+  /** m/s from the fix, if known (dead reckoning between late fixes). */
+  speed?: number | null;
+  /** Rider markers: the route they are on — the marker moves along it between fixes (never across buildings). */
+  track?: LatLng[] | null;
   label?: string | null;
 }
 export interface MapRoute {
@@ -121,28 +126,31 @@ function SearchRings({ padding }: { padding?: Pad }) {
 
 /* ================================================================== gliding rider */
 
-/** Eases a marker to its latest fix over ~1.2 s (heading the short way round). Reduce Motion snaps. */
-function useGlide(p: LatLng, heading?: number | null) {
+/**
+ * Moves a rider marker smoothly between realtime fixes with the shared RouteFollower: along `track` over the
+ * gap between fixes, never backwards, dead-reckoning ≤ 3 s, bearing eased. Reduce Motion snaps to each fix.
+ */
+function useGlide(p: LatLng, heading?: number | null, speed?: number | null, track?: LatLng[] | null) {
   const reduce = useReducedMotion();
+  const follower = useMemo(() => new RouteFollower(!!reduce), [reduce]);
   const [pos, setPos] = useState({ ...p, h: heading ?? null });
-  const from = useRef(pos);
+  const trackKey = track && track.length >= 2 ? `${track.length}:${track[0]!.lat},${track[0]!.lng}:${track[track.length - 1]!.lat}` : '';
   useEffect(() => {
-    if (reduce) return setPos({ ...p, h: heading ?? null });
-    const a = from.current;
-    const t0 = performance.now();
+    follower.setRoute(track ?? null, performance.now());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follower, trackKey]);
+  useEffect(() => {
+    follower.push({ lat: p.lat, lng: p.lng, heading, speed }, performance.now());
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - t0) / 1200);
-      const e = 1 - Math.pow(1 - t, 3);
-      const next = { lat: a.lat + (p.lat - a.lat) * e, lng: a.lng + (p.lng - a.lng) * e, h: a.h != null && heading != null ? lerpAngle(a.h, heading, e) : heading ?? a.h };
-      from.current = next;
-      setPos(next);
-      if (t < 1) raf = requestAnimationFrame(tick);
+      const st = follower.state(now);
+      setPos({ lat: st.lat, lng: st.lng, h: st.heading });
+      if (follower.moving(now)) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.lat, p.lng, heading, reduce]);
+  }, [follower, p.lat, p.lng, heading]);
   return pos;
 }
 
@@ -178,7 +186,7 @@ export function Pin({ m, style }: { m: MapMarker; style?: CSSProperties }) {
 }
 
 export function GlidingPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } | null }) {
-  const g = useGlide(m.point, m.heading);
+  const g = useGlide(m.point, m.heading, m.speed, m.track);
   const xy = project(g);
   if (!xy) return null;
   return <Pin m={{ ...m, heading: g.h }} style={{ left: xy.x, top: xy.y }} />;

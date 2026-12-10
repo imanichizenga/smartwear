@@ -20,6 +20,8 @@ export interface MapMarker {
   kind: MarkerKind;
   position: LatLng;
   heading?: number | null;
+  /** Riders on a job: their route — the dot moves along it between fixes. */
+  track?: LatLng[] | null;
   state?: RiderState;
   label?: string;
   selected?: boolean;
@@ -138,7 +140,7 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, onMapClick, c
 }
 
 function GoogleMarker({ m }: { m: MapMarker }) {
-  const g = useGlide(m.position, m.heading);
+  const g = useGlide(m.position, m.heading, m.track);
   return (
     <AdvancedMarker
       position={g.pos}
@@ -337,7 +339,7 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, onMapClick, ce
 }
 
 export function SchematicPin({ m, project, unproject }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number }; unproject?: (x: number, y: number) => LatLng }) {
-  const g = useGlide(m.position, m.heading);
+  const g = useGlide(m.position, m.heading, m.track);
   const p = project(g.pos);
   // Dragging (m.onDragEnd): the pin follows the pointer, then reports where it landed. The map never pans meanwhile.
   const [off, setOff] = useState<{ x: number; y: number } | null>(null);

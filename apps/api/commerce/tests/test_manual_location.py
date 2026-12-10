@@ -14,7 +14,7 @@ from core import settings_service
 from delivery.models import DeliveryJob, Rider, Vehicle
 from delivery.services import dispatch
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("auto_dispatch")]
 
 
 @pytest.fixture
@@ -124,6 +124,7 @@ def test_rider_can_arrive_on_a_manual_order_without_gps(world):
     offer = rc.get("/v1/rider/me").json()["pendingOffer"]
     assert offer["dropoffArea"]["approx"] is None
     jid = rc.post(f"/v1/rider/offers/{offer['id']}/accept", {}, format="json").json()["job"]["id"]
+    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED"}, format="json").status_code == 200
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "AT_STORE"}, format="json").status_code == 200
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "PICKED_UP", "scan": f"SWPICK:{o['id']}"}, format="json").status_code == 200
     # Location pings on the client leg must not try to route to a point that doesn't exist.

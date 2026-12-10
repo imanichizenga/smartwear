@@ -235,6 +235,10 @@ final shots = <Shot>[
     ],
   Shot('m2-390-10-3-out-of-range', '/checkout', height: 1100, overrides: {'POST /checkout/quote': _outOfRange}),
   const Shot('m2-390-10-4-sw-auto', '/checkout', locale: 'sw'),
+  // M3 — an assigned job waits for the rider's Start (customer live sharing begins there), 390 / 360 × 1.0 / 1.3.
+  for (final w in [390.0, 360.0])
+    for (final ts in [1.0, 1.3])
+      Shot('m3-${w.round()}-${(ts * 10).round()}-rider-start', '/rider', width: w, height: w == 390 ? 844 : 780, textScale: ts, overrides: {'/rider/me': _riderAssigned}, fix: const LocFix(LatLngD(-6.7722, 39.2216), heading: 75, precise: true)),
   const Shot('85-orders', '/orders'),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
@@ -284,6 +288,14 @@ Future<void> _submitDress(WidgetTester t) async {
   await t.enterText(find.byType(TextField).first, 'dress');
   await t.testTextInput.receiveAction(TextInputAction.search);
   await _settle(t, rounds: 4);
+}
+
+Json _riderAssigned() {
+  final me = _fx('rider_me_job');
+  final key = me.containsKey('activeJob') ? 'activeJob' : 'job';
+  final j = Map<String, dynamic>.from(me[key] as Map);
+  me[key] = {...j, 'status': 'ACCEPTED', 'nextStep': 'STARTED', 'routeLeg': 'to_store', 'etaSeconds': 240};
+  return me;
 }
 
 Json _outOfRange() {

@@ -326,7 +326,7 @@ export const PUBLIC_CONFIG_PICK = {
   'maps.google': ['mapStyleLight', 'mapStyleDark', 'regionCode', 'provider'],
   'pricing.wholesale': ['visibility', 'autoTiersForRetail', 'currency', 'taxInclusive'],
   'delivery.pricing': ['options', 'currency', 'freeDeliveryThreshold'],
-  'delivery.dispatch': ['deliveryPinEnabled', 'offerTimeoutSeconds'],
+  'delivery.dispatch': ['deliveryPinEnabled', 'offerTimeoutSeconds', 'arrivalRadiusMeters', 'arrivalDwellSeconds', 'startRequiresNearStore', 'startMaxDistanceFromStoreMeters', 'proofPhotoRequired', 'codRequiresCashConfirm', 'assignmentSound', 'locationIntervalMovingSeconds', 'locationIntervalIdleSeconds', 'chatReadOnlyAfterHours'],
   payments: ['cashOnDeliveryEnabled', 'cashOnDeliveryMaxAmount', 'mobileMoneyProvider', 'cardProvider'],
   loyalty: '*',
   search: ['trending'],

@@ -13,6 +13,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
 import 'package:latlong2/latlong.dart' as ll;
 
 import '../core/api.dart';
+import '../core/follow.dart';
 import '../core/geo.dart';
 import '../core/providers.dart';
 import '../design/theme.dart';
@@ -64,12 +65,18 @@ void reportMapLoad(WidgetRef ref, MapRenderer r, {String? error}) {
 enum PinKind { client, rider, store }
 
 class SwMarker {
-  const SwMarker(this.id, this.kind, this.point, {this.heading, this.label});
+  const SwMarker(this.id, this.kind, this.point, {this.heading, this.label, this.speed, this.track});
   final String id;
   final PinKind kind;
   final LatLngD point;
   final double? heading;
   final String? label;
+
+  /// m/s from the fix (dead reckoning between late fixes).
+  final double? speed;
+
+  /// Rider markers: the route they are on — the dot moves along it between fixes, never across buildings.
+  final List<LatLngD>? track;
 }
 
 class SwRoute {
@@ -197,78 +204,66 @@ class _SwMapState extends ConsumerState<SwMap> {
 
 /* ================================================================== gliding positions */
 
-/// Eases each rider marker to its latest fix over ~1.2s (heading the short way round), so the blue
-/// dot glides along the road instead of jumping every few seconds. Reduce Motion snaps.
+/// Moves each rider marker smoothly between realtime fixes with [RouteFollower] (core/follow.dart): along its
+/// `track` over the gap between fixes, never backwards, dead-reckoning ≤ 3 s, bearing eased. Reduce Motion snaps.
 class _Glide {
-  _Glide(this.pos, this.heading);
-  LatLngD pos, from = darEsSalaam, to = darEsSalaam;
-  double? heading, fromH, toH;
-  double t = 1;
-
-  void retarget(LatLngD p, double? h) {
-    if (p == to && h == toH) return;
-    from = pos;
-    fromH = heading;
-    to = p;
-    toH = h ?? heading;
-    t = 0;
-  }
-
-  bool step(double dt, bool reduce) {
-    if (t >= 1) return false;
-    t = reduce ? 1 : math.min(1, t + dt / 1.2);
-    final e = 1 - math.pow(1 - t, 3).toDouble();
-    pos = from.lerp(to, e);
-    heading = (fromH != null && toH != null) ? lerpAngle(fromH!, toH!, e) : toH;
-    return true;
-  }
+  _Glide(this.follower);
+  final RouteFollower follower;
+  LatLngD? fix;
+  double? fixHeading;
+  String trackKey = '';
+  FollowState? shown;
 }
+
+String _trackKey(List<LatLngD>? t) => t == null || t.length < 2 ? '' : '${t.length}:${t.first.lat},${t.first.lng}:${t.last.lat}';
 
 mixin _Gliding<T extends StatefulWidget> on State<T>, TickerProvider {
   final Map<String, _Glide> glides = {};
   Ticker? _ticker;
-  Duration _last = Duration.zero;
+  final Stopwatch _clock = Stopwatch()..start();
+
+  double get _now => _clock.elapsedMicroseconds / 1000;
 
   void syncGlides(List<SwMarker> markers) {
+    // Reduce Motion from the platform (no BuildContext dependency: this also runs from initState).
+    final reduce = WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
     final ids = <String>{};
+    final now = _now;
     for (final m in markers.where((m) => m.kind == PinKind.rider)) {
       ids.add(m.id);
-      final g = glides[m.id];
-      if (g == null) {
-        glides[m.id] = _Glide(m.point, m.heading)
-          ..to = m.point
-          ..toH = m.heading;
-      } else {
-        g.retarget(m.point, m.heading);
+      final g = glides.putIfAbsent(m.id, () => _Glide(RouteFollower(reduceMotion: reduce)));
+      final tk = _trackKey(m.track);
+      if (tk != g.trackKey) {
+        g.trackKey = tk;
+        g.follower.setRoute(m.track, now);
+      }
+      if (g.fix != m.point || g.fixHeading != m.heading) {
+        g.fix = m.point;
+        g.fixHeading = m.heading;
+        g.follower.push(m.point, now, heading: m.heading, speed: m.speed);
+        g.shown = g.follower.state(now);
       }
     }
     glides.removeWhere((k, _) => !ids.contains(k));
     _ticker ??= createTicker(_tick);
-    if (!_ticker!.isActive) {
-      _last = Duration.zero;
-      _ticker!.start();
-    }
+    if (!_ticker!.isActive) _ticker!.start();
   }
 
-  void _tick(Duration now) {
-    final dt = _last == Duration.zero ? 0.016 : (now - _last).inMicroseconds / 1e6;
-    _last = now;
-    final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+  void _tick(Duration _) {
+    final now = _now;
     var moving = false;
     for (final g in glides.values) {
-      moving = g.step(dt, reduce) || moving;
+      g.shown = g.follower.state(now);
+      moving = g.follower.moving(now) || moving;
     }
-    if (moving) {
-      onGlide();
-    } else {
-      _ticker?.stop();
-    }
+    onGlide();
+    if (!moving) _ticker?.stop();
   }
 
   void onGlide();
 
-  LatLngD shown(SwMarker m) => m.kind == PinKind.rider ? (glides[m.id]?.pos ?? m.point) : m.point;
-  double? shownHeading(SwMarker m) => m.kind == PinKind.rider ? (glides[m.id]?.heading ?? m.heading) : null;
+  LatLngD shown(SwMarker m) => m.kind == PinKind.rider ? (glides[m.id]?.shown?.point ?? m.point) : m.point;
+  double? shownHeading(SwMarker m) => m.kind == PinKind.rider ? (glides[m.id]?.shown?.heading ?? m.heading) : null;
 
   void disposeGlides() => _ticker?.dispose();
 }

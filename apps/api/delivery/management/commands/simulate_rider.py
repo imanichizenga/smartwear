@@ -177,6 +177,10 @@ class Command(BaseCommand):
 
         if job["status"] in ("ACCEPTED",):
             self._drive(rider, self.pos, pickup, "to the store")
+            # Start (M3): near the store; the customer follows the rider live from here.
+            job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "STARTED", "lat": pickup[0], "lng": pickup[1]}))
+            self.say("started — the customer can follow live")
+        if job["status"] in ("STARTED",):
             job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "AT_STORE", "lat": pickup[0], "lng": pickup[1]}))
             self.say("arrived at store — collecting the order")
             time.sleep(3 / self.speed)
@@ -185,13 +189,28 @@ class Command(BaseCommand):
             self.say("picked up — on the way")
         if job["status"] in ("PICKED_UP", "EN_ROUTE"):
             self._drive(rider, self.pos, drop, "to the customer")
-            job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "ARRIVED", "lat": drop[0], "lng": drop[1]}))
-            self.say("arrived — asking for the delivery PIN")
+            # The server's arrival rule may already have fired (radius + dwell); otherwise mark it by hand.
+            # Waiting at the door: keep reporting (stationary) so the dwell can complete — real seconds, as the rule is.
+            for _ in range(14):
+                job = self._ok(rider.get(f"/v1/rider/jobs/{jid}"))
+                if job["status"] == "ARRIVED":
+                    break
+                self._send_fix(rider, {"lat": drop[0], "lng": drop[1], "speed": 0, "accuracy": 6, "battery": 0.74})
+                time.sleep(1)
+            if job["status"] == "ARRIVED":
+                self.say("arrived (server arrival rule) — asking for the delivery PIN")
+            else:
+                job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "ARRIVED", "lat": drop[0], "lng": drop[1]}))
+                self.say("arrived — asking for the delivery PIN")
             time.sleep(4 / self.speed)
         if job["status"] == "ARRIVED":
             pin = reveal_pin(Order.objects.get(id=job["orderId"]))
-            job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "COMPLETED", **({"pin": pin} if pin else {})}))
+            job = self._ok(rider.post(f"/v1/rider/jobs/{jid}", json={"step": "COMPLETED", "cashCollected": bool(job.get("cashConfirmRequired")), **({"pin": pin} if pin else {})}))
             self.stdout.write(self.style.SUCCESS(f"  delivered ✓  (PIN {'entered' if pin else 'not required'})"))
+
+    def _send_fix(self, rider: httpx.Client, fix: dict) -> dict:
+        """HTTP path (simulate_delivery overrides this with the realtime socket)."""
+        return self._ok(rider.post("/v1/rider/location", json=fix))
 
     def _drive(self, rider: httpx.Client, a, b, label: str) -> None:
         rt = maps.get().route(a, b)

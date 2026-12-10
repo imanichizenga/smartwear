@@ -33,7 +33,7 @@ TrackPhase phaseOf(Json o) {
   if (js == 'NO_RIDER') return TrackPhase.noRider;
   if (js == 'ARRIVED' || st == 'ARRIVED') return TrackPhase.arrived;
   if (js == 'PICKED_UP' || js == 'EN_ROUTE' || st == 'ON_THE_WAY' || st == 'PICKED_UP') return TrackPhase.onTheWay;
-  if (js == 'ACCEPTED' || js == 'AT_STORE') return TrackPhase.toStore;
+  if (js == 'ACCEPTED' || js == 'STARTED' || js == 'AT_STORE') return TrackPhase.toStore;
   if (js == 'SEARCHING' || js == 'OFFERED') return TrackPhase.searching;
   return TrackPhase.preparing;
 }
@@ -49,7 +49,15 @@ class TrackingScreen extends ConsumerStatefulWidget {
 class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBindingObserver {
   Json? _o;
   LatLngD? _rider;
-  double? _heading;
+  double? _heading, _speed;
+
+  /// Camera follows client + rider until the shopper pans; then a Re-centre button brings it back.
+  bool _following = true;
+  int _recentre = 0;
+  String _frozenFit = '';
+
+  /// A re-route (`job.route`) replaces the snapshot's polyline until the next snapshot.
+  String? _liveRoute;
   int? _etaSeconds;
   DateTime _etaAt = DateTime.now();
   TrackPhase? _lastPhase;
@@ -109,6 +117,15 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
       setState(() {
         _rider = LatLngD((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble());
         _heading = (e['heading'] as num?)?.toDouble() ?? _heading;
+        _speed = (e['speed'] as num?)?.toDouble();
+        if (e['etaSeconds'] is num) {
+          _etaSeconds = (e['etaSeconds'] as num).toInt();
+          _etaAt = DateTime.now();
+        }
+      });
+    } else if (e['type'] == 'job.route' && e['polyline'] is String) {
+      setState(() {
+        _liveRoute = e['polyline'] as String;
         if (e['etaSeconds'] is num) {
           _etaSeconds = (e['etaSeconds'] as num).toInt();
           _etaAt = DateTime.now();
@@ -127,6 +144,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
       final loc = d?.obj('riderLocation');
       setState(() {
         _o = o;
+        _liveRoute = null;
         if (loc != null) {
           _rider = LatLngD.fromJson(loc);
           _heading = loc.dbl('heading', _heading ?? 0);
@@ -178,12 +196,12 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
     final store = LatLngD.fromJson(o.obj('store')?['location']);
     final dest = LatLngD.fromJson(o.obj('destination')?['location']);
     final d = o.obj('delivery');
-    final route = decodePolyline(d?.strN('route'));
+    final route = decodePolyline(_liveRoute ?? d?.strN('route'));
     final showRider = _rider != null && (phase == TrackPhase.toStore || phase == TrackPhase.onTheWay || phase == TrackPhase.arrived);
     final markers = <SwMarker>[
       if (store != null) SwMarker('store', PinKind.store, store, label: o.obj('store')?.str('name')),
       if (dest != null) SwMarker('me', PinKind.client, dest),
-      if (showRider) SwMarker('rider', PinKind.rider, _rider!, heading: _heading),
+      if (showRider) SwMarker('rider', PinKind.rider, _rider!, heading: _heading, speed: _speed, track: route.length >= 2 ? route : null),
     ];
     final routes = <SwRoute>[
       if (route.isNotEmpty) SwRoute('live', route)
@@ -193,17 +211,43 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
     ];
     final stale = _offline && phase != TrackPhase.delivered && phase != TrackPhase.closed;
     final sheetH = MediaQuery.sizeOf(context).height * 0.42;
+    // While following a live rider, refit about every 150 m they travel (not on every fix: no camera jitter).
+    final bucket = showRider ? '${(_rider!.lat / 0.0014).round()},${(_rider!.lng / 0.0014).round()}' : '';
+    final fitKey = _following ? '${phase.name}|${showRider ? 'r' : ''}|$bucket|$_recentre' : _frozenFit;
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
-          child: SwMap(
+          child: Listener(
+            onPointerDown: (_) {
+              if (_following && showRider) setState(() {
+                _frozenFit = fitKey;
+                _following = false;
+              });
+            },
+            child: SwMap(
             markers: markers,
             routes: routes,
             searching: phase == TrackPhase.searching,
-            fitKey: '${phase.name}|${showRider ? 'r' : ''}',
+            fitKey: fitKey,
             padding: EdgeInsets.only(top: context.safe.top + 80, bottom: sheetH, left: 24, right: 24),
           ),
         ),
+        ),
+        if (!_following && showRider)
+          Positioned(
+            right: SwSpace.s4,
+            bottom: sheetH + SwSpace.s3,
+            child: SwButton(
+              label: s('track.recentre'),
+              icon: Ic.locateFixed,
+              variant: SwButtonVariant.secondary,
+              haptic: true,
+              onPressed: () => setState(() {
+                _following = true;
+                _recentre++;
+              }),
+            ),
+          ),
         if (phase == TrackPhase.searching)
           Positioned(
             left: 0,

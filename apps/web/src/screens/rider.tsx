@@ -58,7 +58,7 @@ export function RiderHomeScreen() {
         if (e.job) setJob(e.job as Json);
         setOffer(null);
         refresh();
-      } else if (['job.cancelled', 'job.reassigned', 'job.status'].includes(ty)) refresh();
+      } else if (['job.cancelled', 'job.reassigned', 'job.status', 'job.started', 'job.arrived', 'job.completed'].includes(ty)) refresh();
     });
   }, [refresh]);
 
@@ -113,9 +113,9 @@ export function RiderHomeScreen() {
     }
   };
 
-  const step = async (s: string, pin?: string) => {
+  const step = async (s: string, pin?: string, extra: Record<string, unknown> = {}) => {
     if (!job) return;
-    const r = await api.post<Json>(`/rider/jobs/${str(job, 'id')}`, { step: s, ...(pin ? { pin } : {}), ...(here ?? {}) });
+    const r = await api.post<Json>(`/rider/jobs/${str(job, 'id')}`, { step: s, ...(pin ? { pin } : {}), ...(here ?? {}), ...extra });
     if (str(r, 'status') === 'COMPLETED') {
       setJob(null);
       setDone(r);
@@ -235,30 +235,38 @@ function Leg({ icon, title, sub }: { icon: typeof Ic.store; title: string; sub: 
   );
 }
 
-const STEPS = ['ACCEPTED', 'AT_STORE', 'PICKED_UP', 'ARRIVED'];
+const STEPS = ['ACCEPTED', 'STARTED', 'AT_STORE', 'PICKED_UP', 'ARRIVED'];
 
-function JobScreen({ job: j, here, step, release }: { job: Json; here: LatLng | null; step: (s: string, pin?: string) => Promise<void>; release: (r: string) => Promise<void> }) {
+function JobScreen({ job: j, here, step, release }: { job: Json; here: LatLng | null; step: (s: string, pin?: string, extra?: Record<string, unknown>) => Promise<void>; release: (r: string) => Promise<void> }) {
   const t = useT();
   const router = useTransitionRouter();
   const status = str(j, 'status');
-  const toStore = status === 'ACCEPTED' || status === 'AT_STORE';
+  const toStore = status === 'ACCEPTED' || status === 'STARTED' || status === 'AT_STORE';
   const store = toLatLng(obj(j, 'store')?.location);
   const drop = toLatLng(obj(j, 'dropoff')?.location);
   const route = decodePolyline(strN(j, 'route'));
   const target = toStore ? store : drop;
   const collect = int(obj(j, 'payment'), 'collect');
   const cur = str(j, 'currency', 'TZS');
-  const [label, next, icon] = status === 'ACCEPTED' ? [t('rider.arrivedAtStore'), 'AT_STORE', Ic.store] : status === 'AT_STORE' ? [t('rider.pickedUp'), 'PICKED_UP', Ic.package] : status === 'PICKED_UP' || status === 'EN_ROUTE' ? [t('rider.arrived'), 'ARRIVED', Ic.mapPin] : [flag(j, 'pinRequired') ? t('rider.enterPin') : t('rider.complete'), 'COMPLETED', Ic.keyRound];
-  const stepKey = status === 'ACCEPTED' || status === 'AT_STORE' || status === 'ARRIVED' ? status : 'EN_ROUTE';
+  const [label, next, icon] = status === 'ACCEPTED' ? [t('rider.start'), 'STARTED', Ic.navigation] : status === 'STARTED' ? [t('rider.arrivedAtStore'), 'AT_STORE', Ic.store] : status === 'AT_STORE' ? [t('rider.pickedUp'), 'PICKED_UP', Ic.package] : status === 'PICKED_UP' || status === 'EN_ROUTE' ? [t('rider.arrived'), 'ARRIVED', Ic.mapPin] : [flag(j, 'pinRequired') ? t('rider.enterPin') : t('rider.complete'), 'COMPLETED', Ic.keyRound];
+  const stepKey = status === 'ACCEPTED' || status === 'AT_STORE' || status === 'ARRIVED' ? status : status === 'STARTED' ? 'ACCEPTED' : 'EN_ROUTE';
   const person = obj(j, 'customer');
   const phone = toStore ? strN(obj(j, 'store'), 'phone') : strN(person, 'phone');
   const markers: MapMarker[] = [...(store ? [{ id: 'store', kind: 'store' as const, point: store }] : []), ...(drop ? [{ id: 'drop', kind: 'client' as const, point: drop }] : []), ...(here ? [{ id: 'me', kind: 'rider' as const, point: here }] : [])];
   const routes: MapRoute[] = route.length ? [{ id: 'r', points: route }] : here && target ? [{ id: 'r', points: [here, target], dashed: true }] : [];
   const act = async () => {
     try {
-      if (next === 'COMPLETED' && flag(j, 'pinRequired')) {
-        const pin = await openSheet<string>((close) => <PinSheet onDone={close} />, { title: t('rider.enterPin') });
-        if (pin) await step('COMPLETED', pin);
+      if (next === 'COMPLETED') {
+        // Pay on delivery: the rider confirms the cash first (server-enforced when the setting is on).
+        if (flag(j, 'cashConfirmRequired')) {
+          const ok = await openSheet<boolean>((close) => <CashSheet amount={formatMoney(collect, cur)} onDone={close} />, { title: t('rider.confirmCash.title', { amount: formatMoney(collect, cur) }) });
+          if (!ok) return;
+        }
+        const extra = flag(j, 'cashConfirmRequired') ? { cashCollected: true } : {};
+        if (flag(j, 'pinRequired')) {
+          const pin = await openSheet<string>((close) => <PinSheet onDone={close} />, { title: t('rider.enterPin') });
+          if (pin) await step('COMPLETED', pin, extra);
+        } else await step('COMPLETED', undefined, extra);
       } else await step(next);
     } catch (e) {
       toast(errorMessage(e, t), { error: true });
@@ -308,6 +316,16 @@ function JobScreen({ job: j, here, step, release }: { job: Json; here: LatLng | 
         {toStore && <div className="mt-2"><SwButton label={t('rider.release')} variant="ghost" expand onPress={() => release('rider_unavailable')} /></div>}
       </div>
     </main>
+  );
+}
+
+function CashSheet({ amount, onDone }: { amount: string; onDone: (v: boolean) => void }) {
+  const t = useT();
+  return (
+    <div className="px-5 pb-6">
+      <p className="t-body-s mb-5 text-muted">{t('rider.confirmCash.body', { amount })}</p>
+      <SwButton label={t('rider.cashCollected')} icon={Ic.check} expand large onPress={() => onDone(true)} />
+    </div>
   );
 }
 

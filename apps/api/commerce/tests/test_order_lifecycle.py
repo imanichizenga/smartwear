@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import pytest
+from datetime import timedelta
+
 from django.contrib.gis.geos import Point
+from django.utils import timezone
 
 from accounts.models import User
 from catalog.models import ProductVariant
@@ -14,7 +17,7 @@ from delivery.models import DeliveryJob, Rider, Vehicle
 from delivery.services import dispatch
 from inventory.models import InventoryLevel
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("auto_dispatch")]
 
 MIKOCHENI = (-6.7700, 39.2420)
 
@@ -75,6 +78,10 @@ def test_full_lifecycle(world, admin_user):
     pin = track["pin"]
     assert pin and len(pin) == 4
 
+    # Before Start the customer doesn't see where the rider is; Start shares it.
+    assert c.get(f"/v1/me/orders/{o['id']}").json()["delivery"]["riderLocation"] is None
+    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED"}, format="json").status_code == 200
+    assert c.get(f"/v1/me/orders/{o['id']}").json()["delivery"]["riderLocation"] is not None
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "AT_STORE"}, format="json").status_code == 200
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "PICKED_UP", "scan": "SWPICK:wrong"}, format="json").status_code == 400
     j = rc.post(f"/v1/rider/jobs/{jid}", {"step": "PICKED_UP", "scan": f"SWPICK:{o['id']}"}, format="json").json()
@@ -82,6 +89,7 @@ def test_full_lifecycle(world, admin_user):
     lvl.refresh_from_db()
     assert (lvl.on_hand, lvl.reserved) == (3, 0)
     assert c.get(f"/v1/me/orders/{o['id']}").json()["status"] == "ON_THE_WAY"
+    Rider.objects.filter(pk=world["rider"].pk).update(last_seen_at=timezone.now() - timedelta(minutes=10))  # ride time (speed filter)
     loc = rc.post("/v1/rider/location", {"points": [{"lat": -6.7600, "lng": 39.2600, "heading": 270, "battery": 0.8}]}, format="json").json()
     assert loc["ok"] and loc["nextIntervalSeconds"] == 3
     live = c.get(f"/v1/me/orders/{o['id']}").json()["delivery"]
@@ -90,7 +98,10 @@ def test_full_lifecycle(world, admin_user):
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").status_code == 200
     bad = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "pin": "0000" if pin != "0000" else "1111"}, format="json")
     assert bad.status_code == 400 and bad.json()["code"] == "pin_invalid"
-    done = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "pin": pin}, format="json")
+    if j["payment"]["collect"]:
+        nocash = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "pin": pin}, format="json")
+        assert nocash.status_code == 400 and nocash.json()["code"] == "cash_not_confirmed"
+    done = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "pin": pin, "cashCollected": True}, format="json")
     assert done.status_code == 200, done.json()
     final = c.get(f"/v1/me/orders/{o['id']}").json()
     assert final["status"] == "DELIVERED" and final["payment"]["status"] == "PAID" and final["pin"] is None and final["delivery"]["riderLocation"] is None

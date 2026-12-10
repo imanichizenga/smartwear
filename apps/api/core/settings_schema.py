@@ -206,7 +206,8 @@ class WorkingHours(BaseModel):
 
 
 class DeliveryDispatch(BaseModel):
-    mode: Literal["auto", "manual", "hybrid"] = "auto"
+    # manual (default, the owner's workflow): new jobs wait in "To assign" for an admin. auto/hybrid offer to riders.
+    mode: Literal["auto", "manual", "hybrid"] = "manual"
     strategy: Literal["sequential", "batch"] = "sequential"
     batchSize: int = Field(3, ge=1, le=10)
     offerTimeoutSeconds: int = Field(20, ge=5, le=120)
@@ -222,6 +223,18 @@ class DeliveryDispatch(BaseModel):
     deliveryPinEnabled: bool = True
     deliveryPinLength: int = Field(4, ge=4, le=6)
     workingHours: WorkingHours = WorkingHours()
+    # Arrival rule: within the radius (distance − min(accuracy, 30)) for the dwell time → ARRIVED, decided by the server.
+    arrivalRadiusMeters: int = Field(60, ge=20, le=500)
+    arrivalDwellSeconds: int = Field(8, ge=0, le=120)
+    # Start: the rider must be this close to the store (with a recent fix) to press Start.
+    startRequiresNearStore: bool = True
+    startMaxDistanceFromStoreMeters: int = Field(300, ge=50, le=20000)
+    proofPhotoRequired: bool = False
+    codRequiresCashConfirm: bool = True
+    assignmentSound: bool = True
+    locationIntervalMovingSeconds: int = Field(3, ge=1, le=30)
+    locationIntervalIdleSeconds: int = Field(15, ge=5, le=120)
+    chatReadOnlyAfterHours: int = Field(48, ge=1, le=720)
 
 
 class CheckoutExtraField(BaseModel):
@@ -609,7 +622,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider"],
     "pricing.wholesale": ["visibility", "autoTiersForRetail", "currency", "taxInclusive"],
     "delivery.pricing": ["options", "currency", "freeDeliveryThreshold"],
-    "delivery.dispatch": ["deliveryPinEnabled", "offerTimeoutSeconds"],
+    "delivery.dispatch": ["deliveryPinEnabled", "offerTimeoutSeconds", "arrivalRadiusMeters", "arrivalDwellSeconds", "startRequiresNearStore", "startMaxDistanceFromStoreMeters", "proofPhotoRequired", "codRequiresCashConfirm", "assignmentSound", "locationIntervalMovingSeconds", "locationIntervalIdleSeconds", "chatReadOnlyAfterHours"],
     "payments": ["cashOnDeliveryEnabled", "cashOnDeliveryMaxAmount", "mobileMoneyProvider", "cardProvider"],
     "loyalty": "*",
     "search": ["trending"],

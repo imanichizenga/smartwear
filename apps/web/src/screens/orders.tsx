@@ -157,7 +157,7 @@ export function phaseOf(o: Json): Phase {
   if (js === 'NO_RIDER') return 'noRider';
   if (js === 'ARRIVED' || st === 'ARRIVED') return 'arrived';
   if (['PICKED_UP', 'EN_ROUTE'].includes(js) || ['ON_THE_WAY', 'PICKED_UP'].includes(st)) return 'onTheWay';
-  if (['ACCEPTED', 'AT_STORE'].includes(js)) return 'toStore';
+  if (['ACCEPTED', 'STARTED', 'AT_STORE'].includes(js)) return 'toStore';
   if (['SEARCHING', 'OFFERED'].includes(js)) return 'searching';
   return 'preparing';
 }
@@ -168,7 +168,11 @@ export function TrackingScreen({ id }: { id: string }) {
   const back = useBack('/orders');
   const router = useTransitionRouter();
   const qc = useQueryClient();
-  const [rider, setRider] = useState<{ p: LatLng; h: number | null; at: number } | null>(null);
+  const [rider, setRider] = useState<{ p: LatLng; h: number | null; at: number; v?: number | null } | null>(null);
+  // A re-route (`job.route`) replaces the snapshot's polyline until the next snapshot.
+  const [liveRoute, setLiveRoute] = useState<string | null>(null);
+  // Camera follows client + rider until the shopper pans; then a Re-centre button brings it back.
+  const [follow, setFollow] = useState<{ on: boolean; n: number; frozen: string }>({ on: true, n: 0, frozen: '' });
   const [eta, setEta] = useState<{ s: number; at: number } | null>(null);
   // Live from the socket — no polling. Snapshot on open, on reconnect, on window focus, and every 15 s only while
   // the socket has been down for more than 5 s (the "updating…" chip shows meanwhile).
@@ -185,6 +189,7 @@ export function TrackingScreen({ id }: { id: string }) {
     else if (!obj(obj(o, 'delivery'), 'rider')) setRider(null);
     const live = intN(obj(o, 'eta'), 'liveSeconds');
     if (live != null) setEta({ s: live, at: Date.now() });
+    setLiveRoute(null);
   }, [o]);
 
   useEffect(() => {
@@ -192,7 +197,10 @@ export function TrackingScreen({ id }: { id: string }) {
     const off = realtime.onEvent((e) => {
       if (e.orderId && e.orderId !== id) return;
       if (e.type === 'rider.location' && typeof e.lat === 'number') {
-        setRider((r) => ({ p: { lat: e.lat as number, lng: e.lng as number }, h: typeof e.heading === 'number' ? e.heading : r?.h ?? null, at: Date.now() }));
+        setRider((r) => ({ p: { lat: e.lat as number, lng: e.lng as number }, h: typeof e.heading === 'number' ? e.heading : r?.h ?? null, at: Date.now(), v: typeof e.speed === 'number' ? e.speed : null }));
+        if (typeof e.etaSeconds === 'number') setEta({ s: e.etaSeconds, at: Date.now() });
+      } else if (e.type === 'job.route' && typeof e.polyline === 'string') {
+        setLiveRoute(e.polyline);
         if (typeof e.etaSeconds === 'number') setEta({ s: e.etaSeconds, at: Date.now() });
       } else void qc.invalidateQueries({ queryKey: ['me', 'order', id] });
     });
@@ -217,9 +225,9 @@ export function TrackingScreen({ id }: { id: string }) {
   const phase = phaseOf(o);
   const store = toLatLng(obj(o, 'store')?.location);
   const dest = toLatLng(obj(o, 'destination')?.location);
-  const route = decodePolyline(strN(obj(o, 'delivery'), 'route'));
+  const route = decodePolyline(liveRoute ?? strN(obj(o, 'delivery'), 'route'));
   const showRider = !!rider && ['toStore', 'onTheWay', 'arrived'].includes(phase);
-  const markers: MapMarker[] = [...(store ? [{ id: 'store', kind: 'store' as const, point: store, label: str(obj(o, 'store'), 'name') }] : []), ...(dest ? [{ id: 'me', kind: 'client' as const, point: dest }] : []), ...(showRider ? [{ id: 'rider', kind: 'rider' as const, point: rider!.p, heading: rider!.h }] : [])];
+  const markers: MapMarker[] = [...(store ? [{ id: 'store', kind: 'store' as const, point: store, label: str(obj(o, 'store'), 'name') }] : []), ...(dest ? [{ id: 'me', kind: 'client' as const, point: dest }] : []), ...(showRider ? [{ id: 'rider', kind: 'rider' as const, point: rider!.p, heading: rider!.h, speed: rider!.v, track: route.length >= 2 ? route : null }] : [])];
   const routes: MapRoute[] = route.length
     ? [{ id: 'live', points: route }]
     : showRider && phase === 'toStore' && store
@@ -229,6 +237,9 @@ export function TrackingScreen({ id }: { id: string }) {
         : store && dest
           ? [{ id: 'r', points: [store, dest], dashed: true }]
           : [];
+  // While following a live rider, refit about every 150 m they travel (not on every fix: no camera jitter).
+  const bucket = showRider ? `${Math.round(rider!.p.lat / 0.0014)},${Math.round(rider!.p.lng / 0.0014)}` : '';
+  const fitKey = follow.on ? `${phase}|${showRider ? 'r' : ''}|${bucket}|${follow.n}` : follow.frozen;
   const stale = offline && phase !== 'delivered' && phase !== 'closed';
   const etaNow = eta ? Math.max(0, eta.s - Math.floor((now - eta.at) / 1000)) : null;
   const share = strN(o, 'shareToken') && !['delivered', 'closed'].includes(phase);
@@ -236,7 +247,14 @@ export function TrackingScreen({ id }: { id: string }) {
   return (
     <main className="relative h-dvh overflow-hidden md:grid md:grid-cols-[minmax(0,1fr)_440px]">
       <div className="absolute inset-0 md:relative">
-        <SwMap markers={markers} routes={routes} searching={phase === 'searching'} fitKey={`${phase}|${showRider ? 'r' : ''}`} padding={{ top: 90, bottom: typeof window !== 'undefined' && window.innerWidth < 768 ? Math.round(window.innerHeight * 0.45) : 40, left: 24, right: 24 }} />
+        <div className="absolute inset-0" onPointerDown={() => showRider && follow.on && setFollow((f) => ({ ...f, on: false, frozen: fitKey }))}>
+        <SwMap markers={markers} routes={routes} searching={phase === 'searching'} fitKey={fitKey} padding={{ top: 90, bottom: typeof window !== 'undefined' && window.innerWidth < 768 ? Math.round(window.innerHeight * 0.45) : 40, left: 24, right: 24 }} />
+        </div>
+        {!follow.on && showRider && (
+          <div className="absolute bottom-[calc(45%+12px)] right-4 z-[2] md:bottom-6">
+            <SwButton label={t('track.recentre')} icon={Ic.locateFixed} variant="secondary" onPress={() => setFollow((f) => ({ on: true, n: f.n + 1, frozen: '' }))} />
+          </div>
+        )}
         {phase === 'searching' && (
           <div className="pointer-events-none absolute inset-x-0 top-[70px] bottom-[45%] flex items-center justify-center md:bottom-0">
             <span className="rounded-full p-5 shadow-[0_0_30px_rgba(0,0,0,.12)]" style={{ background: 'color-mix(in srgb, var(--sw-surface) 86%, transparent)' }}>

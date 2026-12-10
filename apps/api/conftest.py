@@ -97,3 +97,12 @@ def customer_client(customer):
 
 
 TEST_KEY = "k1." + base64.b64encode(bytes(range(32))).decode()
+
+
+@pytest.fixture
+def auto_dispatch(db):
+    """Dispatch defaults to manual (the owner assigns); tests of the offer engine switch it to automatic."""
+    from core import settings_service
+
+    settings_service.update("delivery.dispatch", {"mode": "auto"})
+    yield

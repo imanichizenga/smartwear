@@ -104,7 +104,7 @@ export function OrderDetail({ initial }: { initial: Order }) {
             {can('PREPARING') && <ActionButton icon={<ChefHat strokeWidth={1.5} />} onAction={() => act({ action: 'status', to: 'PREPARING' }, 'Preparing')}>Start preparing</ActionButton>}
             {(o.status === 'PREPARING' || (o.status === 'CONFIRMED' && can('PREPARING'))) && <ActionButton variant={can('PREPARING') ? 'secondary' : 'primary'} icon={<Check strokeWidth={1.5} />} onAction={() => act({ action: 'ready' }, 'Marked ready for pickup')}>Mark ready</ActionButton>}
             {o.fulfilment === 'pickup' && o.status === 'READY_FOR_PICKUP' && <ActionButton icon={<Check strokeWidth={1.5} />} onAction={() => act({ action: 'delivered_pickup' }, 'Handed over')}>Handed to customer</ActionButton>}
-            {canAssign && o.fulfilment === 'delivery' && d && ['SEARCHING', 'OFFERED', 'NO_RIDER', 'ACCEPTED', 'AT_STORE'].includes(d.status) && (
+            {canAssign && o.fulfilment === 'delivery' && d && ['SEARCHING', 'OFFERED', 'NO_RIDER', 'ACCEPTED', 'STARTED', 'AT_STORE'].includes(d.status) && (
               <Button variant={waitingRider ? 'primary' : 'secondary'} icon={<Bike strokeWidth={1.5} />} onClick={() => setDialog('assign')}>{d.rider ? 'Reassign rider' : 'Assign rider'}</Button>
             )}
             <a href={`/api/v1/admin/orders/${o.id}/invoice.pdf`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-sm border border-ink/18 bg-surface px-3 text-sm font-semibold hover:border-ink/40"><FileText className="size-4" strokeWidth={1.5} /> Invoice</a>
