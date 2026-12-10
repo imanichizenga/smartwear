@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Bike, Map, Search, Star, UserPlus } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Bike, Map, MapPin, MapPinOff, Search, Smartphone, Star, UserPlus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { RiderAvatar } from '@/components/dispatch/control-room';
 import { AppLink } from '@/components/ui/app-link';
@@ -75,6 +75,7 @@ export function RidersList() {
                       <AlertTriangle className="size-3.5" strokeWidth={2} /> {r.documentAlerts.some((d) => d.expired) ? 'Document expired' : 'Document expiring'}
                     </span>
                   )}
+                  <RiderAppCell app={r.app} />
                   <div className="hidden w-28 text-right text-xs text-muted sm:block">
                     <div className="flex items-center justify-end gap-1 font-semibold text-ink"><Star className="size-3 fill-accent text-accent" strokeWidth={0} /> {r.rating.toFixed(1)}</div>
                     {fmtNum(r.deliveries)} deliveries
@@ -90,5 +91,31 @@ export function RidersList() {
         )}
       </Card>
     </>
+  );
+}
+
+const LOCATION_LABEL: Record<string, string> = { always: 'Location: always', while_in_use: 'Location: only while open', denied: 'Location denied', off: 'Location services off' };
+
+/** App column: the Rider app build, push and location permission, from the app's own reports. */
+function RiderAppCell({ app }: { app: RiderAdmin['app'] }) {
+  if (!app?.version) {
+    return <div className="hidden w-36 text-xs text-subtle lg:block">App not installed</div>;
+  }
+  const locOk = app.location === 'always';
+  return (
+    <div className="hidden w-36 text-xs lg:block">
+      <div className={cn('flex items-center gap-1 font-semibold tabular', app.outdated ? 'text-danger' : 'text-ink')}>
+        <Smartphone className="size-3.5" strokeWidth={1.75} /> v{app.version}{app.platform ? ` · ${app.platform === 'ios' ? 'iPhone' : 'Android'}` : ''}
+      </div>
+      <div className="mt-1 flex items-center gap-2 text-muted">
+        <span title={app.pushEnabled === false ? 'Notifications off' : 'Notifications on'} className={cn(app.pushEnabled === false && 'text-warning')}>
+          {app.pushEnabled === false ? <BellOff className="size-3.5" strokeWidth={1.75} /> : <Bell className="size-3.5" strokeWidth={1.75} />}
+        </span>
+        <span title={LOCATION_LABEL[app.location ?? ''] ?? 'Location unknown'} className={cn('flex items-center gap-0.5', !locOk && 'text-warning')}>
+          {locOk ? <MapPin className="size-3.5" strokeWidth={1.75} /> : <MapPinOff className="size-3.5" strokeWidth={1.75} />}
+        </span>
+        {app.seenAt && <span className="text-subtle">{fmtAgo(app.seenAt)}</span>}
+      </div>
+    </div>
   );
 }

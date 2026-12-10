@@ -108,6 +108,8 @@ export interface RiderAdmin {
   invitedAt: string | null;
   approvedAt: string | null;
   signedIn: boolean;
+  /** Reported by the Room Of Jeans Rider app. */
+  app: { version: string | null; platform: 'android' | 'ios' | null; pushEnabled: boolean | null; location: 'always' | 'while_in_use' | 'denied' | 'off' | null; seenAt: string | null; outdated: boolean };
 }
 
 export interface DispatchJob {

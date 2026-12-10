@@ -55,8 +55,8 @@ def _send_campaign(campaign_id: str) -> dict:
                 continue
             body = c.body_sw if locale == "sw" and c.body_sw else c.body
             title = c.title or brand_name()
-            tokens = list(PushToken.objects.filter(user__in=group, disabled_at__isnull=True))
-            res = send(tokens, title, body, data, channel="marketing", priority="normal", image=image, users=group)
+            tokens = list(PushToken.objects.filter(user__in=group, app="customer", disabled_at__isnull=True))
+            res = send(tokens, title, body, data, channel="marketing", priority="normal", image=image, users=group, app="customer")
             accepted = set(res.get("okTokens", []))
             by_user: dict = {}
             for t in tokens:

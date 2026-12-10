@@ -290,6 +290,23 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       chatReadOnlyAfterHours: { label: 'Order chat closes', suffix: 'hours after delivery' },
     },
   },
+  riderApp: {
+    title: 'Rider app',
+    section: 'Delivery',
+    description: 'Room Of Jeans Rider is a separate app with its own store listing. These links power the “Get the Rider app” pages in the shopping app and on the website.',
+    layout: [
+      { title: 'Store listings', fields: ['playStoreUrl', 'appStoreUrl'] },
+      { title: 'Versions', description: 'Riders on a build older than the minimum see a full-screen “Update the app” page until they update.', fields: ['minVersion', 'latestVersion'] },
+      { title: 'Support', fields: ['supportPhone'] },
+    ],
+    fields: {
+      playStoreUrl: { label: 'Google Play link' },
+      appStoreUrl: { label: 'App Store link', help: 'Leave empty until the iPhone app is published.' },
+      minVersion: { label: 'Minimum version', placeholder: '1.0.0' },
+      latestVersion: { label: 'Latest version', placeholder: '1.0.0' },
+      supportPhone: { label: 'Rider support phone', help: 'Shown to riders waiting for approval and to numbers that aren\'t registered.', placeholder: '+255…' },
+    },
+  },
   commerce: {
     title: 'Orders',
     section: 'Store',

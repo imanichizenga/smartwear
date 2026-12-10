@@ -8,7 +8,7 @@ from rest_framework.authentication import BaseAuthentication
 from core.crypto import sha256
 from core.exceptions import ApiError
 
-from .principal import Principal
+from .principal import Principal, app_principal
 
 ADMIN_COOKIE = "sw_admin"
 
@@ -31,7 +31,7 @@ class BearerJWTAuthentication(BaseAuthentication):
             raise ApiError.unauthorized("Account not found")
         if user.is_blocked:
             raise ApiError("This account has been blocked. Contact support for help.", status_code=403, code="account_blocked")
-        principal = Principal(kind="rider" if user.is_rider else "customer", user=user, session_id=claims["sid"])
+        principal = app_principal(user, claims)
         request._request.principal = principal
         return (principal, claims)
 

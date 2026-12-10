@@ -34,6 +34,11 @@ class PushTokenView(APIView):
             raise ApiError.bad_request("Unknown push provider")
         defaults = {"provider": provider, "platform": (d.get("platform") or "")[:8], "device_id": (d.get("deviceId") or request.headers.get("X-Device-Id") or "")[:128], "disabled_at": None,
                     "user": p.user if p.kind != "admin" else None, "admin": p.admin if p.kind == "admin" else None, "locale": (getattr(p.user, "locale", "en") if p.kind != "admin" else "en")}
+        # The app comes from the session: a rider-app session registers rider tokens. The body may name it (the apps
+        # send it) but can never claim the other app.
+        defaults["app"] = "rider" if p.kind == "rider" else "customer"
+        if p.kind != "admin" and d.get("app") and d["app"] != defaults["app"]:
+            raise ApiError("This device is signed in to the other app", status_code=403, code="wrong_app")
         PushToken.objects.update_or_create(token=token, defaults=defaults)
         return Response({"ok": True})
 
@@ -160,6 +165,8 @@ def _post_message(t: ChatThread, sender: str, *, body: str, media_id=None, user=
         transaction.on_commit(lambda: broadcast("support", {"type": "support.thread", "threadId": str(t.id), "orderNumber": t.order.number if t.order_id else None}))
     if sender != "customer":
         transaction.on_commit(lambda: _chat_push(t, m))
+    elif t.kind == "order":
+        transaction.on_commit(lambda: _rider_chat_push(t, m))
     else:
         transaction.on_commit(lambda: _staff_push(t, m))
     return m, True
@@ -176,7 +183,21 @@ def _chat_push(t: ChatThread, m: ChatMessage) -> None:
         if (t.user.notification_prefs or {}).get("chat", True) is False:
             return
         title = f"{brand_name()} · {t.order.number}" if t.kind == "support" and t.order_id else ("New message" if m.sender_type == "staff" else "Your rider")
-        send_to_user(t.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default")
+        send_to_user(t.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default", app="customer")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _rider_chat_push(t: ChatThread, m: ChatMessage) -> None:
+    """A customer wrote in the order chat: push to the rider — in the Rider app only — unless they have it open."""
+    from .presence import is_viewing
+    from .push import send_to_user
+
+    try:
+        if t.rider_id is None or is_viewing(str(t.id), "user", str(t.rider.user_id)):
+            return
+        title = f"{t.user.display_name} · {t.order.number}" if t.order_id else t.user.display_name
+        send_to_user(t.rider.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="chat", app="rider")
     except Exception:  # noqa: BLE001
         pass
 
@@ -240,7 +261,8 @@ class ThreadsView(APIView):
         if d.get("orderId") and d.get("kind") == "order":
             from delivery.state import RIDER_HOLDS
 
-            o = Order.objects.select_related("delivery__rider").filter(id=d["orderId"]).filter(Q(user=user) | Q(delivery__rider__user=user)).first()
+            mine = Q(delivery__rider__user=user) if request.user.kind == "rider" else Q(user=user)
+            o = Order.objects.select_related("delivery__rider").filter(id=d["orderId"]).filter(mine).first()
             if o is None or not hasattr(o, "delivery") or not o.delivery.rider_id or o.delivery.status not in RIDER_HOLDS:
                 raise ApiError.bad_request("Chat with the rider is available while your delivery is active")
             t, _ = ChatThread.objects.get_or_create(kind="order", order=o, defaults={"user": o.user, "rider": o.delivery.rider, "subject": o.number})
@@ -248,6 +270,8 @@ class ThreadsView(APIView):
                 t.rider = o.delivery.rider
                 t.save(update_fields=["rider"])
         else:
+            if request.user.kind == "rider":
+                raise ApiError("Support chat is in the Room Of Jeans app", status_code=403, code="wrong_app")
             if not d.get("orderId"):
                 raise ApiError.bad_request("Choose the order you need help with", details={"field": "orderId"})
             o = Order.objects.filter(id=d["orderId"], user=user).first()
@@ -255,10 +279,10 @@ class ThreadsView(APIView):
                 raise ApiError.not_found("Order")
             t = _support_thread_for(o, user)
         if d.get("body"):
-            sender = "rider" if t.kind == "order" and t.rider and t.rider.user_id == user.id else "customer"
+            sender = "rider" if request.user.kind == "rider" else "customer"
             _post_message(t, sender, body=d["body"], media_id=d.get("mediaId"), user=user, client_id=d.get("clientId") or "")
             t.refresh_from_db()
-        return Response(thread_out(t, viewer="customer"), status=201)
+        return Response(thread_out(t, viewer="rider" if request.user.kind == "rider" else "customer"), status=201)
 
 
 class SupportHubView(APIView):
@@ -295,9 +319,10 @@ class ThreadMessagesView(APIView):
             if not p.admin.has_perm_key("support.chat"):
                 raise ApiError.forbidden()
             return t, "staff"
-        if t.user_id == p.user.id:
+        # The Rider app talks as the rider; the shopping app as the customer — never the other way round.
+        if t.user_id == p.user.id and p.kind == "customer":
             return t, "customer"
-        if t.kind == "order" and t.rider and t.rider.user_id == p.user.id:
+        if t.kind == "order" and t.rider and t.rider.user_id == p.user.id and p.kind == "rider":
             from delivery.state import RIDER_HOLDS
 
             if t.order.delivery.status not in RIDER_HOLDS:
@@ -400,7 +425,7 @@ def outbox_out(o) -> dict:
     return {
         "id": str(o.id), "createdAt": o.created_at.isoformat(), "platform": o.platform, "provider": o.provider, "source": o.source,
         "title": o.title, "body": o.body, "image": o.image or None, "deepLink": o.deep_link or None, "data": o.data, "channel": o.channel,
-        "priority": o.priority,
+        "priority": o.priority, "app": o.app or None,
         "recipient": {"kind": "admin" if o.admin_id else "customer", "id": str(who.id), "name": getattr(who, "display_name", None) or getattr(who, "name", "") or "", "phone": getattr(who, "phone", None)} if who else None,
     }
 

@@ -128,6 +128,19 @@ class Push(BaseModel):
         return data
 
 
+class RiderApp(BaseModel):
+    """The Room Of Jeans Rider app (separate store listing). Links power the "Get the Rider app" pages in the shopping
+    app and on the web; minVersion forces an update screen in older rider builds."""
+
+    playStoreUrl: str = "https://play.google.com/store/apps/details?id=tz.co.roomofjeans.rider"
+    appStoreUrl: str = ""
+    minVersion: str = "1.0.0"
+    latestVersion: str = "1.0.0"
+    # Shown on the "waiting for approval" / "not registered" sign-in screens. The assignment sound lives in
+    # delivery.dispatch.assignmentSound.
+    supportPhone: str = ""
+
+
 class Payments(BaseModel):
     cashOnDeliveryEnabled: bool = True
     cashOnDeliveryMaxAmount: int | None = None
@@ -413,6 +426,7 @@ DEFAULT_TEMPLATES = [
     NotificationTemplate(key="order.ready_pickup", channel="push", title="Ready for pickup", body="Order {{orderNumber}} is ready at {{storeName}}.", bodySw="Oda {{orderNumber}} iko tayari {{storeName}}."),
     NotificationTemplate(key="drop.live", channel="push", title="{{dropName}} is live", body="The drop you were waiting for just launched."),
     NotificationTemplate(key="wishlist.price_drop", channel="push", title="Price drop", body="{{productTitle}} is now {{price}}."),
+    NotificationTemplate(key="rider.assigned", channel="push", title="New delivery assigned", body="{{orderNumber}} · pickup at {{storeName}}", bodySw="{{orderNumber}} · chukua {{storeName}}"),
     NotificationTemplate(key="rider.new_job", channel="push", title="New delivery request", body="Pickup at {{storeName}} · {{distance}} · {{earning}}"),
     NotificationTemplate(key="rider.payout_sent", channel="push", title="Earnings paid", body="{{amount}} is on its way to {{phone}}.", bodySw="{{amount}} zinatumwa kwa {{phone}}."),
     NotificationTemplate(key="rider.payout_failed", channel="push", title="Payout didn't go through", body="{{amount}} couldn't be sent. Support will retry.", bodySw="{{amount}} hazikuweza kutumwa. Tutajaribu tena."),
@@ -581,6 +595,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "maps.google": MapsGoogle,
     "push": Push,
     "payments": Payments,
+    "riderApp": RiderApp,
     "delivery.pricing": DeliveryPricing,
     "delivery.dispatch": DeliveryDispatch,
     "checkout": Checkout,
@@ -625,6 +640,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "delivery.dispatch": ["deliveryPinEnabled", "offerTimeoutSeconds", "arrivalRadiusMeters", "arrivalDwellSeconds", "startRequiresNearStore", "startMaxDistanceFromStoreMeters", "proofPhotoRequired", "codRequiresCashConfirm", "assignmentSound", "locationIntervalMovingSeconds", "locationIntervalIdleSeconds", "chatReadOnlyAfterHours"],
     "payments": ["cashOnDeliveryEnabled", "cashOnDeliveryMaxAmount", "mobileMoneyProvider", "cardProvider"],
     "loyalty": "*",
+    "riderApp": "*",
     "search": ["trending"],
     "social.instagram": ["enabled", "username", "showSourceLink"],
     "social.whatsapp": ["enabled"],

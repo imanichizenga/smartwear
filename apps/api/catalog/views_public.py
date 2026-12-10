@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAppUser
+from accounts.permissions import IsCustomer
 from core import ratelimit
 from core.audit import client_ip
 from core.exceptions import ApiError
@@ -141,7 +141,7 @@ class SearchEventView(APIView):
 class RecentSearchesView(APIView):
     """The shopper's recent searches, newest first (≤20), so they follow the account across devices."""
 
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
     MAX = 20
 
     def get(self, request):
@@ -244,7 +244,7 @@ class SizeChartView(APIView):
 
 
 class RecentlyViewedView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         ids = list(ProductView.objects.filter(user=request.user.user, product__status="PUBLISHED").order_by("-viewed_at").values_list("product_id", flat=True)[:20])

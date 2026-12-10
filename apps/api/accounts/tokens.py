@@ -27,9 +27,8 @@ def issue_access(user: User, session: Session) -> tuple[str, int]:
     cfg = settings_service.get("auth")
     ttl = cfg.accessTokenTtlMinutes * 60
     now = timezone.now()
-    role = "rider" if user.is_rider else "customer"
     token = jwt.encode(
-        {"iss": ISSUER, "aud": AUDIENCE, "sub": str(user.id), "sid": str(session.id), "role": role, "iat": int(now.timestamp()), "exp": int(now.timestamp()) + ttl},
+        {"iss": ISSUER, "aud": AUDIENCE, "sub": str(user.id), "sid": str(session.id), "app": session.app, "role": session.app, "iat": int(now.timestamp()), "exp": int(now.timestamp()) + ttl},
         _secret(),
         algorithm="HS256",
     )
@@ -63,18 +62,18 @@ def _mark_revoked(session_ids: list[str]) -> None:
         pass
 
 
-def start_session(user: User, request, *, device_id: str = "", platform: str = "", app_version: str = "") -> dict:
+def start_session(user: User, request, *, device_id: str = "", platform: str = "", app_version: str = "", app: str = "customer") -> dict:
     cfg = settings_service.get("auth")
     device_id = device_id or (getattr(request, "device_id", None) or "")
     # One live session per device: signing in again on the same device replaces the old one.
     if device_id:
-        old = list(Session.objects.filter(user=user, device_id=device_id, revoked_at__isnull=True).values_list("id", flat=True))
+        old = list(Session.objects.filter(user=user, device_id=device_id, app=app, revoked_at__isnull=True).values_list("id", flat=True))
         if old:
             Session.objects.filter(id__in=old).update(revoked_at=timezone.now(), revoke_reason="replaced")
             _mark_revoked([str(s) for s in old])
     refresh = random_token(32)
     session = Session.objects.create(
-        user=user, refresh_hash=sha256(refresh), device_id=device_id[:128], platform=platform[:16], app_version=app_version[:24],
+        user=user, refresh_hash=sha256(refresh), device_id=device_id[:128], platform=platform[:16], app_version=app_version[:24], app=app,
         ip=client_ip(request), user_agent=(request.headers.get("User-Agent") or "")[:300] if request else "",
         expires_at=timezone.now() + timedelta(days=cfg.refreshTokenTtlDays),
     )

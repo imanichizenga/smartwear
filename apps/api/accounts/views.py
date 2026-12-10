@@ -30,8 +30,8 @@ def _valid(serializer_cls, request):
     return s.validated_data
 
 
-def _session_payload(user: User, request, data: dict, is_new: bool) -> dict:
-    tok = tokens.start_session(user, request, device_id=data.get("deviceId") or "", platform=data.get("platform") or "", app_version=data.get("appVersion") or "")
+def _session_payload(user: User, request, data: dict, is_new: bool, app: str = "customer") -> dict:
+    tok = tokens.start_session(user, request, device_id=data.get("deviceId") or "", platform=data.get("platform") or "", app_version=data.get("appVersion") or "", app=app)
     user.last_seen_at = timezone.now()
     user.save(update_fields=["last_seen_at"])
     cfg = settings_service.get("features")
@@ -39,8 +39,31 @@ def _session_payload(user: User, request, data: dict, is_new: bool) -> dict:
         **tok,
         "user": user_out(user),
         "isNewUser": is_new,
-        "next": "style_quiz" if (is_new and cfg.styleQuiz and not user.quiz_completed_at and not user.is_rider) else ("rider_home" if user.is_rider else "home"),
+        "next": "rider_home" if app == "rider" else ("style_quiz" if (is_new and cfg.styleQuiz and not user.quiz_completed_at and not user.is_rider) else "home"),
     }
+
+
+def _rider_gate(phone: str):
+    """Rider-app sign-in: only an existing, ACTIVE rider gets a session. Every other case answers with a code the app
+    turns into its own screen. Checked after the OTP is verified, so it never reveals who is a rider."""
+    from django.db.models import Q
+
+    from delivery.models import Rider
+
+    rider = (
+        Rider.objects.select_related("user")
+        .filter(Q(user__phone=phone) | Q(user__identities__provider="phone", user__identities__subject=phone), user__deleted_at__isnull=True)
+        .first()
+    )
+    if rider is None or rider.status == "OFFBOARDED":
+        raise ApiError("This number isn't registered as a rider", status_code=403, code="not_a_rider")
+    if rider.user.is_blocked:
+        raise ApiError("This account has been blocked. Contact support for help.", status_code=403, code="account_blocked")
+    if rider.status == "PENDING":
+        raise ApiError("Your rider account is waiting for approval", status_code=403, code="rider_pending")
+    if rider.status == "SUSPENDED":
+        raise ApiError("Your rider account is suspended", status_code=403, code="rider_suspended", details={"reason": rider.suspended_reason})
+    return rider.user
 
 
 # ---------------------------------------------------------------- customer / rider auth
@@ -60,6 +83,13 @@ class OtpVerifyView(APIView):
     def post(self, request):
         d = _valid(VerifyOtpIn, request)
         ch = otp.verify_code(d["phone"], d["code"], request)
+        if d.get("app") == "rider":
+            user = _rider_gate(ch.phone)
+            if not user.phone_verified_at:
+                user.phone_verified_at = timezone.now()
+                user.save(update_fields=["phone_verified_at"])
+            audit("auth.login.rider", "user", user.id, request=request, user=user)
+            return Response(_session_payload(user, request, d, False, app="rider"))
         user, is_new = services.login_with_phone(ch.phone)
         if user.is_blocked:
             raise ApiError("This account has been blocked. Contact support for help.", status_code=403, code="account_blocked")

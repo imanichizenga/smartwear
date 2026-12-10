@@ -51,6 +51,13 @@ class Rider(UUIDModel):
     approved_by = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     suspended_reason = models.CharField(max_length=240, blank=True, default="")
     notes = models.TextField(blank=True, default="")
+    # Reported by the Room Of Jeans Rider app (POST /rider/app-state), shown in Admin → Riders → App.
+    app_version = models.CharField(max_length=24, blank=True, default="")
+    app_platform = models.CharField(max_length=8, blank=True, default="")
+    app_push_enabled = models.BooleanField(null=True, blank=True)
+    # always | while_in_use | denied | off (location services off)
+    app_location_permission = models.CharField(max_length=12, blank=True, default="")
+    app_seen_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return self.user.name or self.user.phone or str(self.id)

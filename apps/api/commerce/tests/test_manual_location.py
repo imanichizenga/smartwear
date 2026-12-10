@@ -9,7 +9,7 @@ from catalog.services.products import upsert_product
 from catalog.tests.test_products import dress_payload, store
 from commerce.models import Order
 from commerce.tests.test_order_lifecycle import MIKOCHENI
-from conftest import admin_client, user_client
+from conftest import admin_client, rider_client, user_client
 from core import settings_service
 from delivery.models import DeliveryJob, Rider, Vehicle
 from delivery.services import dispatch
@@ -115,7 +115,7 @@ def test_rider_can_arrive_on_a_manual_order_without_gps(world):
     _manual()
     c = user_client(world["customer"])
     _bag(c, world)
-    rc = user_client(world["riderUser"])
+    rc = rider_client(world["riderUser"])
     assert rc.post("/v1/rider/presence", {"online": True, "lat": -6.7490, "lng": 39.2780}, format="json").status_code == 200
     q = c.post("/v1/checkout/quote", {}, format="json").json()
     o = c.post("/v1/orders", {"deliveryOptionId": q["selectedOptionId"], "expectedTotal": q["cart"]["total"], "locationDetails": DETAILS}, format="json", HTTP_IDEMPOTENCY_KEY="m-3").json()

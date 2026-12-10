@@ -27,6 +27,8 @@ interface OutboxItem {
   data: Record<string, unknown>;
   channel: string;
   priority: string;
+  /** customer = Room Of Jeans, rider = Room Of Jeans Rider; null for admin devices. */
+  app: 'customer' | 'rider' | null;
   recipient: { kind: 'customer' | 'admin'; id: string; name: string; phone: string | null } | null;
 }
 interface Page {
@@ -126,6 +128,7 @@ export function PushOutboxWorkspace() {
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="line-clamp-2 text-[14px] font-semibold">{r.title}</span>
                         <Chip tone={SOURCE_TONE[r.source] ?? 'neutral'}>{r.source}</Chip>
+                        {r.app === 'rider' && <Chip tone="neutral">Rider app</Chip>}
                       </span>
                       <span className="mt-0.5 line-clamp-1 block text-[13px] text-muted">{r.body}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-subtle">
@@ -151,6 +154,8 @@ export function PushOutboxWorkspace() {
                 <dd className="break-all font-mono text-[12px]">{current.deepLink ?? '—'}</dd>
                 <dt className="text-muted">Channel</dt>
                 <dd>{current.channel || 'default'} · {current.priority || 'high'} priority</dd>
+                <dt className="text-muted">App</dt>
+                <dd>{current.app === 'rider' ? 'Room Of Jeans Rider' : current.app === 'customer' ? 'Room Of Jeans (shopping)' : 'Admin'}</dd>
                 <dt className="text-muted">Device</dt>
                 <dd>{PLATFORM[current.platform] ?? current.platform}{current.provider ? ` · ${current.provider.toUpperCase()}` : ''}</dd>
                 <dt className="text-muted">Data</dt>

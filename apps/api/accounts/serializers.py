@@ -15,6 +15,8 @@ class VerifyOtpIn(serializers.Serializer):
     deviceId = serializers.CharField(max_length=128, required=False, allow_blank=True)
     platform = serializers.ChoiceField(choices=["ios", "android", "web"], required=False)
     appVersion = serializers.CharField(max_length=24, required=False, allow_blank=True)
+    # "rider" from the Room Of Jeans Rider app: signs in only registered, active riders (never creates an account).
+    app = serializers.ChoiceField(choices=["customer", "rider"], required=False, default="customer")
 
 
 class GoogleIn(serializers.Serializer):

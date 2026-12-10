@@ -48,7 +48,7 @@ def rider_self_out(r: Rider) -> dict:
         "id": str(r.id), "status": r.status, "presence": r.presence, "name": r.user.name, "phone": r.user.phone, "photo": media_out(r.photo) if r.photo_id else None,
         "rating": round(r.rating_avg, 2), "ratingCount": r.rating_count, "deliveries": r.deliveries_count,
         "vehicle": {"type": v.type, "plate": v.plate, "color": v.color, "make": v.make} if v else None,
-        "today": {"earnings": done.aggregate(s=Sum("earning"))["s"] or 0, "deliveries": done.count(), "onlineMinutes": int((timezone.now() - r.online_since).total_seconds() // 60) if r.online_since else 0},
+        "today": {"earnings": done.aggregate(s=Sum("earning"))["s"] or 0, "deliveries": done.count(), "distanceMeters": done.aggregate(d=Sum("distance_m"))["d"] or 0, "onlineMinutes": int((timezone.now() - r.online_since).total_seconds() // 60) if r.online_since else 0},
         "homeStore": {"id": str(r.home_store_id), "name": r.home_store.name} if r.home_store_id else None,
         "currency": settings_service.get("delivery.pricing").currency, "offerTimeoutSeconds": settings_service.get("delivery.dispatch").offerTimeoutSeconds,
     }
@@ -61,9 +61,12 @@ class RiderMeView(APIView):
     def get(self, request):
         r = _rider(request)
         stores = [{"id": str(s.id), "name": s.name, "location": {"lat": s.location.y, "lng": s.location.x}} for s in Store.objects.filter(is_active=True)]
-        active = DeliveryJob.objects.filter(rider=r, status__in=state.RIDER_HOLDS).select_related("order", "store").prefetch_related("order__items").first()
+        held = list(DeliveryJob.objects.filter(rider=r, status__in=state.RIDER_HOLDS).select_related("order", "store").prefetch_related("order__items__image").order_by("accepted_at", "created_at"))
+        jobs = [dispatch.job_out(j, for_rider=True) for j in held]
         pending = DeliveryOffer.objects.filter(rider=r, status="PENDING", expires_at__gt=timezone.now()).select_related("job__order", "job__store").first()
-        return Response({"rider": rider_self_out(r), "stores": stores, "activeJob": dispatch.job_out(active, for_rider=True) if active else None, "pendingOffer": dispatch.offer_out(pending) if pending else None})
+        # activeJob: the job in progress (the one past ACCEPTED, else the oldest) — the Rider app lists them all in `jobs`.
+        active = next((x for x in jobs if x["status"] != "ACCEPTED"), jobs[0] if jobs else None)
+        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "pendingOffer": dispatch.offer_out(pending) if pending else None})
 
 
 class RiderPresenceView(APIView):
@@ -113,7 +116,7 @@ class RiderJobView(APIView):
     permission_classes = [IsRider]
 
     def _job(self, request, jid) -> DeliveryJob:
-        j = DeliveryJob.objects.select_related("order", "store", "rider").prefetch_related("order__items").filter(id=jid, rider__user=request.user.user).first()
+        j = DeliveryJob.objects.select_related("order", "store", "rider").prefetch_related("order__items__image").filter(id=jid, rider__user=request.user.user).first()
         if j is None:
             raise ApiError.not_found("Delivery")
         return j
@@ -151,22 +154,122 @@ class RiderJobView(APIView):
 
 
 class RiderHistoryView(APIView):
+    """Every job this rider finished, lost or handed back, newest first. `?status=completed|cancelled|released`
+    filters; `summary` has today / this week / this month for the Delivered tab."""
+
     permission_classes = [IsRider]
 
     def get(self, request):
+        from commerce.models import OrderEvent
+
         r = _rider(request)
         cursor, limit = page_params(request, 20, 50)
-        qs = DeliveryJob.objects.filter(rider=r, status__in=["COMPLETED", "CANCELLED"]).select_related("order", "store")
-        rows, nxt = keyset(qs, ["-created_at", "-id"], cursor, limit)
-        week = timezone.now() - timedelta(days=7)
-        days = list(DeliveryJob.objects.filter(rider=r, status="COMPLETED", completed_at__gte=week).annotate(d=TruncDate("completed_at")).values("d").annotate(e=Sum("earning"), n=Count("id")).order_by("d"))
+        want = (request.query_params.get("status") or "").lower()
+        items: list[dict] = []
+        nxt = None
+        if want in ("", "completed", "cancelled"):
+            statuses = {"completed": ["COMPLETED"], "cancelled": ["CANCELLED"]}.get(want, ["COMPLETED", "CANCELLED"])
+            qs = DeliveryJob.objects.filter(rider=r, status__in=statuses).select_related("order", "store", "rating").prefetch_related("order__items__image")
+            rows, nxt = keyset(qs, ["-created_at", "-id"], cursor, limit)
+            items = [_history_item(j) for j in rows]
+        if want in ("", "released") and not cursor:
+            # A handed-back job leaves the rider (it is re-dispatched), so releases come from the order's events.
+            evs = OrderEvent.objects.filter(type="rider_released", actor_id=str(r.user_id)).select_related("order__delivery__store").order_by("-created_at")[:50]
+            items += [
+                {"id": f"rel-{e.id}", "jobId": None, "orderNumber": e.order.number, "status": "RELEASED", "store": _store_name(e.order),
+                 "area": e.order.destination_area or None, "earning": 0, "distanceMeters": None, "completedAt": None, "at": e.created_at.isoformat(), "reason": (e.data or {}).get("reason"), "rating": None, "thumbs": []}
+                for e in evs
+            ]
+            items.sort(key=lambda x: x["at"], reverse=True)
+        now = timezone.localtime()
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week = today - timedelta(days=today.weekday())
+        month = today.replace(day=1)
+        done = DeliveryJob.objects.filter(rider=r, status="COMPLETED")
+
+        def span(since):
+            return done.filter(completed_at__gte=since).aggregate(earnings=Sum("earning"), deliveries=Count("id"), distance=Sum("distance_m"))
+
+        days = list(done.filter(completed_at__gte=now - timedelta(days=7)).annotate(d=TruncDate("completed_at")).values("d").annotate(e=Sum("earning"), n=Count("id")).order_by("d"))
         return Response({
-            "items": [{"id": str(j.id), "orderNumber": j.order.number, "status": j.status, "store": j.store.name, "area": j.order.destination_area or None, "earning": j.earning if j.status == "COMPLETED" else 0, "distanceMeters": j.distance_m, "completedAt": j.completed_at.isoformat() if j.completed_at else None, "rating": getattr(getattr(j, "rating", None), "rating", None)} for j in rows],
-            "nextCursor": nxt, "week": [{"date": str(x["d"]), "earnings": x["e"], "deliveries": x["n"]} for x in days],
-            "totals": DeliveryJob.objects.filter(rider=r, status="COMPLETED").aggregate(earnings=Sum("earning"), deliveries=Count("id")),
+            "items": items, "nextCursor": nxt, "week": [{"date": str(x["d"]), "earnings": x["e"], "deliveries": x["n"]} for x in days],
+            "summary": {k: {kk: v or 0 for kk, v in span(since).items()} for k, since in (("today", today), ("week", week), ("month", month))},
+            "totals": done.aggregate(earnings=Sum("earning"), deliveries=Count("id")),
+            "ratings": [{"rating": x.rating, "tags": x.tags, "comment": x.comment or None, "at": x.created_at.isoformat()} for x in r.ratings.order_by("-created_at")[:20]],
+            "rating": {"average": round(r.rating_avg, 2), "count": r.rating_count},
             "balance": payouts.owed(r),
             "payouts": [payouts.payout_out(p) for p in r.payouts.select_related("rider__user", "created_by")[:10]],
         })
+
+
+def _store_name(order) -> str | None:
+    d = getattr(order, "delivery", None)
+    return d.store.name if d is not None and d.store_id else None
+
+
+def _history_item(j: DeliveryJob) -> dict:
+    at = j.completed_at
+    return {
+        "id": str(j.id), "jobId": str(j.id), "orderNumber": j.order.number, "status": j.status, "store": j.store.name, "area": j.order.destination_area or None,
+        "earning": j.earning if j.status == "COMPLETED" else 0, "distanceMeters": j.distance_m, "completedAt": j.completed_at.isoformat() if j.completed_at else None,
+        "at": (at or j.created_at).isoformat(), "reason": None, "rating": getattr(getattr(j, "rating", None), "rating", None),
+        "thumbs": [media_out(i.image) for i in list(j.order.items.all())[:3] if i.image_id],
+    }
+
+
+class RiderJobRouteView(APIView):
+    """`GET /v1/rider/jobs/<id>/route` — the recorded pings of one of the rider's own jobs, for the History replay."""
+
+    permission_classes = [IsRider]
+
+    def get(self, request, jid):
+        j = DeliveryJob.objects.filter(id=jid, rider__user=request.user.user).select_related("store", "order").first()
+        if j is None:
+            raise ApiError.not_found("Delivery")
+        pts = list(RiderLocationPing.objects.filter(job=j).order_by("recorded_at").values_list("location", "heading", "speed_mps", "recorded_at")[:5000])
+        return Response({
+            "points": [{"lat": p.y, "lng": p.x, "heading": h, "speed": s, "at": t.isoformat()} for p, h, s, t in pts],
+            "store": {"lat": j.pickup.y, "lng": j.pickup.x}, "dropoff": {"lat": j.dropoff.y, "lng": j.dropoff.x} if j.order.destination is not None else None,
+        })
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    out = []
+    for part in (v or "0").split("+")[0].split("."):
+        try:
+            out.append(int(part))
+        except ValueError:
+            out.append(0)
+    return tuple(out)
+
+
+def _older(v: str, than: str) -> bool:
+    return _ver(v) < _ver(than)
+
+
+class RiderAppStateView(APIView):
+    """`POST /v1/rider/app-state` — the Rider app reports its version, platform, push and location permission (on
+    launch, resume and permission changes). The answer says whether this build must update."""
+
+    permission_classes = [IsRider]
+    LOCATION = ("always", "while_in_use", "denied", "off")
+
+    def post(self, request):
+        r = _rider(request)
+        d = request.data or {}
+        upd: dict = {"app_seen_at": timezone.now()}
+        if d.get("version"):
+            upd["app_version"] = str(d["version"])[:24]
+        if d.get("platform") in ("android", "ios"):
+            upd["app_platform"] = d["platform"]
+        if isinstance(d.get("pushEnabled"), bool):
+            upd["app_push_enabled"] = d["pushEnabled"]
+        if d.get("location") in self.LOCATION:
+            upd["app_location_permission"] = d["location"]
+        Rider.objects.filter(pk=r.pk).update(**upd)
+        cfg = settings_service.get("riderApp")
+        version = upd.get("app_version") or r.app_version
+        return Response({"ok": True, "updateRequired": bool(version) and _older(version, cfg.minVersion), "minVersion": cfg.minVersion, "latestVersion": cfg.latestVersion})
 
 
 class RiderDocumentsView(APIView):
@@ -246,6 +349,8 @@ def rider_admin_out(r: Rider, *, full: bool = False) -> dict:
         "zone": {"id": str(r.zone_id), "name": r.zone.name} if r.zone_id else None, "homeStore": {"id": str(r.home_store_id), "name": r.home_store.name} if r.home_store_id else None,
         "location": {"lat": r.last_location.y, "lng": r.last_location.x, "heading": r.last_heading, "at": r.last_seen_at.isoformat() if r.last_seen_at else None} if r.last_location else None,
         "documentAlerts": [{"kind": d.kind, "expiresAt": d.expires_at.isoformat(), "expired": d.expires_at < timezone.localdate()} for d in docs if d.expires_at and d.expires_at <= soon],
+        "app": {"version": r.app_version or None, "platform": r.app_platform or None, "pushEnabled": r.app_push_enabled, "location": r.app_location_permission or None, "seenAt": r.app_seen_at.isoformat() if r.app_seen_at else None,
+                "outdated": bool(r.app_version) and _older(r.app_version, settings_service.get("riderApp").minVersion)},
         "invitedAt": r.invited_at.isoformat() if r.invited_at else None, "approvedAt": r.approved_at.isoformat() if r.approved_at else None, "signedIn": r.user.phone_verified_at is not None,
     }
     if full:

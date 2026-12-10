@@ -15,6 +15,9 @@ class PushToken(models.Model):
     locale = models.CharField(max_length=5, default="en")
     last_seen_at = models.DateTimeField(auto_now=True)
     disabled_at = models.DateTimeField(null=True, blank=True)
+    # Which app registered the token. Rider alerts (assignments, job updates, rider chat) go only to "rider" tokens;
+    # shopping pushes (tracking, marketing, products, customer chat) only to "customer" tokens. Admin tokens: "customer".
+    app = models.CharField(max_length=8, choices=[("customer", "Customer app"), ("rider", "Rider app")], default="customer", db_index=True)
 
 
 class Notification(UUIDModel):
@@ -99,6 +102,8 @@ class PushOutbox(UUIDModel):
     deep_link = models.CharField(max_length=500, blank=True, default="")
     channel = models.CharField(max_length=32, blank=True, default="")
     priority = models.CharField(max_length=8, blank=True, default="")
+    # The app the message targets (customer / rider); blank for admin devices.
+    app = models.CharField(max_length=8, blank=True, default="")
     # campaign / product / delivery / chat / system — from data["type"].
     source = models.CharField(max_length=24, blank=True, default="system", db_index=True)
 

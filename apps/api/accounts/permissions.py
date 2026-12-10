@@ -20,13 +20,28 @@ class IsAppUser(BasePermission):
         return True
 
 
+class IsCustomer(BasePermission):
+    """Shopping endpoints: customer-app sessions only (a rider-app session gets 403 wrong_app)."""
+
+    def has_permission(self, request, view):
+        p = _principal(request)
+        if p is None or p.kind not in ("customer", "rider"):
+            raise ApiError.unauthorized("Sign in to continue")
+        if p.kind != "customer":
+            raise ApiError("This is only available in the Room Of Jeans app", status_code=403, code="wrong_app")
+        return True
+
+
 class IsRider(BasePermission):
+    """Rider endpoints: Room Of Jeans Rider app sessions only (a customer-app session gets 403 wrong_app, even when the
+    person is also a rider)."""
+
     def has_permission(self, request, view):
         p = _principal(request)
         if p is None or p.kind not in ("customer", "rider"):
             raise ApiError.unauthorized("Sign in to continue")
         if p.kind != "rider":
-            raise ApiError.forbidden("Rider Mode is only for registered riders")
+            raise ApiError("Deliveries are in the Room Of Jeans Rider app", status_code=403, code="wrong_app")
         return True
 
 

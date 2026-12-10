@@ -40,7 +40,9 @@ def notify(user, key: str, variables: dict[str, Any] | None = None, *, data: dic
             from .tasks import deliver_push
 
             nid = str(n.id) if n else None
-            transaction.on_commit(lambda: deliver_push.delay(str(user.id), title, body, data, nid, "orders" if category == "order" else ("jobs" if category == "rider" else "default")))
+            # rider.* (assignments, job updates, payouts) → the Rider app; everything else → the shopping app.
+            app = "rider" if category == "rider" else "customer"
+            transaction.on_commit(lambda: deliver_push.delay(str(user.id), title, body, data, nid, "orders" if category == "order" else ("jobs" if category == "rider" else "default"), app))
     sms = _template(key, "sms")
     if sms and sms.enabled and user.phone and prefs.get("sms", True):
         from .tasks import deliver_sms

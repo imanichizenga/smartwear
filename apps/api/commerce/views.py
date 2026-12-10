@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAppUser
+from accounts.permissions import IsCustomer
 from catalog.models import Product
 from catalog.services.products import card_queryset, cards
 from catalog.services.viewer import context_for_user, locale_of
@@ -36,7 +36,7 @@ def _user(request):
 
 # ================================================================ bag
 class CartView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         return Response(cart_svc.price_for_user(_user(request), locale=locale_of(request)))
@@ -47,7 +47,7 @@ class CartView(APIView):
 
 
 class CartItemsView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         d = request.data or {}
@@ -59,7 +59,7 @@ class CartItemsView(APIView):
 
 
 class CartItemView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def patch(self, request, item_id: int):
         d = request.data or {}
@@ -72,7 +72,7 @@ class CartItemView(APIView):
 
 
 class CartPromoView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         ratelimit.enforce("promo", str(_user(request).id), 20, 600, "Too many attempts. Try again later.")
@@ -113,7 +113,7 @@ def board_out(b: WishlistBoard, preview: int = 4) -> dict:
 
 
 class WishlistView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         user = _user(request)
@@ -152,7 +152,7 @@ class WishlistView(APIView):
 
 
 class BoardsView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         name = (request.data.get("name") or "").strip()[:60]
@@ -165,7 +165,7 @@ class BoardsView(APIView):
 
 
 class BoardView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def _board(self, request, bid):
         b = WishlistBoard.objects.filter(user=_user(request), id=bid).first()
@@ -218,7 +218,7 @@ def place_out(p: SavedPlace) -> dict:
 
 
 class PlacesView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         rows = SavedPlace.objects.filter(user=_user(request))
@@ -243,7 +243,7 @@ class PlacesView(APIView):
 
 
 class PlaceView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def patch(self, request, pid):
         p = SavedPlace.objects.filter(user=_user(request), id=pid).first()
@@ -346,7 +346,7 @@ class MapsClientConfigView(APIView):
 
 # ================================================================ payment methods
 class PaymentMethodsView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         return Response(checkout_svc.payment_methods(_user(request)))
@@ -370,7 +370,7 @@ class PaymentMethodsView(APIView):
 
 
 class PaymentMethodView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def patch(self, request, mid):
         user = _user(request)
@@ -392,7 +392,7 @@ class PaymentMethodView(APIView):
 class PaymentHistoryView(APIView):
     """`GET /v1/me/payments` — the shopper's payments across orders, newest first (keyset paginated)."""
 
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         from .models import Payment
@@ -416,7 +416,7 @@ class PaymentHistoryView(APIView):
 
 # ================================================================ checkout & orders
 class CheckoutQuoteView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         d = request.data or {}
@@ -424,7 +424,7 @@ class CheckoutQuoteView(APIView):
 
 
 class PlaceOrderView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         user = _user(request)
@@ -439,7 +439,7 @@ class PlaceOrderView(APIView):
 
 
 class OrdersView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         cursor, limit = page_params(request, 20, 50)
@@ -466,14 +466,14 @@ def _my_order(request, oid) -> Order:
 
 
 class OrderView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request, oid):
         return Response(order_out(_my_order(request, oid), locale=locale_of(request)))
 
 
 class OrderCancelView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, oid):
         o = _my_order(request, oid)
@@ -482,7 +482,7 @@ class OrderCancelView(APIView):
 
 
 class OrderKeepSearchingView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, oid):
         from delivery.services.dispatch import keep_searching
@@ -495,7 +495,7 @@ class OrderKeepSearchingView(APIView):
 
 
 class OrderReorderView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, oid):
         o = _my_order(request, oid)
@@ -510,7 +510,7 @@ class OrderReorderView(APIView):
 
 
 class OrderPaymentRetryView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, oid):
         o = _my_order(request, oid)
@@ -519,7 +519,7 @@ class OrderPaymentRetryView(APIView):
 
 
 class OrderInvoiceView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request, oid):
         from .invoice import render_invoice_pdf
@@ -535,7 +535,7 @@ class OrderInvoiceView(APIView):
 class OrderRateView(APIView):
     """Rate the rider (and optionally products) after delivery."""
 
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     @transaction.atomic
     def post(self, request, oid):
@@ -561,7 +561,7 @@ class OrderRateView(APIView):
 
 
 class OrderReturnView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, oid):
         if not settings_service.get("features").returns:
@@ -667,7 +667,7 @@ class ProductReviewsView(APIView):
 
 
 class ReviewHelpfulView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, rid):
         key = f"sw:review-helpful:{rid}:{_user(request).id}"
@@ -680,7 +680,7 @@ class ReviewHelpfulView(APIView):
 
 # ================================================================ wholesale & loyalty
 class WholesaleApplicationView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         a = WholesaleApplication.objects.filter(user=_user(request)).order_by("-created_at").first()
@@ -707,7 +707,7 @@ class WholesaleApplicationView(APIView):
 
 
 class LoyaltyView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         from accounts.serializers import user_out
@@ -730,7 +730,7 @@ class SnippeWebhookView(APIView):
 class OrderPaymentStatusView(APIView):
     """The app polls this while the shopper approves the USSD prompt; reconciles with Snippe if needed."""
 
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def get(self, request, oid):
         o = _my_order(request, oid)

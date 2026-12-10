@@ -197,6 +197,9 @@ class Session(UUIDModel):
     device_id = models.CharField(max_length=128, blank=True, default="")
     platform = models.CharField(max_length=16, blank=True, default="")
     app_version = models.CharField(max_length=24, blank=True, default="")
+    # Which app the session belongs to. A rider session can only use rider endpoints (and the shared account ones);
+    # a customer session can never use rider endpoints, even when the person is also a rider.
+    app = models.CharField(max_length=8, choices=[("customer", "Customer app"), ("rider", "Rider app")], default="customer")
     ip = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=300, blank=True, default="")
     last_used_at = models.DateTimeField(default=timezone.now)

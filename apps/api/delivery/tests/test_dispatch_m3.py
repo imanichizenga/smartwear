@@ -11,7 +11,7 @@ import pytest
 from django.utils import timezone
 
 from commerce.tests.test_order_lifecycle import MIKOCHENI, world  # noqa: F401 - fixture
-from conftest import admin_client, user_client
+from conftest import admin_client, rider_client, user_client
 from core import settings_service
 from core.integrations import maps
 from delivery.models import DeliveryJob, Rider
@@ -41,7 +41,7 @@ def _order(world):  # noqa: F811
 
 
 def _assigned(world, admin_user, *, online_at=NEAR_STORE):  # noqa: F811
-    rc = user_client(world["riderUser"])
+    rc = rider_client(world["riderUser"])
     assert rc.post("/v1/rider/presence", {"online": True, "lat": online_at[0], "lng": online_at[1]}, format="json").status_code == 200
     c, o, job = _order(world)
     r = admin_client(admin_user).post(f"/v1/admin/orders/{o['id']}/actions", {"action": "assign", "riderId": str(world["rider"].id)}, format="json")
@@ -74,7 +74,7 @@ class Clock:
 # ------------------------------------------------------------------ manual default + Start
 def test_dispatch_is_manual_by_default_and_waits_to_be_assigned(world, admin_user):  # noqa: F811
     assert settings_service.get("delivery.dispatch").mode == "manual"
-    rc = user_client(world["riderUser"])
+    rc = rider_client(world["riderUser"])
     rc.post("/v1/rider/presence", {"online": True, "lat": NEAR_STORE[0], "lng": NEAR_STORE[1]}, format="json")
     _, o, job = _order(world)
     assert dispatch.run_round(str(job.id)) == {"skipped": True, "reason": "manual"}

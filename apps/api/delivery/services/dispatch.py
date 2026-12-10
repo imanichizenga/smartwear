@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from core import settings_service
 from core.exceptions import ApiError
+from core.media_urls import media_out
 from core.integrations import maps
 from notifications.realtime import broadcast
 
@@ -420,6 +421,10 @@ def _assign(job: DeliveryJob, rider: Rider, *, actor: str, actor_id: str = "") -
         _refresh_eta(job, rider.last_location.y, rider.last_location.x)
     payload = {"type": "job.assigned", "jobId": str(job.id), "orderId": str(order.id), "riderId": str(rider.id)}
     transaction.on_commit(lambda: (broadcast("dispatch", payload), broadcast(f"order.{order.id}", payload), broadcast(f"rider.{rider.id}", payload | {"job": job_out(job, for_rider=True)})))
+    if actor != "rider":  # an admin assigned it: wake the Rider app (an accepted offer needs no push)
+        from notifications.service import notify
+
+        notify(rider.user, "rider.assigned", {"orderNumber": order.number, "storeName": job.store.name}, data={"jobId": str(job.id), "orderId": str(order.id), "route": f"/jobs/{job.id}"}, inbox=False)
 
 
 @transaction.atomic
@@ -643,6 +648,14 @@ def offer_out(o: DeliveryOffer) -> dict[str, Any]:
     }
 
 
+def _mask_phone(p: str | None) -> str | None:
+    """+255 7•• ••• 678 — shown in the order card; the Call buttons still dial the full number."""
+    if not p:
+        return None
+    digits = p.replace(" ", "")
+    return f"{digits[:4]} {digits[4]}•• ••• {digits[-3:]}" if len(digits) >= 10 else digits
+
+
 def job_out(j: DeliveryJob, *, for_rider: bool = False) -> dict[str, Any]:
     order = j.order
     show_exact = j.status in state.RIDER_HOLDS
@@ -656,9 +669,14 @@ def job_out(j: DeliveryJob, *, for_rider: bool = False) -> dict[str, Any]:
             # Manual mode: what the customer wrote. Riders without a pin call the customer.
             "locationMode": order.location_mode, "locationDetails": order.location_details or None, "deliveryNotes": order.delivery_notes or None,
         } if show_exact or not for_rider else None,
-        "customer": {"firstName": (order.contact_name or "Customer").split(" ")[0], "phone": order.contact_phone} if show_exact else None,
-        "payment": {"method": order.payment_method, "collect": order.total if order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID" else 0},
-        "items": [{"title": i.title, "options": i.options_label, "qty": i.qty} for i in order.items.all()],
+        "customer": {"firstName": (order.contact_name or "Customer").split(" ")[0], "name": order.contact_name or None, "phone": order.contact_phone, "maskedPhone": _mask_phone(order.contact_phone)} if show_exact else None,
+        "payment": {"method": order.payment_method, "status": order.payment_status, "collect": order.total if order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID" else 0},
+        "items": [
+            {"title": i.title, "options": i.options_label, "qty": i.qty, "unitPrice": i.unit_price, "lineTotal": i.line_total, "image": media_out(i.image) if i.image_id else None}
+            for i in order.items.all()
+        ],
+        "totals": {"subtotal": order.subtotal, "discount": order.discount, "deliveryFee": order.delivery_fee, "total": order.total},
+        "createdAt": j.created_at.isoformat(),
         "route": j.route_polyline or None, "routeLeg": j.route_leg or None, "etaSeconds": j.eta_seconds, "pinRequired": settings_service.get("delivery.dispatch").deliveryPinEnabled,
         "cashConfirmRequired": settings_service.get("delivery.dispatch").codRequiresCashConfirm and order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID",
         "photoRequired": settings_service.get("delivery.dispatch").proofPhotoRequired,

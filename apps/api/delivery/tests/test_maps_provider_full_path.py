@@ -14,7 +14,7 @@ import pytest
 import respx
 
 from commerce.tests.test_order_lifecycle import MIKOCHENI, world  # noqa: F401 — fixture
-from conftest import user_client
+from conftest import rider_client, user_client
 from core import settings_service
 from core.integrations import google_maps, polyline
 from delivery.models import DeliveryJob
@@ -62,7 +62,7 @@ def _ride_time(job, minutes: int = 10) -> None:
 def test_simulation_provider_full_path_stays_offline(world):  # noqa: F811
     assert settings_service.get("maps.google").provider == "simulation"
     with respx.mock(assert_all_mocked=True):  # any real HTTP call would raise
-        q, track = _deliver_to_tracking(world, user_client(world["customer"]), user_client(world["riderUser"]))
+        q, track = _deliver_to_tracking(world, user_client(world["customer"]), rider_client(world["riderUser"]))
     d = track["delivery"]
     assert d["routeLeg"] == "to_client" and d["route"], "simulation draws a road-like route"
     pts = polyline.decode(d["route"])
@@ -75,7 +75,7 @@ def test_google_provider_with_fake_key_full_path(world):  # noqa: F811
     with respx.mock(assert_all_mocked=True) as mock:
         geo = mock.get(google_maps.GEOCODE).mock(return_value=httpx.Response(200, json=_fx("geocode_ok.json")))
         routes = mock.post(google_maps.ROUTES).mock(return_value=httpx.Response(200, json=_fx("routes_ok.json")))
-        q, track = _deliver_to_tracking(world, user_client(world["customer"]), user_client(world["riderUser"]))
+        q, track = _deliver_to_tracking(world, user_client(world["customer"]), rider_client(world["riderUser"]))
     assert routes.called and all(c.request.headers["X-Goog-Api-Key"].startswith("AIzaFAKE") for c in routes.calls)
     d = track["delivery"]
     # The tracking payload carries exactly what Routes returned.

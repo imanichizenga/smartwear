@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import AdminPerm, IsAppUser
+from accounts.permissions import AdminPerm, IsCustomer
 from catalog.models import Collection, Product
 from catalog.services.viewer import locale_of, request_user
 from core import settings_service
@@ -55,7 +55,7 @@ class LooksFeedView(APIView):
 
 
 class LookReactView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     @transaction.atomic
     def post(self, request, lid, kind: str):
@@ -108,7 +108,7 @@ class StoriesView(APIView):
 
 
 class StorySeenView(APIView):
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, sid):
         StoryView.objects.update_or_create(story_id=sid, user=request.user.user)
@@ -118,7 +118,7 @@ class StorySeenView(APIView):
 class DropNotifyView(APIView):
     """'Notify me' for a real upcoming drop."""
 
-    permission_classes = [IsAppUser]
+    permission_classes = [IsCustomer]
 
     def post(self, request, cid):
         c = Collection.objects.filter(id=cid, published=True, is_drop=True, launches_at__gt=timezone.now()).first()
@@ -503,10 +503,10 @@ class AdminCampaignView(APIView):
             u = User.objects.filter(phone__endswith=digits[-9:]).first() if len(digits) >= 9 else None
             if u is None:
                 raise ApiError.bad_request("No customer with that phone number", field="phone")
-            tokens = list(PushToken.objects.filter(user=u, disabled_at__isnull=True))
+            tokens = list(PushToken.objects.filter(user=u, app="customer", disabled_at__isnull=True))
             if not tokens and settings_service.get("push").provider != "sandbox":
                 raise ApiError.bad_request("That customer has no device registered for notifications (they need the app, signed in, notifications allowed)", field="phone")
-            res = send(tokens, c.title or brand_name(), c.body_sw if u.locale == "sw" and c.body_sw else c.body, {"type": "campaign", "campaignId": str(c.id), "route": campaign_route(c), "test": "1"}, channel="marketing", image=campaign_image_url(c), users=[u])
+            res = send(tokens, c.title or brand_name(), c.body_sw if u.locale == "sw" and c.body_sw else c.body, {"type": "campaign", "campaignId": str(c.id), "route": campaign_route(c), "test": "1"}, channel="marketing", image=campaign_image_url(c), users=[u], app="customer")
             return Response({"devices": len(tokens), "delivered": res["ok"], "errors": res["errors"]})
         if action == "send":
             if c.status not in ("DRAFT", "SCHEDULED"):

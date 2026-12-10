@@ -12,7 +12,7 @@ from catalog.models import ProductVariant
 from catalog.services.products import upsert_product
 from catalog.tests.test_products import dress_payload, store
 from commerce.models import Order
-from conftest import admin_client, user_client
+from conftest import admin_client, rider_client, user_client
 from delivery.models import DeliveryJob, Rider, Vehicle
 from delivery.services import dispatch
 from inventory.models import InventoryLevel
@@ -41,7 +41,7 @@ def test_full_lifecycle(world, admin_user):
     r = c.post("/v1/cart/items", {"variantId": str(v.id), "qty": 2}, format="json")
     assert r.status_code == 201 and r.json()["subtotal"] == 170000
     # Rider online near the store before the order lands
-    rc = user_client(world["riderUser"])
+    rc = rider_client(world["riderUser"])
     assert rc.post("/v1/rider/presence", {"online": True, "lat": -6.7490, "lng": 39.2780}, format="json").status_code == 200
     q = c.post("/v1/checkout/quote", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()
     assert q["canPlace"] is True, q["problems"]
@@ -136,7 +136,7 @@ def test_no_rider_then_manual_assign(world, admin_user, settings):
 
 def test_rider_release_redispatches_and_cancel_releases_stock(world):
     c = user_client(world["customer"])
-    rc = user_client(world["riderUser"])
+    rc = rider_client(world["riderUser"])
     rc.post("/v1/rider/presence", {"online": True, "lat": -6.7490, "lng": 39.2780}, format="json")
     c.post("/v1/cart/items", {"variantId": str(world["variant"].id), "qty": 1}, format="json")
     o = c.post("/v1/orders", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()

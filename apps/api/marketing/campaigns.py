@@ -22,7 +22,7 @@ def audience_queryset(aud: dict, channel: str):
         # Only people with a live device token (a bare LEFT JOIN would also match users with no token at all) —
         # except in the push sandbox, where the outbox previews the whole audience, devices or not.
         if settings_service.get("push").provider != "sandbox":
-            qs = qs.filter(Exists(PushToken.objects.filter(user=OuterRef("pk"), disabled_at__isnull=True))).distinct()
+            qs = qs.filter(Exists(PushToken.objects.filter(user=OuterRef("pk"), app="customer", disabled_at__isnull=True))).distinct()
     if aud.get("customerTypes"):
         qs = qs.filter(customer_type__in=aud["customerTypes"])
     if aud.get("departments"):

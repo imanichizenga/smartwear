@@ -75,7 +75,7 @@ def customer(db):
     return u
 
 
-def user_client(user):
+def user_client(user, app: str = "customer"):
     from rest_framework.test import APIClient
 
     from accounts.tokens import start_session
@@ -85,10 +85,15 @@ def user_client(user):
         META = {"REMOTE_ADDR": "127.0.0.1"}
         device_id = "test-device"
 
-    tok = start_session(user, Req(), device_id="test-device")
+    tok = start_session(user, Req(), device_id="test-device", app=app)
     c = APIClient()
     c.credentials(HTTP_AUTHORIZATION=f"Bearer {tok['accessToken']}", HTTP_X_DEVICE_ID="test-device")
     return c
+
+
+def rider_client(user):
+    """APIClient with a Room Of Jeans Rider app session (the only kind rider endpoints accept)."""
+    return user_client(user, app="rider")
 
 
 @pytest.fixture

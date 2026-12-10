@@ -189,27 +189,29 @@ def route_of(data: dict) -> str:
 SANDBOX_MAX_TOKENLESS = 500  # one "no device" row per recipient, capped so a big audience can't flood the table
 
 
-def _sandbox(tokens: list[PushToken], title: str, body: str, data: dict, *, channel: str, priority: str, image: str | None, users=(), admins=()) -> dict[str, Any]:
+def _sandbox(tokens: list[PushToken], title: str, body: str, data: dict, *, channel: str, priority: str, image: str | None, users=(), admins=(), app: str = "") -> dict[str, Any]:
     from .models import PushOutbox
 
     link = route_of(data)
     common = {"title": title[:200], "body": body or "", "image": image or "", "data": data, "deep_link": link[:500], "channel": channel[:32], "priority": priority[:8], "source": _source(data)}
-    rows = [PushOutbox(user_id=t.user_id, admin_id=t.admin_id, token=t, platform=(t.platform or "android")[:8], provider=t.provider, **common) for t in tokens]
+    rows = [PushOutbox(user_id=t.user_id, admin_id=t.admin_id, token=t, platform=(t.platform or "android")[:8], provider=t.provider, app="" if t.admin_id else t.app, **common) for t in tokens]
     have = {t.user_id for t in tokens if t.user_id} | {f"a{t.admin_id}" for t in tokens if t.admin_id}
-    extra = [PushOutbox(user=u, **common) for u in users if u.id not in have] + [PushOutbox(admin=a, **common) for a in admins if f"a{a.id}" not in have]
+    extra = [PushOutbox(user=u, app=app, **common) for u in users if u.id not in have] + [PushOutbox(admin=a, **common) for a in admins if f"a{a.id}" not in have]
     PushOutbox.objects.bulk_create(rows + extra[:SANDBOX_MAX_TOKENLESS])
     logger.info("push sandbox: %s message(s) written to the outbox — %s", len(rows) + min(len(extra), SANDBOX_MAX_TOKENLESS), title)
     return {"sent": len(tokens), "ok": len(tokens), "errors": [], "okTokens": [t.pk for t in tokens], "sandbox": True, "outbox": len(rows) + min(len(extra), SANDBOX_MAX_TOKENLESS)}
 
 
-def send(tokens: list[PushToken], title: str, body: str, data: dict | None = None, *, sound: str | None = "default", channel: str = "default", priority: str = "high", image: str | None = None, users=(), admins=()) -> dict[str, Any]:
+def send(tokens: list[PushToken], title: str, body: str, data: dict | None = None, *, sound: str | None = "default", channel: str = "default", priority: str = "high", image: str | None = None, users=(), admins=(), app: str = "") -> dict[str, Any]:
     """Delivers to every live token through the service that issued it (FCM for the Flutter apps; direct APNs
     tokens from older builds still work; Expo tokens are skipped). `okTokens` lists the token ids that were accepted.
     `users` / `admins` name the intended recipients; the sandbox also records those without a device."""
     data = data or {}
     tokens = [t for t in tokens if t.disabled_at is None]
+    if app:  # every user push names its app; a token from the other app never receives it
+        tokens = [t for t in tokens if t.admin_id or t.app == app]
     if settings_service.get("push").provider == "sandbox":
-        return _sandbox(tokens, title, body, data, channel=channel, priority=priority, image=image, users=users, admins=admins)
+        return _sandbox(tokens, title, body, data, channel=channel, priority=priority, image=image, users=users, admins=admins, app=app)
     if not tokens:
         return {"sent": 0, "ok": 0, "errors": [], "okTokens": [], "message": "No registered devices"}
     # Expo tokens come from builds before the Flutter apps; they are skipped (never sent, never an error) and the
@@ -228,8 +230,9 @@ def send(tokens: list[PushToken], title: str, body: str, data: dict | None = Non
     return {"sent": sum(r["sent"] for r in results), "ok": sum(r["ok"] for r in results), "errors": [e for r in results for e in r["errors"]][:5], "okTokens": [i for r in results for i in r.get("okTokens", [])]}
 
 
-def send_to_user(user, title: str, body: str, data: dict | None = None, **kw) -> dict[str, Any]:
-    return send(list(PushToken.objects.filter(user=user, disabled_at__isnull=True)), title, body, data, users=[user], **kw)
+def send_to_user(user, title: str, body: str, data: dict | None = None, *, app: str = "customer", **kw) -> dict[str, Any]:
+    """`app`: "customer" (shopping app, the default) or "rider" (Room Of Jeans Rider)."""
+    return send(list(PushToken.objects.filter(user=user, app=app, disabled_at__isnull=True)), title, body, data, users=[user], app=app, **kw)
 
 
 def send_to_admin(admin, title: str, body: str, data: dict | None = None) -> dict[str, Any]:

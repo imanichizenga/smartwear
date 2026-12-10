@@ -70,7 +70,7 @@ class Command(BaseCommand):
             META = {"REMOTE_ADDR": "127.0.0.1"}
             device_id = device
 
-        tok = start_session(user, Req(), device_id=device)
+        tok = start_session(user, Req(), device_id=device, app="rider")
         return httpx.Client(base_url=self.api, timeout=20, headers={"Authorization": f"Bearer {tok['accessToken']}", "X-Device-Id": device})
 
     def _ok(self, r: httpx.Response) -> dict:
