@@ -2,7 +2,7 @@
  "items": [
   {
    "id": "8d8c66a8-36c1-4e04-af56-0939f5a07585",
-   "number": "SW-2322-28",
+   "number": "RJ-2322-28",
    "status": "ON_THE_WAY",
    "statusLabel": "On the way",
    "placedAt": "2026-11-11T12:02:33.103014+00:00",
@@ -91,7 +91,7 @@
   },
   {
    "id": "0ba88df8-8e15-4efc-8dab-2004964a992c",
-   "number": "SW-2322-27",
+   "number": "RJ-2322-27",
    "status": "PREPARING",
    "statusLabel": "Being prepared",
    "placedAt": "2026-11-11T12:02:22.991390+00:00",
@@ -192,7 +192,7 @@
   },
   {
    "id": "485e274f-529b-44d3-ba55-ead7d425d411",
-   "number": "SW-2322-26",
+   "number": "RJ-2322-26",
    "status": "PREPARING",
    "statusLabel": "Being prepared",
    "placedAt": "2026-11-11T12:02:22.682484+00:00",
@@ -293,7 +293,7 @@
   },
   {
    "id": "6fd09a17-4847-41c3-aac4-5545787678b8",
-   "number": "SW-2322-25",
+   "number": "RJ-2322-25",
    "status": "PREPARING",
    "statusLabel": "Being prepared",
    "placedAt": "2026-11-11T12:02:22.235655+00:00",
@@ -394,7 +394,7 @@
   },
   {
    "id": "0be62b66-090a-4d18-a933-18acfc1cd4bf",
-   "number": "SW-2322-24",
+   "number": "RJ-2322-24",
    "status": "PREPARING",
    "statusLabel": "Being prepared",
    "placedAt": "2026-11-11T12:02:21.925750+00:00",
@@ -483,7 +483,7 @@
   },
   {
    "id": "a78c914e-682d-4b18-8fdf-53970fb20c06",
-   "number": "SW-2322-23",
+   "number": "RJ-2322-23",
    "status": "PREPARING",
    "statusLabel": "Being prepared",
    "placedAt": "2026-11-11T12:02:21.484768+00:00",
@@ -748,7 +748,7 @@
   },
   {
    "id": "a0900983-b389-4416-87ea-7aedc07199c1",
-   "number": "SW-2322-22",
+   "number": "RJ-2322-22",
    "status": "DELIVERED",
    "statusLabel": "Delivered",
    "placedAt": "2026-11-11T06:42:43.401842+00:00",

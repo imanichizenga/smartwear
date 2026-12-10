@@ -33,11 +33,11 @@ def _deliver_to_tracking(world, c, rc):  # noqa: F811
     assert rc.post("/v1/rider/presence", {"online": True, "lat": -6.7490, "lng": 39.2780}, format="json").status_code == 200
     q = c.post("/v1/checkout/quote", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()
     assert q["canPlace"], q["problems"]
-    assert q["store"]["name"] == "SmartWear Masaki"  # nearest store with stock is named
+    assert q["store"]["name"] == "Room Of Jeans · Masaki"  # nearest store with stock is named
     std = next(o for o in q["options"] if o["kind"] == "standard")
     o = c.post("/v1/orders", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "deliveryOptionId": "standard", "expectedTotal": q["cart"]["total"] - next(x["fee"] for x in q["options"] if x["id"] == q["selectedOptionId"]) + std["fee"]}, format="json", HTTP_IDEMPOTENCY_KEY="fp-1").json()
     job = DeliveryJob.objects.get(order_id=o["id"])
-    assert job.store.name == "SmartWear Masaki"
+    assert job.store.name == "Room Of Jeans · Masaki"
     dispatch.run_round(str(job.id))
     offer = rc.get("/v1/rider/me").json()["pendingOffer"]
     jid = rc.post(f"/v1/rider/offers/{offer['id']}/accept", {}, format="json").json()["job"]["id"]

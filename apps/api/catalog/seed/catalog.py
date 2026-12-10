@@ -386,10 +386,10 @@ EDITORIAL = {
 }
 
 STORES = (
-    {"code": "masaki", "name": "SmartWear Masaki", "kind": "store", "address": "Haile Selassie Rd, Masaki", "area": "Masaki", "lat": -6.7486, "lng": 39.2789, "phone": "+255754100001"},
-    {"code": "mlimani", "name": "SmartWear Mlimani City", "kind": "store", "address": "Mlimani City Mall, Sam Nujoma Rd", "area": "Ubungo", "lat": -6.7722, "lng": 39.2213, "phone": "+255754100002"},
-    {"code": "kariakoo", "name": "SmartWear Kariakoo", "kind": "store", "address": "Msimbazi St, Kariakoo", "area": "Kariakoo", "lat": -6.8183, "lng": 39.2733, "phone": "+255754100003"},
-    {"code": "mbezi", "name": "SmartWear Mbezi Beach", "kind": "store", "address": "Bagamoyo Rd, Mbezi Beach", "area": "Mbezi Beach", "lat": -6.7262, "lng": 39.2135, "phone": "+255754100004"},
+    {"code": "masaki", "name": "Room Of Jeans · Masaki", "kind": "store", "address": "Haile Selassie Rd, Masaki", "area": "Masaki", "lat": -6.7486, "lng": 39.2789, "phone": "+255754100001"},
+    {"code": "mlimani", "name": "Room Of Jeans · Mlimani City", "kind": "store", "address": "Mlimani City Mall, Sam Nujoma Rd", "area": "Ubungo", "lat": -6.7722, "lng": 39.2213, "phone": "+255754100002"},
+    {"code": "kariakoo", "name": "Room Of Jeans · Kariakoo", "kind": "store", "address": "Msimbazi St, Kariakoo", "area": "Kariakoo", "lat": -6.8183, "lng": 39.2733, "phone": "+255754100003"},
+    {"code": "mbezi", "name": "Room Of Jeans · Mbezi Beach", "kind": "store", "address": "Bagamoyo Rd, Mbezi Beach", "area": "Mbezi Beach", "lat": -6.7262, "lng": 39.2135, "phone": "+255754100004"},
     {"code": "kurasini-wh", "name": "Kurasini Warehouse", "kind": "warehouse", "address": "Kurasini Industrial Area", "area": "Kurasini", "lat": -6.8550, "lng": 39.2900, "phone": "+255754100005", "allows_pickup": False},
 )
 

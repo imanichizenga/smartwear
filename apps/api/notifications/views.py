@@ -28,6 +28,7 @@ class PushTokenView(APIView):
         token = (d.get("token") or "").strip()
         if not token or len(token) > 300:
             raise ApiError.bad_request("Missing push token")
+        # The Flutter apps register FCM tokens. Expo tokens from old builds are still stored (harmless: push.send skips them).
         provider = d.get("provider") or ("expo" if token.startswith("ExponentPushToken") else "fcm")
         if provider not in ("fcm", "expo", "apns"):
             raise ApiError.bad_request("Unknown push provider")
@@ -350,7 +351,9 @@ class AdminSupportInboxView(APIView):
             qs = qs.filter(assigned_to=request.user.admin)
         q = (request.query_params.get("q") or "").strip()
         if q:
-            qs = qs.filter(Q(order__number__icontains=q) | Q(user__name__icontains=q) | Q(user__phone__icontains=q))
+            from commerce.services.orders import number_q
+
+            qs = qs.filter(number_q(q, "order__number") | Q(user__name__icontains=q) | Q(user__phone__icontains=q))
         rows = qs.order_by(F("last_message_at").desc(nulls_last=True))[:200]
         return Response({"items": [thread_out(t, viewer="staff") for t in rows], "unread": sum(t.unread_for_staff for t in rows)})
 

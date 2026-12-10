@@ -5,7 +5,7 @@
  },
  "store": {
   "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
-  "name": "SmartWear Mlimani City",
+  "name": "Room Of Jeans · Mlimani City",
   "address": "Mlimani City Mall, Sam Nujoma Rd",
   "location": {
    "lat": -6.7722,
@@ -101,7 +101,7 @@
    "etaMaxMinutes": 90,
    "store": {
     "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
-    "name": "SmartWear Mlimani City",
+    "name": "Room Of Jeans · Mlimani City",
     "address": "Mlimani City Mall, Sam Nujoma Rd"
    }
   }

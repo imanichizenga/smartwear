@@ -24,7 +24,7 @@ def ready_image(n: int | None = None) -> Media:
 def store() -> Store:
     from django.contrib.gis.geos import Point
 
-    return Store.objects.get_or_create(code="masaki", defaults={"name": "SmartWear Masaki", "address": "Haile Selassie Rd", "location": Point(39.2789, -6.7486, srid=4326)})[0]
+    return Store.objects.get_or_create(code="masaki", defaults={"name": "Room Of Jeans · Masaki", "address": "Haile Selassie Rd", "location": Point(39.2789, -6.7486, srid=4326)})[0]
 
 
 def dress_payload(**over):

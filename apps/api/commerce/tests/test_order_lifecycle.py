@@ -42,7 +42,7 @@ def test_full_lifecycle(world, admin_user):
     assert rc.post("/v1/rider/presence", {"online": True, "lat": -6.7490, "lng": 39.2780}, format="json").status_code == 200
     q = c.post("/v1/checkout/quote", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()
     assert q["canPlace"] is True, q["problems"]
-    assert q["store"]["name"] == "SmartWear Masaki"
+    assert q["store"]["name"] == "Room Of Jeans · Masaki"
     kinds = {o["kind"]: o for o in q["options"]}
     assert kinds["express"]["fee"] > kinds["standard"]["fee"] > 0 and kinds["pickup"]["fee"] == 0
     assert q["payment"]["default"]["method"] == "CASH_ON_DELIVERY"

@@ -19,7 +19,7 @@ import { useNow, useOrders, useT } from '@/lib/hooks';
 import { flag, int, intN, list, num, obj, str, strN, type Json } from '@/lib/json';
 import { formatMoney } from '@/lib/money';
 import { useBack } from '@/lib/nav';
-import { realtime } from '@/lib/realtime';
+import { realtime, useRealtimeOutage } from '@/lib/realtime';
 import { usePrefs, useSession } from '@/lib/session';
 import { openSupportChat, openOrderChat } from './chat';
 
@@ -170,7 +170,10 @@ export function TrackingScreen({ id }: { id: string }) {
   const qc = useQueryClient();
   const [rider, setRider] = useState<{ p: LatLng; h: number | null; at: number } | null>(null);
   const [eta, setEta] = useState<{ s: number; at: number } | null>(null);
-  const q = useQuery({ queryKey: ['me', 'order', id], queryFn: () => api.get<Json>(`/me/orders/${id}`), refetchInterval: (qq) => (qq.state.data && ['delivered', 'closed'].includes(phaseOf(qq.state.data)) ? false : 10_000) });
+  // Live from the socket — no polling. Snapshot on open, on reconnect, on window focus, and every 15 s only while
+  // the socket has been down for more than 5 s (the "updating…" chip shows meanwhile).
+  const offline = useRealtimeOutage(() => void qc.invalidateQueries({ queryKey: ['me', 'order', id] }));
+  const q = useQuery({ queryKey: ['me', 'order', id], queryFn: () => api.get<Json>(`/me/orders/${id}`), refetchInterval: offline ? 15_000 : false, refetchOnWindowFocus: true });
   const o = q.data;
   const now = useNow(1000);
 
@@ -226,7 +229,7 @@ export function TrackingScreen({ id }: { id: string }) {
         : store && dest
           ? [{ id: 'r', points: [store, dest], dashed: true }]
           : [];
-  const stale = showRider && now - rider!.at > 30_000;
+  const stale = offline && phase !== 'delivered' && phase !== 'closed';
   const etaNow = eta ? Math.max(0, eta.s - Math.floor((now - eta.at) / 1000)) : null;
   const share = strN(o, 'shareToken') && !['delivered', 'closed'].includes(phase);
 

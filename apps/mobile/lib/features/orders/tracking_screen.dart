@@ -46,17 +46,20 @@ class TrackingScreen extends ConsumerStatefulWidget {
   ConsumerState<TrackingScreen> createState() => _TrackingScreenState();
 }
 
-class _TrackingScreenState extends ConsumerState<TrackingScreen> {
+class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBindingObserver {
   Json? _o;
   LatLngD? _rider;
   double? _heading;
-  DateTime? _riderAt;
   int? _etaSeconds;
   DateTime _etaAt = DateTime.now();
   TrackPhase? _lastPhase;
   void Function()? _unsub;
   StreamSubscription<RtEvent>? _sub;
-  Timer? _poll, _tick;
+  Timer? _tick, _fallback;
+  RealtimeOutage? _outage;
+
+  /// The socket has been down for more than 5 s: the header shows "updating…".
+  bool _offline = false;
 
   Api get _api => ref.read(apiProvider);
 
@@ -66,7 +69,10 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
     final rt = ref.read(realtimeProvider);
     _unsub = rt.subscribe('order.${widget.orderId}');
     _sub = rt.events.listen(_onEvent);
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _load());
+    // Live from the socket — no polling. A snapshot is fetched on open, on every reconnect, on app resume, and
+    // (every 15 s) only while the socket has been down for more than 5 s.
+    _outage = RealtimeOutage(rt, onChange: _onOutage, onReconnect: _load);
+    WidgetsBinding.instance.addObserver(this);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     _load();
   }
@@ -75,9 +81,26 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   void dispose() {
     _unsub?.call();
     _sub?.cancel();
-    _poll?.cancel();
+    _outage?.dispose();
+    _fallback?.cancel();
     _tick?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  void _onOutage(bool down) {
+    if (!mounted) return;
+    setState(() => _offline = down);
+    _fallback?.cancel();
+    if (down) {
+      _load();
+      _fallback = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+    }
   }
 
   void _onEvent(RtEvent e) {
@@ -86,7 +109,6 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
       setState(() {
         _rider = LatLngD((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble());
         _heading = (e['heading'] as num?)?.toDouble() ?? _heading;
-        _riderAt = DateTime.now();
         if (e['etaSeconds'] is num) {
           _etaSeconds = (e['etaSeconds'] as num).toInt();
           _etaAt = DateTime.now();
@@ -108,7 +130,6 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
         if (loc != null) {
           _rider = LatLngD.fromJson(loc);
           _heading = loc.dbl('heading', _heading ?? 0);
-          _riderAt = DateTime.tryParse(loc.str('at'))?.toLocal() ?? DateTime.now();
         } else if (d?.obj('rider') == null) {
           _rider = null;
         }
@@ -121,7 +142,6 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
       final p = phaseOf(o);
       if (_lastPhase != null && p != _lastPhase && (p == TrackPhase.arrived || p == TrackPhase.toStore || p == TrackPhase.delivered)) HapticFeedback.heavyImpact();
       _lastPhase = p;
-      if (p == TrackPhase.delivered || p == TrackPhase.closed) _poll?.cancel();
     } on ApiException catch (e) {
       // Keep the last known state; the header shows "updating…". Only the very first load surfaces an error.
       if (mounted && _o == null) setState(() => _firstLoadError = e);
@@ -171,7 +191,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
       else if (showRider && dest != null) SwRoute('r', [_rider!, dest], dashed: true)
       else if (store != null && dest != null) SwRoute('r', [store, dest], dashed: true),
     ];
-    final stale = _riderAt != null && DateTime.now().difference(_riderAt!).inSeconds > 30 && showRider;
+    final stale = _offline && phase != TrackPhase.delivered && phase != TrackPhase.closed;
     final sheetH = MediaQuery.sizeOf(context).height * 0.42;
     return Scaffold(
       body: Stack(children: [

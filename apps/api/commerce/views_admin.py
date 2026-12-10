@@ -23,7 +23,7 @@ from delivery import state
 
 from .models import Order, OrderItem, PromoCode, ReturnRequest, Review, WholesaleApplication
 from .services import payments as pay_svc
-from .services.orders import STATUS_LABELS, add_event, order_out, order_queryset, sla, transition
+from .services.orders import STATUS_LABELS, add_event, number_q, order_out, order_queryset, sla, transition
 from core.brand import brand_name
 
 
@@ -50,7 +50,7 @@ def _filter_orders(qs, q):
         qs = qs.filter(status__in=q["status"].split(","))
     if q.get("q"):
         t = q["q"].strip()
-        qs = qs.filter(Q(number__icontains=t) | Q(contact_phone__icontains=t) | Q(user__name__icontains=t) | Q(contact_name__icontains=t))
+        qs = qs.filter(number_q(t) | Q(contact_phone__icontains=t) | Q(user__name__icontains=t) | Q(contact_name__icontains=t))
     if q.get("storeId"):
         qs = qs.filter(store_id=q["storeId"])
     if q.get("payment"):
@@ -650,7 +650,7 @@ class AdminPaymentsView(APIView):
             qs = qs.filter(provider=q["provider"])
         if q.get("q"):
             t = q["q"].strip()
-            qs = qs.filter(Q(reference__icontains=t) | Q(provider_ref__icontains=t) | Q(order__number__icontains=t) | Q(msisdn__icontains=t) | Q(order__user__name__icontains=t))
+            qs = qs.filter(Q(reference__icontains=t) | Q(provider_ref__icontains=t) | number_q(t, "order__number") | Q(msisdn__icontains=t) | Q(order__user__name__icontains=t))
         rows, nxt = keyset(qs, ["-created_at", "-id"], cursor, limit)
         today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         base = Payment.objects.filter(created_at__gte=today)

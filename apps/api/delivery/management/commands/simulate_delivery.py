@@ -18,6 +18,8 @@ Watch it live in Admin → Dispatch and on the customer's tracking page while it
   --transport T      socket (default) | http
   --speed 3.0        playback speed (1.0 = real time at ~25 km/h)
   --seed N           pick the same random place every run
+  --e2e-handoff PATH end-to-end tests: after assignment, write the order id plus customer and admin sessions to
+                     PATH (JSON), then wait for PATH + ".go" before the rider starts moving
 
 Dev-only, like simulate_rider: sessions are minted without OTP.
 """
@@ -46,13 +48,23 @@ class Command(SimulateRider):
         p.add_argument("--assign", choices=["setting", "manual", "auto"], default="setting")
         p.add_argument("--transport", choices=["socket", "http"], default="socket")
         p.add_argument("--seed", type=int, default=None)
+        p.add_argument("--e2e-handoff", dest="handoff", default=None)
 
     # ------------------------------------------------------------------ sessions (keep the token for the socket)
     def _session(self, user, device: str) -> httpx.Client:
-        c = super()._session(user, device)
+        from accounts.tokens import start_session
+
+        class Req:
+            headers = {"User-Agent": "smartwear-simulator"}
+            META = {"REMOTE_ADDR": "127.0.0.1"}
+            device_id = device
+
+        tok = start_session(user, Req(), device_id=device)
         self._tokens = getattr(self, "_tokens", {})
-        self._tokens[device] = c.headers["Authorization"].removeprefix("Bearer ")
-        return c
+        self._full = getattr(self, "_full", {})
+        self._tokens[device] = tok["accessToken"]
+        self._full[device] = tok
+        return httpx.Client(base_url=self.api, timeout=20, headers={"Authorization": f"Bearer {tok['accessToken']}", "X-Device-Id": device})
 
     def _admin_session(self) -> httpx.Client:
         from accounts.admin_auth import create_session
@@ -67,6 +79,7 @@ class Command(SimulateRider):
             META = {"REMOTE_ADDR": "127.0.0.1"}
 
         _s, token = create_session(admin, Req(), mfa_passed=True)
+        self._admin_token = token
         self.say(f"admin {admin.name or admin.email} is dispatching")
         return httpx.Client(base_url=self.api, timeout=20, headers={"X-Admin-Session": token})
 
@@ -108,6 +121,8 @@ class Command(SimulateRider):
             adm = self._admin_session()
             self._ok(adm.post(f"/v1/admin/orders/{order['id']}/actions", json={"action": "assign", "riderId": str(ruser.rider.id)}))
             self.say(f"admin assigned order {order['number']} to {ruser.name}")
+        if o["handoff"]:
+            self._handoff(o["handoff"], order, cust_user=User.objects.get(phone="+255713000999"))
         try:
             self._one_job(rider)
         finally:
@@ -118,6 +133,26 @@ class Command(SimulateRider):
             if self.ws is not None:
                 self.ws.close()
         self.stdout.write(self.style.SUCCESS(f"Order {order['number']} delivered from {store.name} to {place['name']} ✓"))
+
+    def _handoff(self, path: str, order: dict, cust_user) -> None:
+        """End-to-end tests open the admin map and the customer's tracking page with these sessions, then say go."""
+        from pathlib import Path
+
+        if not getattr(self, "_admin_token", None):
+            self._admin_session()
+        tok = self._full["sim-customer"]
+        data = {"orderId": order["id"], "number": order["number"], "adminSession": self._admin_token,
+                "customer": {"accessToken": tok["accessToken"], "refreshToken": tok.get("refreshToken"), "sessionId": tok.get("sessionId"), "user": {"id": str(cust_user.id), "name": cust_user.name, "phone": cust_user.phone}}}
+        go = Path(path + ".go")
+        go.unlink(missing_ok=True)
+        Path(path).write_text(json.dumps(data))
+        self.say(f"handoff written to {path} — waiting for {go.name}")
+        deadline = time.monotonic() + 120
+        while not go.exists():
+            if time.monotonic() > deadline:
+                raise CommandError("No go signal within 120 s")
+            time.sleep(0.2)
+        self.say("go")
 
     # ------------------------------------------------------------------ order at a gazetteer place
     def _pick_place(self, name: str | None, rng: random.Random):
@@ -158,6 +193,9 @@ class Command(SimulateRider):
             cust.phone_verified_at = timezone.now()
             cust.save(update_fields=["phone_verified_at"])
         AuthIdentity.objects.get_or_create(provider="phone", subject=cust.phone, defaults={"user": cust})
+        from core import ratelimit
+
+        ratelimit.reset("orders", str(cust.id))  # the demo customer orders on every run; real customers keep the limit
         c = self._session(cust, "sim-customer")
         for v in ProductVariant.objects.filter(product__status="PUBLISHED", inventory__on_hand__gt=2).order_by("?")[:20]:
             if nearest_store_with_stock(place["lat"], place["lng"], [(v, 1)])[0] is not None:
@@ -170,7 +208,7 @@ class Command(SimulateRider):
             raise CommandError(f"Checkout blocked: {q.get('problems')}")
         opt = next((x for x in q["options"] if x["kind"] == "standard"), q["options"][0])
         st = q.get("store") or {}
-        self.say(f"Delivering from Room Of Jeans · {st.get('name', '?')} — arrives in {opt.get('etaMinMinutes')}–{opt.get('etaMaxMinutes')} min")
+        self.say(f"Delivering from {st.get('name', '?')} — arrives in {opt.get('etaMinMinutes')}–{opt.get('etaMaxMinutes')} min")
         expected = q["cart"]["total"] - next(x["fee"] for x in q["options"] if x["id"] == q["selectedOptionId"]) + opt["fee"]
         o = self._ok(c.post("/v1/orders", json={"lat": place["lat"], "lng": place["lng"], "deliveryOptionId": opt["id"], "expectedTotal": expected, "landmarkNote": f"Simulator · {place['name']}"}, headers={"Idempotency-Key": str(uuid.uuid4())}))
         self.say(f"order {o['number']} placed for {o['total']:,} {o['currency']} (pay on delivery) → black dot at {place['name']}")

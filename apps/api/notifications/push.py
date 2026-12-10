@@ -1,4 +1,4 @@
-"""Push delivery from DB credentials: FCM HTTP v1 (Android + iOS, the Flutter apps), plus Expo and direct APNs for older tokens.
+"""Push delivery from DB credentials: FCM HTTP v1 (Android + iOS, the Flutter apps), plus direct APNs for older iOS tokens.
 With Settings → Push → provider = "sandbox" nothing leaves the server: each message is written to PushOutbox instead."""
 from __future__ import annotations
 
@@ -16,39 +16,10 @@ from core import settings_service
 from .models import PushToken
 
 logger = logging.getLogger("smartwear.push")
-EXPO_URL = "https://exp.host/--/api/v2/push/send"
 FCM_RETRY_STATUSES = {429, 500, 502, 503, 504}
 FCM_MAX_ATTEMPTS = 3
 _sleep = time.sleep  # patched in tests
 
-
-def _expo(tokens: list[PushToken], title: str, body: str, data: dict, *, sound: str | None, channel: str, priority: str) -> dict[str, Any]:
-    cfg = settings_service.get("push")
-    headers = {"Accept": "application/json", "Content-Type": "application/json"}
-    if cfg.expoAccessToken:
-        headers["Authorization"] = f"Bearer {cfg.expoAccessToken}"
-    ok, errors = 0, []
-    for i in range(0, len(tokens), 100):
-        batch = tokens[i : i + 100]
-        msgs = [{"to": t.token, "title": title, "body": body, "data": data, "sound": sound, "channelId": channel, "priority": priority, "mutableContent": True} for t in batch]
-        try:
-            r = httpx.post(EXPO_URL, json=msgs, headers=headers, timeout=15)
-            res = r.json().get("data", []) if r.content else []
-        except (httpx.HTTPError, ValueError) as e:
-            errors.append(str(e))
-            continue
-        if not r.is_success:
-            errors.append((r.json().get("errors") or [{}])[0].get("message", f"HTTP {r.status_code}"))
-            continue
-        for t, item in zip(batch, res, strict=False):
-            if item.get("status") == "ok":
-                ok += 1
-            else:
-                err = (item.get("details") or {}).get("error") or item.get("message")
-                errors.append(err)
-                if err == "DeviceNotRegistered":
-                    PushToken.objects.filter(pk=t.pk).update(disabled_at=_now())
-    return {"sent": len(tokens), "ok": ok, "errors": errors[:5]}
 
 
 def _now():
@@ -232,8 +203,8 @@ def _sandbox(tokens: list[PushToken], title: str, body: str, data: dict, *, chan
 
 
 def send(tokens: list[PushToken], title: str, body: str, data: dict | None = None, *, sound: str | None = "default", channel: str = "default", priority: str = "high", image: str | None = None, users=(), admins=()) -> dict[str, Any]:
-    """Delivers to every live token through the service that issued it (FCM for the Flutter apps; Expo / direct
-    APNs tokens from older builds still work). `okTokens` lists the token ids that were accepted.
+    """Delivers to every live token through the service that issued it (FCM for the Flutter apps; direct APNs
+    tokens from older builds still work; Expo tokens are skipped). `okTokens` lists the token ids that were accepted.
     `users` / `admins` name the intended recipients; the sandbox also records those without a device."""
     data = data or {}
     tokens = [t for t in tokens if t.disabled_at is None]
@@ -241,14 +212,15 @@ def send(tokens: list[PushToken], title: str, body: str, data: dict | None = Non
         return _sandbox(tokens, title, body, data, channel=channel, priority=priority, image=image, users=users, admins=admins)
     if not tokens:
         return {"sent": 0, "ok": 0, "errors": [], "okTokens": [], "message": "No registered devices"}
-    groups = {p: [t for t in tokens if t.provider == p] for p in ("fcm", "expo", "apns")}
+    # Expo tokens come from builds before the Flutter apps; they are skipped (never sent, never an error) and the
+    # device registers an FCM token the next time the app opens.
+    tokens = [t for t in tokens if t.provider != "expo"]
+    if not tokens:
+        return {"sent": 0, "ok": 0, "errors": [], "okTokens": [], "message": "No registered devices"}
+    groups = {p: [t for t in tokens if t.provider == p] for p in ("fcm", "apns")}
     results = []
     if groups["fcm"]:
         results.append(_fcm(groups["fcm"], title, body, data, channel, image, priority))
-    if groups["expo"]:
-        r = _expo(groups["expo"], title, body, data, sound=sound, channel=channel, priority=priority)
-        r.setdefault("okTokens", [t.pk for t in groups["expo"]] if r["ok"] == len(groups["expo"]) else [])
-        results.append(r)
     if groups["apns"]:
         r = _apns(groups["apns"], title, body, data, sound)
         r.setdefault("okTokens", [t.pk for t in groups["apns"]] if r["ok"] == len(groups["apns"]) else [])
@@ -262,3 +234,59 @@ def send_to_user(user, title: str, body: str, data: dict | None = None, **kw) ->
 
 def send_to_admin(admin, title: str, body: str, data: dict | None = None) -> dict[str, Any]:
     return send(list(PushToken.objects.filter(admin=admin, disabled_at__isnull=True)), title, body, data, admins=[admin])
+
+
+# ---------------------------------------------------------------- Test connection (no device needed)
+def check_fcm(sa_json: str) -> tuple[bool, str]:
+    """Proves the service account and the FCM API with a `validate_only` send to a topic: nothing is delivered and
+    no device token is needed (https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send)."""
+    import urllib3
+    from google.auth.transport.urllib3 import Request
+
+    try:
+        creds, project = _fcm_credentials(sa_json)
+        if not creds.valid:
+            creds.refresh(Request(urllib3.PoolManager()))
+    except Exception as e:  # noqa: BLE001
+        return False, f"Service account rejected — paste the whole JSON from Firebase → Project settings → Service accounts ({str(e)[:80]})"
+    msg = {"validate_only": True, "message": {"topic": "sw-connection-test", "notification": {"title": "Test", "body": "Test"}}}
+    try:
+        r = httpx.post(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send", json=msg, headers={"Authorization": f"Bearer {creds.token}"}, timeout=10)
+    except httpx.HTTPError as e:
+        return False, f"Could not reach FCM ({str(e)[:60] or 'network error'})"
+    if r.status_code == 200:
+        return True, f"Firebase project {project} accepts messages"
+    code, _ = _fcm_error(r)
+    hint = {
+        "403": "Firebase Cloud Messaging API is not enabled for this project — enable it in Google Cloud → APIs & Services.",
+        "PERMISSION_DENIED": "The service account may not send messages — give it the Firebase Cloud Messaging Admin role.",
+        "UNAUTHENTICATED": "The service account key was rejected — create a new key in Firebase → Service accounts.",
+    }
+    return False, hint.get(code) or hint.get(str(r.status_code)) or f"FCM refused the test message ({code})"
+
+
+def check_apns() -> tuple[bool, str]:
+    """Signs the provider JWT and sends to a dummy device token: `400 BadDeviceToken` means Apple accepted the key,
+    `403 InvalidProviderToken` means it did not. Nothing is delivered."""
+    cfg = settings_service.get("push")
+    if not (cfg.apnsKeyP8 and cfg.apnsKeyId and cfg.apnsTeamId):
+        return False, "Add the APNs key (.p8), key ID and team ID"
+    try:
+        token = jwt.encode({"iss": cfg.apnsTeamId, "iat": int(time.time())}, cfg.apnsKeyP8, algorithm="ES256", headers={"kid": cfg.apnsKeyId})
+    except Exception as e:  # noqa: BLE001
+        return False, f"The .p8 key could not be read — paste the whole file including BEGIN/END lines ({str(e)[:60]})"
+    host = "https://api.sandbox.push.apple.com" if cfg.apnsSandbox else "https://api.push.apple.com"
+    try:
+        with httpx.Client(http2=True, timeout=10) as c:
+            r = c.post(f"{host}/3/device/{'0' * 64}", json={"aps": {"alert": "test"}}, headers={"authorization": f"bearer {token}", "apns-topic": cfg.apnsBundleId, "apns-push-type": "alert"})
+    except httpx.HTTPError as e:
+        return False, f"Could not reach APNs ({str(e)[:60] or 'network error'})"
+    reason = (r.json() if r.content else {}).get("reason", f"HTTP {r.status_code}")
+    if r.status_code == 400 and reason == "BadDeviceToken":
+        return True, f"Apple accepted the key for {cfg.apnsBundleId}"
+    hint = {
+        "InvalidProviderToken": "Apple rejected the key — check the key ID and team ID, and that the key has APNs enabled.",
+        "TopicDisallowed": f"This key may not send to {cfg.apnsBundleId} — check the bundle ID.",
+        "BadTopic": f"Unknown bundle ID {cfg.apnsBundleId}.",
+    }
+    return False, hint.get(reason, f"APNs refused the test ({reason})")

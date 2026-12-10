@@ -214,5 +214,76 @@ def test_push_test_connection_in_sandbox(sandbox, admin_user):
     from core.integrations.testers import test_push
 
     res = test_push({}, admin=admin_user)
-    assert res["ok"] and "Push outbox" in res["checks"][0]["message"]
+    # No credentials yet: the test reports that, stays in Sandbox, and still writes a preview to the outbox.
+    assert not res["ok"] and "Firebase service account" in res["message"]
+    assert settings_service.get("push").provider == "sandbox"
+    assert any("Push outbox" in c["message"] for c in res["checks"])
     assert PushOutbox.objects.filter(admin=admin_user).count() == 1
+
+
+# ------------------------------------------------------------------ provider default + Test connection switch
+
+
+def test_provider_defaults_to_sandbox_until_credentials_exist():
+    from core.settings_schema import Push
+
+    assert Push().provider == "sandbox"
+    assert Push.model_validate({}).provider == "sandbox"
+    assert Push.model_validate({"fcmServiceAccountJson": "{...}"}).provider == "fcm_apns"
+    # The retired Expo value never stays: live only with credentials.
+    assert Push.model_validate({"provider": "expo"}).provider == "sandbox"
+    assert Push.model_validate({"provider": "expo", "apnsKeyP8": "-----BEGIN"}).provider == "fcm_apns"
+    assert Push.model_validate({"provider": "sandbox", "fcmServiceAccountJson": "{...}"}).provider == "sandbox"
+
+
+@respx.mock
+def test_expo_tokens_are_skipped_harmlessly(fcm, user):
+    old, new = _token(user, 1, "expo"), _token(user, 2, "fcm")
+    route = respx.post(FCM_URL).mock(return_value=httpx.Response(200, json=fx("send_ok.json")))
+    res = push.send([old, new], "Hi", "There")
+    assert res == {"sent": 1, "ok": 1, "errors": [], "okTokens": [new.pk]}
+    assert len(route.calls) == 1 and json.loads(route.calls[0].request.content)["message"]["token"] == "fcm-token-2"
+    old.refresh_from_db()
+    assert old.disabled_at is None  # left alone, not an error
+    with respx.mock(assert_all_mocked=True):  # an Expo-only recipient: no network at all
+        assert push.send([old], "Hi", "There")["sent"] == 0
+
+
+@pytest.fixture
+def sa_saved(monkeypatch):
+    """Credentials pasted while still in Sandbox."""
+    settings_service.update("push", {"provider": "sandbox", "fcmServiceAccountJson": json.dumps({"project_id": "smartwear-test", "type": "service_account"})})
+    monkeypatch.setattr(push, "_fcm_credentials", lambda _sa: (_Creds(), "smartwear-test"))
+
+
+@respx.mock
+def test_test_connection_validates_fcm_without_a_device_and_switches_to_live(sa_saved, admin_user):
+    from core.integrations.testers import test_push
+
+    route = respx.post(FCM_URL).mock(return_value=httpx.Response(200, json={"name": "projects/smartwear-test/messages/0:1"}))
+    res = test_push({}, admin=admin_user)
+    body = json.loads(route.calls[0].request.content)
+    assert body["validate_only"] is True and body["message"]["topic"] == "sw-connection-test"  # nothing delivered
+    assert res["ok"] and any(c["name"] == "Provider" and "Switched" in c["message"] for c in res["checks"])
+    assert settings_service.get("push").provider == "fcm_apns"
+    assert PushOutbox.objects.count() == 0
+
+
+@respx.mock
+def test_test_connection_explains_fcm_api_not_enabled_and_stays_in_sandbox(sa_saved, admin_user):
+    from core.integrations.testers import test_push
+
+    respx.post(FCM_URL).mock(return_value=httpx.Response(403, json={"error": {"code": 403, "message": "Firebase Cloud Messaging API has not been used in project 123 before or it is disabled.", "status": "PERMISSION_DENIED"}}))
+    res = test_push({}, admin=admin_user)
+    assert not res["ok"] and "Firebase Cloud Messaging" in res["message"]
+    assert settings_service.get("push").provider == "sandbox"
+
+
+@respx.mock
+def test_apns_key_check_uses_bad_device_token_as_proof(apns):
+    route = respx.post("https://api.sandbox.push.apple.com/3/device/" + "0" * 64).mock(return_value=httpx.Response(400, json={"reason": "BadDeviceToken"}))
+    assert push.check_apns() == (True, "Apple accepted the key for africa.smartwear.app")
+    assert route.calls[0].request.headers["authorization"].startswith("bearer ey")
+    route.mock(return_value=httpx.Response(403, json={"reason": "InvalidProviderToken"}))
+    ok, msg = push.check_apns()
+    assert not ok and "key ID and team ID" in msg

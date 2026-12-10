@@ -158,7 +158,7 @@ export function Pin({ m, style }: { m: MapMarker; style?: CSSProperties }) {
     );
   if (m.kind === 'rider')
     return (
-      <span className="pointer-events-none absolute" style={{ ...style, transform: 'translate(-50%,-50%)' }} aria-label="Rider">
+      <span className="pointer-events-none absolute" style={{ ...style, transform: 'translate(-50%,-50%)' }} aria-label="Rider" data-marker="rider" data-lat={m.point.lat.toFixed(6)} data-lng={m.point.lng.toFixed(6)}>
         {m.heading != null && (
           <span className="absolute left-1/2 top-1/2 block size-10 -translate-x-1/2 -translate-y-1/2" style={{ transform: `translate(-50%,-50%) rotate(${m.heading}deg)` }}>
             <span className="absolute left-1/2 top-0 -ml-[6px] block h-0 w-0" style={{ borderLeft: '6px solid transparent', borderRight: '6px solid transparent', borderBottom: '9px solid var(--sw-map-rider)' }} />

@@ -1,10 +1,22 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { refreshIfExpiring, refreshSession } from './api';
 import type { Json } from './json';
 import { tokens } from './tokens';
 
 export type RtEvent = Json;
+
+/**
+ * Production: same origin (nginx routes /realtime/ to Django). `next dev` can't proxy WebSocket upgrades, so in
+ * development the socket goes straight to the API's port on this host.
+ */
+function realtimeUrl() {
+  if (process.env.NEXT_PUBLIC_REALTIME_URL) return process.env.NEXT_PUBLIC_REALTIME_URL;
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  if (process.env.NODE_ENV === 'development' && process.env.SW_DEV_API_PORT) return `${proto}://${window.location.hostname}:${process.env.SW_DEV_API_PORT}/realtime/`;
+  return `${proto}://${window.location.host}/realtime/`;
+}
 type Fn<T> = (v: T) => void;
 
 /**
@@ -51,10 +63,9 @@ class Realtime {
   }
 
   private open() {
-    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     let ws: WebSocket;
     try {
-      ws = new WebSocket(`${proto}://${window.location.host}/realtime/?token=${encodeURIComponent(tokens.access ?? '')}`);
+      ws = new WebSocket(`${realtimeUrl()}?token=${encodeURIComponent(tokens.access ?? '')}`);
     } catch {
       return this.scheduleRetry();
     }
@@ -157,3 +168,35 @@ class Realtime {
 }
 
 export const realtime = new Realtime();
+
+/**
+ * True only when the realtime socket has been down for more than `graceMs` (brief reconnects stay silent).
+ * `onReconnect` runs on every reconnect so screens refresh their snapshot (events may have been missed).
+ */
+export function useRealtimeOutage(onReconnect?: () => void, graceMs = 5000, rt: Pick<Realtime, 'up' | 'onConnected'> = realtime) {
+  const [down, setDown] = useState(false);
+  const cb = useRef(onReconnect);
+  useEffect(() => {
+    cb.current = onReconnect;
+  }, [onReconnect]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let wasUp = rt.up;
+    const on = (up: boolean) => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (up) {
+        setDown(false);
+        if (wasUp) cb.current?.();
+        wasUp = true;
+      } else timer = setTimeout(() => setDown(true), graceMs);
+    };
+    if (!rt.up) on(false);
+    const off = rt.onConnected(on);
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [rt, graceMs]);
+  return down;
+}

@@ -97,7 +97,7 @@ export function StoresWorkspace() {
           footer={<><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><ActionButton icon={<Save strokeWidth={1.5} />} onAction={save} disabled={!draft.location || !draft.name || !draft.address}>Save location</ActionButton></>}>
           <div className="grid gap-5 md:grid-cols-2">
             <div className="flex flex-col gap-4">
-              <Field label="Name">{(id) => <Input id={id} value={draft.name ?? ''} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="SmartWear Masaki" />}</Field>
+              <Field label="Name">{(id) => <Input id={id} value={draft.name ?? ''} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Room Of Jeans · Masaki" />}</Field>
               <Field label="Address">{(id) => <Input id={id} value={draft.address ?? ''} onChange={(e) => setDraft({ ...draft, address: e.target.value })} placeholder="Haile Selassie Rd, Masaki" />}</Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Area" optional>{(id) => <Input id={id} value={draft.area ?? ''} onChange={(e) => setDraft({ ...draft, area: e.target.value })} placeholder="Masaki" />}</Field>

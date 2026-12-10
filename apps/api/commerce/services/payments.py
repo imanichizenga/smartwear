@@ -20,8 +20,8 @@ CHECKOUT_URL = "https://checkout.beem.africa/v1/checkout"
 
 
 def _reference(order: Order) -> str:
-    prefix = settings_service.get("payments").beemCheckoutReferencePrefix or "SW"
-    return f"{prefix}-{order.number.replace('SW-', '').replace('-', '')}{secrets.token_hex(2).upper()}"
+    prefix = settings_service.get("payments").beemCheckoutReferencePrefix or order.number.split("-", 1)[0]
+    return f"{prefix}-{order.number.split('-', 1)[-1].replace('-', '')}{secrets.token_hex(2).upper()}"
 
 
 def start_payment(order: Order, method: str, *, msisdn: str = "") -> Payment:
@@ -239,7 +239,7 @@ def beem_checkout_ping() -> tuple[bool, str]:
     """Sandbox-safe ping: request a checkout page for 1 TZS with a throwaway reference (never charged unless paid)."""
     cfg = settings_service.get("payments")
     try:
-        r = httpx.get(CHECKOUT_URL, params={"amount": 1, "reference_number": f"{cfg.beemCheckoutReferencePrefix or 'SW'}-TEST{secrets.token_hex(3).upper()}", "transaction_id": str(uuid.uuid4()), "sendSource": "true"}, auth=(cfg.beemCheckoutApiKey, cfg.beemCheckoutSecretKey), timeout=12)
+        r = httpx.get(CHECKOUT_URL, params={"amount": 1, "reference_number": f"{cfg.beemCheckoutReferencePrefix or settings_service.get('commerce').orderNumberPrefix}-TEST{secrets.token_hex(3).upper()}", "transaction_id": str(uuid.uuid4()), "sendSource": "true"}, auth=(cfg.beemCheckoutApiKey, cfg.beemCheckoutSecretKey), timeout=12)
     except httpx.HTTPError as e:
         return False, f"Could not reach Beem Checkout: {e}"
     d = r.json() if r.content else {}

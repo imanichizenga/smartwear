@@ -108,14 +108,24 @@ class MapsGoogle(BaseModel):
 class Push(BaseModel):
     # "sandbox": nothing leaves the server — every message is written to notifications.PushOutbox
     # (Admin → Marketing → Push outbox) so campaigns, product pushes and delivery alerts can be checked visually.
-    provider: Literal["expo", "fcm_apns", "sandbox"] = "expo"
-    expoAccessToken: str = ""
+    # "fcm_apns": FCM HTTP v1 (both Flutter apps register FCM tokens) + direct APNs for older iOS tokens.
+    # Unset → "fcm_apns" when FCM/APNs credentials are already saved, else "sandbox"; a passing Test connection
+    # switches sandbox → fcm_apns. The retired "expo" value is read the same way (Expo tokens are skipped).
+    provider: Literal["fcm_apns", "sandbox"] = "sandbox"
     fcmServiceAccountJson: str = ""
     apnsKeyP8: str = ""
     apnsKeyId: str = ""
     apnsTeamId: str = ""
     apnsBundleId: str = "africa.smartwear.app"
     apnsSandbox: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _provider_default(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("provider") in (None, "", "expo"):
+            has_creds = bool(data.get("fcmServiceAccountJson") or data.get("apnsKeyP8"))
+            data = {**data, "provider": "fcm_apns" if has_creds else "sandbox"}
+        return data
 
 
 class Payments(BaseModel):
@@ -127,7 +137,8 @@ class Payments(BaseModel):
     snippeBaseUrl: str = "https://api.snippe.sh"
     beemCheckoutApiKey: str = ""
     beemCheckoutSecretKey: str = ""
-    beemCheckoutReferencePrefix: str = "SW"
+    # Empty = the order number prefix (Settings → Orders). References already issued keep resolving.
+    beemCheckoutReferencePrefix: str = ""
     beemCheckoutCallbackSecret: str = ""
     cardProvider: Literal["none"] = "none"
     publicApiBaseUrl: str = ""
@@ -243,6 +254,12 @@ class ManualDetailFields(BaseModel):
         label="What do you need / delivery instructions", labelSw="Unahitaji nini / maelekezo ya kufikisha",
         placeholder="e.g. Call when you reach the gate", placeholderSw="mf. Nipigie ukifika getini", required=False,
     )
+
+
+class Commerce(BaseModel):
+    # Prefix of new order numbers ("RJ" → RJ-7K3M-Q9). Existing orders keep their number (old SW-… numbers and
+    # payment references still resolve); only orders placed after a change use the new prefix.
+    orderNumberPrefix: str = Field("RJ", pattern=r"^[A-Z]{1,6}$")
 
 
 class Checkout(BaseModel):
@@ -547,6 +564,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "delivery.pricing": DeliveryPricing,
     "delivery.dispatch": DeliveryDispatch,
     "checkout": Checkout,
+    "commerce": Commerce,
     "pricing.wholesale": PricingWholesale,
     "branding": Branding,
     "features": Features,
@@ -566,7 +584,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "sms.beem": ["apiKey", "secretKey"],
     "auth": ["jwtSecret"],
     "maps.google": ["serverApiKey"],
-    "push": ["expoAccessToken", "fcmServiceAccountJson", "apnsKeyP8"],
+    "push": ["fcmServiceAccountJson", "apnsKeyP8"],
     "payments": ["snippeApiKey", "snippeWebhookSecret", "beemCheckoutApiKey", "beemCheckoutSecretKey", "beemCheckoutCallbackSecret"],
     "media": ["backgroundCleanup.apiKey"],
     "meta": ["appSecret", "webhookVerifyToken"],
@@ -609,7 +627,7 @@ INTEGRATIONS = [
     IntegrationMeta(group="sms.beem", title="SMS & OTP (Beem)", description="Phone verification codes, rider invites and SMS campaigns.", consoleUrl="https://login.beem.africa/", docsUrl="https://docs.beem.africa", requiredFields=["apiKey", "secretKey", "senderId"]),
     IntegrationMeta(group="auth", title="Google Sign-In", description="Client IDs used to verify Google ID tokens from the mobile app.", consoleUrl="https://console.cloud.google.com/apis/credentials", docsUrl="https://developers.google.com/identity", requiredFields=["googleWebClientId"]),
     IntegrationMeta(group="maps.google", title="Google Maps Platform", description="Places Autocomplete (New), Geocoding and Routes — all proxied by the API.", consoleUrl="https://console.cloud.google.com/google/maps-apis", docsUrl="https://developers.google.com/maps/documentation", requiredFields=["serverApiKey"]),
-    IntegrationMeta(group="push", title="Push notifications", description="Expo Push or FCM/APNs credentials.", consoleUrl="https://expo.dev/accounts", docsUrl="https://docs.expo.dev/push-notifications/overview/", requiredFields=["provider"]),
+    IntegrationMeta(group="push", title="Push notifications", description="Firebase Cloud Messaging for both apps (Android + iPhone). Sandbox until Test connection passes.", consoleUrl="https://console.firebase.google.com/", docsUrl="https://firebase.google.com/docs/cloud-messaging/send/v1-api", requiredFields=["provider"]),
     IntegrationMeta(group="payments", title="Payments", description="Cash on delivery and mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halotel) via Snippe.", consoleUrl="https://snippe.sh/dashboard/payments/transactions", docsUrl="https://docs.snippe.sh/docs/2026-01-25/payments", requiredFields=[]),
     IntegrationMeta(group="meta", title="Meta App", description="One app for Instagram, Facebook and WhatsApp: App ID, App secret (signs webhooks) and the webhook verify token.", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://business.facebook.com/settings", requiredFields=["appId", "appSecret"]),
     IntegrationMeta(group="social.instagram", title="Instagram", description="Posts → the Home posts rail (pink–orange frame), Reels → Discover, Stories → the Stories row (red ring).", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://developers.facebook.com/docs/instagram-platform", requiredFields=["igUserId", "accessToken"]),

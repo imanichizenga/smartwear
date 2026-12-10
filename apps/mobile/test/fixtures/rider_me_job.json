@@ -22,7 +22,7 @@
   },
   "homeStore": {
    "id": "89171354-6a1d-4eb7-8b89-cb39c8de72ba",
-   "name": "SmartWear Masaki"
+   "name": "Room Of Jeans · Masaki"
   },
   "currency": "TZS",
   "offerTimeoutSeconds": 20
@@ -30,7 +30,7 @@
  "stores": [
   {
    "id": "89171354-6a1d-4eb7-8b89-cb39c8de72ba",
-   "name": "SmartWear Masaki",
+   "name": "Room Of Jeans · Masaki",
    "location": {
     "lat": -6.7486,
     "lng": 39.2789
@@ -38,7 +38,7 @@
   },
   {
    "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
-   "name": "SmartWear Mlimani City",
+   "name": "Room Of Jeans · Mlimani City",
    "location": {
     "lat": -6.7722,
     "lng": 39.2213
@@ -46,7 +46,7 @@
   },
   {
    "id": "bd7e27cc-a99b-4fe6-ae4c-b54eb488f0e6",
-   "name": "SmartWear Kariakoo",
+   "name": "Room Of Jeans · Kariakoo",
    "location": {
     "lat": -6.8183,
     "lng": 39.2733
@@ -54,7 +54,7 @@
   },
   {
    "id": "286b3e3e-b903-4ec7-9592-4ea27c8b6f66",
-   "name": "SmartWear Mbezi Beach",
+   "name": "Room Of Jeans · Mbezi Beach",
    "location": {
     "lat": -6.7262,
     "lng": 39.2135
@@ -73,13 +73,13 @@
   "id": "33628214-76d9-4a11-8dd4-06131d2a3ef1",
   "status": "EN_ROUTE",
   "orderId": "8d8c66a8-36c1-4e04-af56-0939f5a07585",
-  "orderNumber": "SW-2322-28",
+  "orderNumber": "RJ-2322-28",
   "earning": 2586,
   "currency": "TZS",
   "distanceMeters": 2714,
   "store": {
    "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
-   "name": "SmartWear Mlimani City",
+   "name": "Room Of Jeans · Mlimani City",
    "address": "Mlimani City Mall, Sam Nujoma Rd",
    "phone": "+255754100002",
    "location": {

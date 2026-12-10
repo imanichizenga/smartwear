@@ -1,6 +1,6 @@
 {
  "id": "a0900983-b389-4416-87ea-7aedc07199c1",
- "number": "SW-2322-22",
+ "number": "RJ-2322-22",
  "status": "DELIVERED",
  "statusLabel": "Delivered",
  "placedAt": "2026-11-11T06:42:43.401842+00:00",
@@ -22,7 +22,7 @@
  },
  "store": {
   "id": "89171354-6a1d-4eb7-8b89-cb39c8de72ba",
-  "name": "SmartWear Masaki",
+  "name": "Room Of Jeans · Masaki",
   "address": "Haile Selassie Rd, Masaki",
   "location": {
    "lat": -6.7486,

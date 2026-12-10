@@ -11,6 +11,9 @@ pytestmark = pytest.mark.django_db
 
 
 def test_campaign_reach_estimate_respects_audience_and_opt_outs(admin_user):
+    from core import settings_service
+
+    settings_service.update("push", {"provider": "fcm_apns"})  # live: push reach counts only customers with a device
     a = User.objects.create(phone="+255700000001", name="A", customer_type="WHOLESALE")
     b = User.objects.create(phone="+255700000002", name="B")
     User.objects.create(phone="+255700000003", name="C", notification_prefs={"sms": False})

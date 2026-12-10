@@ -1,6 +1,6 @@
 {
  "id": "0ba88df8-8e15-4efc-8dab-2004964a992c",
- "number": "SW-2322-27",
+ "number": "RJ-2322-27",
  "status": "PREPARING",
  "statusLabel": "Being prepared",
  "placedAt": "2026-11-11T12:02:22.991390+00:00",
@@ -22,7 +22,7 @@
  },
  "store": {
   "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
-  "name": "SmartWear Mlimani City",
+  "name": "Room Of Jeans · Mlimani City",
   "address": "Mlimani City Mall, Sam Nujoma Rd",
   "location": {
    "lat": -6.7722,

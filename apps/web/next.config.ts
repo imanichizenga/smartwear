@@ -7,6 +7,8 @@ const config: NextConfig = {
   output: 'standalone',
   reactStrictMode: true,
   transpilePackages: ['@smartwear/shared', '@smartwear/design-tokens', '@smartwear/brand'],
+  // `next dev` can't proxy WebSocket upgrades: in development the socket goes straight to the API's port.
+  env: { SW_DEV_API_PORT: process.env.NODE_ENV === 'development' ? new URL(API).port || '80' : '' },
   // Images come pre-sized from the media pipeline (WebP/AVIF renditions + ThumbHash), so Next's optimiser is off.
   images: { unoptimized: true },
   // Tabs behave like the app's indexed stack: a page visited (or prefetched) in the last few minutes is reused by the

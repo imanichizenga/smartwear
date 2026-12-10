@@ -91,9 +91,9 @@ export const MapsGoogleSchema = z.object({
 });
 
 export const PushSchema = z.object({
-  /** "sandbox": nothing leaves the server; messages land in Admin → Marketing → Push outbox. */
-  provider: z.enum(['expo', 'fcm_apns', 'sandbox']).default('expo'),
-  expoAccessToken: secret(),
+  /** "sandbox" (default until credentials pass Test connection): nothing leaves the server; messages land in
+   *  Admin → Marketing → Push outbox. The retired "expo" value is read as fcm_apns/sandbox by the API. */
+  provider: z.enum(['fcm_apns', 'sandbox']).default('sandbox'),
   fcmServiceAccountJson: secret(),
   apnsKeyP8: secret(),
   apnsKeyId: z.string().default(''),
@@ -108,7 +108,8 @@ export const PaymentsSchema = z.object({
   mobileMoneyProvider: z.enum(['none', 'beem_checkout']).default('none'),
   beemCheckoutApiKey: secret(),
   beemCheckoutSecretKey: secret(),
-  beemCheckoutReferencePrefix: z.string().default('SW'),
+  /** Empty = the order number prefix (commerce.orderNumberPrefix). */
+  beemCheckoutReferencePrefix: z.string().default(''),
   beemCheckoutCallbackSecret: secret(),
   cardProvider: z.enum(['none']).default('none'),
   /** Public base URL of the API (for provider callbacks). */
@@ -123,6 +124,11 @@ export const CheckoutExtraFieldSchema = z.object({
   required: z.boolean().default(false),
   options: z.array(z.string()).optional(),
   placeholder: z.string().optional(),
+});
+
+export const CommerceSchema = z.object({
+  /** Prefix of new order numbers (RJ → RJ-7K3M-Q9). Existing orders keep theirs; old SW-… numbers still resolve. */
+  orderNumberPrefix: z.string().regex(/^[A-Z]{1,6}$/).default('RJ'),
 });
 
 export const CheckoutSchema = z.object({
@@ -266,6 +272,7 @@ export const SETTINGS_GROUPS = {
   'delivery.pricing': DeliveryPricingSettingsSchema,
   'delivery.dispatch': DispatchSettingsSchema,
   checkout: CheckoutSchema,
+  commerce: CommerceSchema,
   'pricing.wholesale': WholesaleSettingsSchema,
   branding: BrandingSchema,
   features: FeaturesSchema,
@@ -288,11 +295,12 @@ export const SECRET_FIELDS: Record<SettingsGroupKey, string[]> = {
   'sms.beem': ['apiKey', 'secretKey'],
   auth: ['jwtSecret'],
   'maps.google': ['serverApiKey'],
-  push: ['expoAccessToken', 'fcmServiceAccountJson', 'apnsKeyP8'],
+  push: ['fcmServiceAccountJson', 'apnsKeyP8'],
   payments: ['beemCheckoutApiKey', 'beemCheckoutSecretKey', 'beemCheckoutCallbackSecret'],
   'delivery.pricing': [],
   'delivery.dispatch': [],
   checkout: [],
+  commerce: [],
   'pricing.wholesale': [],
   branding: [],
   features: [],

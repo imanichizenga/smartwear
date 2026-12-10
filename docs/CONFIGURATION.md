@@ -49,15 +49,24 @@ To skip the intro (for example, for screenshots), add `?nosplash=1` to any websi
 
 | Provider | Behaviour |
 |---|---|
-| `sandbox` | Nothing leaves the server. Every notification (campaigns, product pushes, delivery updates, chat) is written to **Marketing → Push outbox** with a phone preview, deep link and data. Campaign audiences ignore the "has a device" rule so they can be tested with seed customers (opt-outs still apply). |
-| `expo` | Live: FCM HTTP v1 for native tokens, Expo Push for legacy tokens. |
-| `fcm_apns` | Live: FCM HTTP v1 (Android) + APNs (iOS). |
+| `sandbox` (default) | Nothing leaves the server. Every notification (campaigns, product pushes, delivery updates, chat) is written to **Marketing → Push outbox** with a phone preview, deep link and data. Campaign audiences ignore the "has a device" rule so they can be tested with seed customers (opt-outs still apply). |
+| `fcm_apns` | Live: FCM HTTP v1 for both Flutter apps (Android + iPhone), plus direct APNs for tokens from older iPhone builds. |
+
+Push stays in **Sandbox** until credentials pass **Test connection**: paste the Firebase service account JSON (Firebase → Project settings → Service accounts → Generate new private key) and press Test connection. It checks the key with a `validate_only` send to a topic (and, if an APNs key is set, a request Apple answers with `BadDeviceToken` when the key is good), so no device is needed. When every check passes, it switches to Live by itself. Installs that already had credentials stay Live. Expo was retired: the apps register FCM tokens only, and Expo tokens from old builds are skipped (never sent, never an error).
 
 FCM sends retry 429/5xx up to 3 times (honouring `Retry-After`, else 0.5 s → 1 s). `UNREGISTERED` and invalid-token errors disable the token; an invalid *payload* never does. APNs 410 / `BadDeviceToken` / `DeviceTokenNotForTopic` disable the token.
+
+## Order numbers (Settings → Orders)
+
+`commerce.orderNumberPrefix` (default `RJ`, 1–6 capital letters) prefixes **new** order numbers: `RJ-7K3M-Q9`. Orders placed before a change keep their number. Numbers are unique without the prefix, so admin order search, payments search and the support inbox find an order by its code with either prefix (`SW-7K3M-Q9`, `RJ-7K3M-Q9` or `7K3M-Q9`). Payment references follow the order's own prefix unless **Payments → Reference prefix** is set; references already issued are stored and keep resolving.
+
+The seeded stores are named "Room Of Jeans · Masaki", "· Mlimani City", "· Kariakoo", "· Mbezi Beach". Migration `inventory.0002` renamed existing installs' seeded stores only where they still had the old default "SmartWear …" name.
 
 ## Simulating a delivery (dev only)
 
 `pnpm simulate:delivery` (`manage.py simulate_delivery`) places a COD order as the demo customer at a real Dar place inside a store's zone, assigns a rider (`--assign setting|manual|auto`), and drives the whole job over the rider socket (`--transport socket|http`, `--speed`, `--seed`, `--place "Mlimani City"`). It works with fake keys: Simulation maps + Sandbox push. Watch it in Admin → Dispatch, the customer app/web tracking page and the Push outbox.
+
+End-to-end check (Playwright, `apps/web/e2e/live-delivery.spec.ts`): with the API under ASGI (`uv run uvicorn smartwear.asgi:application --port 4000`, so `/realtime/` works), admin `next dev` on :3000 and web `next dev` on :3040 (`API_INTERNAL_URL=http://127.0.0.1:4000`), run `DATABASE_URL=… WEB_URL=http://localhost:3040 pnpm --filter @smartwear/web e2e live-delivery`. The test runs `simulate_delivery --e2e-handoff`, opens Admin → Dispatch and the customer's tracking page with the sessions it mints, and asserts both move the rider live from socket fixes: no reload, and no order polling. In `next dev` the web socket goes straight to the API port (dev servers can't proxy WebSocket upgrades); production stays same-origin.
 
 ## Native build-time values
 

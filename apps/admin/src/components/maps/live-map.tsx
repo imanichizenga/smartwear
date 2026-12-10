@@ -338,6 +338,11 @@ export function SchematicPin({ m, project }: { m: MapMarker; project: (p: LatLng
       onClick={m.onClick}
       role={m.onClick ? 'button' : undefined}
       aria-label={m.label}
+      // The latest fix (not the gliding position): end-to-end tests read live movement from these.
+      data-marker={m.kind}
+      data-id={m.id}
+      data-lat={m.position.lat.toFixed(6)}
+      data-lng={m.position.lng.toFixed(6)}
     >
       <DropZone onDrop={m.onDrop}>
         <MarkerDot kind={m.kind} heading={g.heading} state={m.state} label={m.label} selected={m.selected} dimmed={m.dimmed} dropTarget={m.dropTarget} />

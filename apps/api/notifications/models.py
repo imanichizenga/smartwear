@@ -9,7 +9,7 @@ class PushToken(models.Model):
     user = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.CASCADE, related_name="push_tokens")
     admin = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.CASCADE, related_name="device_push_tokens")
     token = models.CharField(max_length=300, unique=True)
-    provider = models.CharField(max_length=8, choices=[("expo", "Expo"), ("fcm", "FCM"), ("apns", "APNs")], default="expo")
+    provider = models.CharField(max_length=8, choices=[("expo", "Expo"), ("fcm", "FCM"), ("apns", "APNs")], default="fcm")
     platform = models.CharField(max_length=8, blank=True, default="")
     device_id = models.CharField(max_length=128, blank=True, default="")
     locale = models.CharField(max_length=5, default="en")

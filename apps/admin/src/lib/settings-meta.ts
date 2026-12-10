@@ -152,15 +152,14 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
   push: {
     title: 'Push notifications',
     section: 'Integrations',
-    description: 'Order milestones, rider alerts and campaigns. The SmartWear apps receive push through Firebase Cloud Messaging on Android and iPhone.',
+    description: 'Order milestones, rider alerts and campaigns. The Room Of Jeans apps receive push through Firebase Cloud Messaging on Android and iPhone.',
     layout: [
-      { title: 'Sending', description: 'Sandbox sends nothing: every notification is written to Marketing → Push outbox with a phone preview, so campaigns, product pushes and delivery alerts can be checked before real credentials exist.', fields: ['provider'] },
+      { title: 'Sending', description: 'Sandbox sends nothing: every notification is written to Marketing → Push outbox with a phone preview, so campaigns, product pushes and delivery alerts can be checked before real credentials exist. Paste the Firebase JSON below and press Test connection — when it passes, sending switches to Live by itself.', fields: ['provider'] },
       { title: 'Firebase Cloud Messaging', description: 'Firebase console → Project settings → Service accounts → Generate new private key. Paste the whole JSON file. For iPhones, also upload your APNs auth key in Firebase (Cloud Messaging tab).', fields: ['fcmServiceAccountJson'] },
-      { title: 'Legacy devices', description: 'Only for app builds that registered Expo or direct-APNs tokens. Each device is sent through the service that issued its token automatically.', fields: ['expoAccessToken', 'apnsKeyP8', 'apnsKeyId', 'apnsTeamId', 'apnsBundleId', 'apnsSandbox'] },
+      { title: 'Direct APNs (older iPhone builds)', description: 'Only for iPhone builds that registered direct-APNs tokens. Current apps use Firebase for iPhone too. Devices from old Expo builds are skipped until they reopen the app.', fields: ['apnsKeyP8', 'apnsKeyId', 'apnsTeamId', 'apnsBundleId', 'apnsSandbox'] },
     ],
     fields: {
-      provider: { label: 'Mode', options: { sandbox: 'Sandbox — write to the Push outbox, send nothing', expo: 'Live — FCM, plus Expo Push for legacy tokens', fcm_apns: 'Live — FCM, plus direct APNs for legacy tokens' } },
-      expoAccessToken: { label: 'Expo access token' },
+      provider: { label: 'Mode', options: { sandbox: 'Sandbox — write to the Push outbox, send nothing', fcm_apns: 'Live — Firebase Cloud Messaging (+ direct APNs for older iPhones)' } },
       fcmServiceAccountJson: { label: 'FCM service account JSON', multiline: true },
       apnsKeyP8: { label: 'APNs key (.p8)', multiline: true },
       apnsKeyId: { label: 'APNs key ID' },
@@ -168,7 +167,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       apnsBundleId: { label: 'Bundle ID' },
       apnsSandbox: { label: 'APNs sandbox' },
     },
-    test: { label: 'Sends a test notification to your own registered devices (in sandbox: writes one to the Push outbox).' },
+    test: { label: 'Checks the Firebase service account (and APNs key, if set) with Google and Apple without a device. Passing switches Sandbox to Live; your own devices then get a test push.' },
   },
   payments: {
     title: 'Payments',
@@ -215,7 +214,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       beemCheckoutApiKey: { label: 'Checkout API key' },
       beemCheckoutSecretKey: { label: 'Checkout secret key' },
       beemCheckoutCallbackSecret: { label: 'Callback secure token', help: 'Beem sends it in the beem-secure-token header; callbacks without it are rejected.' },
-      beemCheckoutReferencePrefix: { label: 'Reference prefix' },
+      beemCheckoutReferencePrefix: { label: 'Reference prefix', help: 'Leave empty to use the order number prefix (Settings → Orders). References already issued keep working.', placeholder: 'RJ' },
       publicApiBaseUrl: { label: 'Public API URL', help: 'The internet address of this API. Payment providers post results to it.', placeholder: 'https://api.smartwear.co.tz' },
       cardProvider: { hidden: true },
       riderPayoutsProvider: { label: 'Pay riders by', options: { manual: 'Recording them by hand', snippe: 'Snippe mobile-money payouts' } },
@@ -277,6 +276,21 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       heartbeatTtlSeconds: { label: 'Treat rider as offline after', suffix: 'seconds without location' },
       deliveryPinEnabled: { label: 'Require a delivery PIN', help: 'The customer reads a code to the rider at the door.' },
       deliveryPinLength: { label: 'PIN length', suffix: 'digits' },
+    },
+  },
+  commerce: {
+    title: 'Orders',
+    section: 'Store',
+    description: 'How orders are numbered for customers, riders and receipts.',
+    layout: [
+      {
+        title: 'Order numbers',
+        description: 'Only orders placed after a change use the new prefix. Existing orders keep their number, and old numbers (for example SW-7K3M-Q9) are still found by search, support and payments — with either prefix.',
+        fields: ['orderNumberPrefix'],
+      },
+    ],
+    fields: {
+      orderNumberPrefix: { label: 'Order number prefix', help: '1–6 capital letters. RJ → RJ-7K3M-Q9.', placeholder: 'RJ' },
     },
   },
   checkout: {

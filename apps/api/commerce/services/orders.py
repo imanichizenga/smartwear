@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from typing import Any
 
@@ -35,7 +36,28 @@ def next_order_number() -> str:
         if n == 0:
             break
     s = s.rjust(6, "2")
-    return f"SW-{s[:4]}-{s[4:]}"
+    prefix = settings_service.get("commerce").orderNumberPrefix or "RJ"
+    return f"{prefix}-{s[:4]}-{s[4:]}"
+
+
+_NUMBER = re.compile(r"^\s*#?\s*(?:[A-Za-z]{1,6}-)?([2-9A-Za-z]{4})-?([2-9A-Za-z]{2,})\s*$")
+
+
+def number_code(text: str) -> str | None:
+    """The prefix-free part of an order number ("RJ-7K3M-Q9", "SW-7K3M-Q9", "#7k3mq9" → "7K3M-Q9"), or None
+    when the text doesn't look like one. Numbers are unique without their prefix, so old SW-… numbers and new
+    ones resolve the same way whichever prefix the person types."""
+    m = _NUMBER.match(text or "")
+    return f"{m.group(1)}-{m.group(2)}".upper() if m else None
+
+
+def number_q(text: str, field: str = "number"):
+    """Search filter for an order number typed by staff or a customer: exact code with any prefix, else contains."""
+    from django.db.models import Q
+
+    code = number_code(text)
+    q = Q(**{f"{field}__icontains": text.strip()})
+    return q | Q(**{f"{field}__iendswith": f"-{code}"}) if code else q
 
 
 def new_pin() -> tuple[str, str]:

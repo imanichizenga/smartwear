@@ -180,24 +180,32 @@ def test_maps(params: dict, admin=None) -> dict:
 
 
 def test_push(params: dict, admin=None) -> dict:
-    from notifications.push import send_to_admin
+    """Checks FCM and/or APNs credentials against the real services without a device. When every configured
+    service passes while the provider is still Sandbox, it switches to live FCM/APNs (same pattern as maps)."""
+    from notifications import push
 
     cfg = settings_service.get("push")
-    if cfg.provider == "sandbox":
-        if admin is None:
-            return _result([_check("Sandbox", False, "Sign in as an admin to write a test message")])
-        r = send_to_admin(admin, "SmartWear test", "Push notifications are working (sandbox).", {"type": "system", "route": "/"})
-        return _result([_check("Sandbox", True, f"Nothing leaves the server — {r.get('outbox', 0)} test message(s) written to Admin → Marketing → Push outbox. Switch the provider to FCM/APNs or Expo after adding credentials.")])
-    checks = [_check("Provider", True, cfg.provider)]
-    if cfg.provider == "fcm_apns" and not (cfg.fcmServiceAccountJson or cfg.apnsKeyP8):
-        return _result(checks + [_check("Credentials", False, "Not configured — add the FCM service account JSON and/or the APNs key")])
-    if admin is None:
-        return _result(checks + [_check("Test push", False, "Sign in as an admin to send a test push")])
-    result = send_to_admin(admin, "SmartWear test", "Push notifications are working.")
-    if result["sent"] == 0:
-        checks.append(_check("Test push", False, result.get("message") or "No registered device for your admin account — open the SmartWear app signed in with Rider/Admin push enabled, or register a token below."))
+    checks = []
+    if not (cfg.fcmServiceAccountJson or cfg.apnsKeyP8):
+        checks.append(_check("Credentials", False, "Not configured — paste the Firebase service account JSON (Android + iOS). Until then push stays in Sandbox: every message goes to Admin → Marketing → Push outbox."))
     else:
-        checks.append(_check("Test push", result["ok"] > 0, f"Delivered to {result['ok']}/{result['sent']} device(s)" + (f" — {result['errors'][0]}" if result.get("errors") else "")))
+        if cfg.fcmServiceAccountJson:
+            ok, msg = push.check_fcm(cfg.fcmServiceAccountJson)
+            checks.append(_check("FCM (Android + iOS)", ok, msg))
+        if cfg.apnsKeyP8:
+            ok, msg = push.check_apns()
+            checks.append(_check("APNs (older iOS builds)", ok, msg))
+        if all(c["ok"] for c in checks) and cfg.provider == "sandbox":
+            settings_service.update("push", {"provider": "fcm_apns"}, admin=admin)
+            checks.append(_check("Provider", True, "Switched from Sandbox to live FCM/APNs — notifications now reach real phones"))
+    cfg = settings_service.get("push")
+    if admin is not None and cfg.provider == "sandbox":
+        r = push.send_to_admin(admin, "Room Of Jeans test", "Push notifications are working (sandbox).", {"type": "system", "route": "/"})
+        checks.append(_check("Sandbox", True, f"Nothing leaves the server — {r.get('outbox', 0)} test message(s) written to Admin → Marketing → Push outbox.", optional=True))
+    elif admin is not None and all(c["ok"] for c in checks):
+        r = push.send_to_admin(admin, "Room Of Jeans test", "Push notifications are working.")
+        if r["sent"]:
+            checks.append(_check("Test push to your devices", r["ok"] > 0, f"Delivered to {r['ok']}/{r['sent']} device(s)" + (f" — {r['errors'][0]}" if r.get("errors") else ""), optional=True))
     return _result(checks)
 
 
@@ -262,7 +270,7 @@ def configured_state(group: str) -> bool:
     if group == "payments":
         return data["cashOnDeliveryEnabled"] or data["mobileMoneyProvider"] != "none"
     if group == "push":
-        return data["provider"] in ("expo", "sandbox") or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
+        return data["provider"] == "sandbox" or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
     if group in ("social.instagram", "social.whatsapp", "social.facebook") and not data.get("enabled"):
         return False
     return all(bool(data.get(f)) for f in meta.requiredFields)

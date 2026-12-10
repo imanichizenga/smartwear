@@ -12,8 +12,8 @@ typedef RtEvent = Map<String, dynamic>;
 
 /// One WebSocket per app session to Django Channels (`/realtime/?token=<access>`).
 /// Rooms: `user.<id>` and `rider.<id>` are joined by the server; screens subscribe to `order.<id>`.
-/// Reconnects with backoff, re-subscribes, and exposes [connected] so screens can show
-/// "updating…" and fall back to polling while offline.
+/// Reconnects with backoff, re-subscribes, and exposes [connected]; [RealtimeOutage] turns that into the
+/// "updating…" state screens show only after a real outage.
 class Realtime {
   Realtime(this._api);
   final Api _api;
@@ -174,6 +174,48 @@ class Realtime {
     close();
     _events.close();
     _connected.close();
+  }
+}
+
+/// Reports an outage only when the socket has been down for more than [grace] (brief reconnects stay silent).
+/// [onChange] fires with `true` when the outage starts (after the grace period) and `false` once the socket is
+/// back; [onReconnect] fires on every reconnect so screens refresh their snapshot (events may have been missed).
+class RealtimeOutage {
+  RealtimeOutage(Realtime rt, {required this.onChange, this.onReconnect, this.grace = const Duration(seconds: 5)}) {
+    _sub = rt.connected.listen(_on);
+    _wasUp = rt.isConnected;
+    if (!_wasUp) _on(false);
+  }
+  final void Function(bool down) onChange;
+  final void Function()? onReconnect;
+  final Duration grace;
+  StreamSubscription<bool>? _sub;
+  Timer? _timer;
+  bool _down = false;
+  bool _wasUp = false;
+
+  bool get down => _down;
+
+  void _on(bool up) {
+    _timer?.cancel();
+    if (up) {
+      if (_down) {
+        _down = false;
+        onChange(false);
+      }
+      if (_wasUp) onReconnect?.call();
+      _wasUp = true;
+      return;
+    }
+    _timer = Timer(grace, () {
+      _down = true;
+      onChange(true);
+    });
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _sub?.cancel();
   }
 }
 
