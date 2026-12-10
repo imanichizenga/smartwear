@@ -5,22 +5,22 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
+import 'package:roj_flutter/core/api.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
 import '../../ui/rail_hint.dart';
 import '../../ui/social.dart';
-import '../../ui/motion.dart';
+import 'package:roj_flutter/ui/motion.dart';
 import '../shared/nav.dart';
 import 'categories_menu.dart';
 import 'hero.dart';
 import 'category_bar.dart';
 import '../social/posts.dart' show PostsRailSection;
-import '../../brand/animated_webp.dart';
-import '../../brand/brand.dart';
-import '../../brand/wordmark.dart';
+import 'package:roj_flutter/brand/animated_webp.dart';
+import 'package:roj_flutter/brand/brand.dart';
+import 'package:roj_flutter/brand/wordmark.dart';
 
 /// Home is whatever the admin's Home Layout builder says, in order.
 class HomeScreen extends ConsumerWidget {

@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api.dart';
-import '../../core/providers.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
+import 'package:roj_flutter/core/api.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
 
 export 'story_viewer.dart' show openStory, StoryViewer;
 

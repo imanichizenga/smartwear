@@ -15,7 +15,7 @@ import 'package:latlong2/latlong.dart' as ll;
 import '../core/api.dart';
 import '../core/follow.dart';
 import '../core/geo.dart';
-import '../core/providers.dart';
+import '../core/app_providers.dart';
 import '../design/theme.dart';
 import 'icons.dart';
 

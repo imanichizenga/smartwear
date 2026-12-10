@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api.dart';
-import '../../core/money.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
-import '../../ui/motion.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/money.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/motion.dart';
 import 'promo.dart';
 
 /// The bag shows exactly what the server priced: unit price applied, tier, savings, totals.

@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api.dart';
-import '../../core/geo.dart';
-import '../../core/location.dart';
-import '../../core/realtime.dart';
-import '../../l10n/strings.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/location.dart';
+import 'package:roj_flutter/core/realtime.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 
 /// Rider Mode state: profile + today, nearby stores, the pending offer and the active job.
 /// While online it streams location (socket first, batched HTTP fallback) and listens on

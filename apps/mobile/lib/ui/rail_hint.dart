@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../design/theme.dart';
-import 'icons.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/ui/icons.dart';
 
 /// Makes a horizontal rail say "there is more this way": the trailing edge fades out and a round chevron button
 /// sits over it while content remains past that edge (a leading one appears once the rail has been scrolled).

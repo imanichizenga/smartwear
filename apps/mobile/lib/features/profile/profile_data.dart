@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api.dart';
-import '../../core/providers.dart';
-import '../../core/unread.dart';
+import 'package:roj_flutter/core/api.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/core/unread.dart';
 
 /// Saved products as cards (`GET /wishlist?expand=products`), newest first.
 final wishlistProductsProvider = FutureProvider.autoDispose<List<Json>>((ref) async {

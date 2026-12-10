@@ -6,8 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:smartwear/core/api.dart';
-import 'package:smartwear/core/providers.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:smartwear/state/providers.dart';
 
 /// Answers requests from a handler instead of the network.
 class _Adapter implements HttpClientAdapter {

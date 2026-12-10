@@ -16,14 +16,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartwear/app.dart';
-import 'package:smartwear/core/api.dart';
-import 'package:smartwear/core/geo.dart';
-import 'package:smartwear/core/location.dart';
-import 'package:smartwear/core/providers.dart';
-import 'package:smartwear/l10n/strings.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/location.dart';
+import 'package:smartwear/state/providers.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 import 'package:smartwear/router.dart';
-import 'package:smartwear/ui/sw_image.dart';
-import 'package:smartwear/ui/sw_map.dart';
+import 'package:roj_flutter/ui/sw_image.dart';
+import 'package:roj_flutter/ui/sw_map.dart';
 
 final _root = Directory.current.path; // apps/mobile
 final _only = (Platform.environment['SHOTS'] ?? '').split(',').where((e) => e.isNotEmpty).toList();

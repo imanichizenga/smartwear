@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/ui/sw_map.dart';
+import 'package:roj_flutter/ui/sw_map.dart';
 
 void main() {
   tearDown(() => devTilesForTest = false);

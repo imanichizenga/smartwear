@@ -8,12 +8,12 @@ import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sms_autofill/sms_autofill.dart';
 
-import '../../core/api.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
-import '../../brand/wordmark.dart';
+import 'package:roj_flutter/core/api.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/brand/wordmark.dart';
 
 /// Welcome: an editorial image, the wordmark and two ways in — never more than two steps.
 class WelcomeScreen extends ConsumerWidget {

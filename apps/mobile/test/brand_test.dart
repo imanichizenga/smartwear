@@ -2,12 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/brand/a_loader.dart';
-import 'package:smartwear/brand/animated_webp.dart';
-import 'package:smartwear/brand/brand.dart';
-import 'package:smartwear/brand/wordmark.dart';
-import 'package:smartwear/design/theme.dart';
-import 'package:smartwear/l10n/strings.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/brand/animated_webp.dart';
+import 'package:roj_flutter/brand/brand.dart';
+import 'package:roj_flutter/brand/wordmark.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 
 const _atelier = Brand(version: BrandVersion.atelier, name: 'SmartWear');
 

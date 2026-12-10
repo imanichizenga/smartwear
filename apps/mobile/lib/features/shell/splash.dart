@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../brand/a_loader.dart';
-import '../../brand/animated_webp.dart';
-import '../../brand/brand.dart';
-import '../../brand/wordmark.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/brand/animated_webp.dart';
+import 'package:roj_flutter/brand/brand.dart';
+import 'package:roj_flutter/brand/wordmark.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
 
 /// Whether the splash may hand over (the intro has played, been skipped, or hit its cap). The router waits on
 /// this and on the session; both happen in parallel, so the intro never adds to the time the session needs.

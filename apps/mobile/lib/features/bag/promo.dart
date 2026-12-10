@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../brand/a_loader.dart';
-import '../../core/api.dart';
-import '../../core/money.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/money.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
 
 /// Where a shopper can type a promo code (`checkout.promoCodeEntry`): `hidden` (default — codes arrive by link),
 /// `bag`, or `checkout` (a collapsed "Have a code?" in Checkout's summary).

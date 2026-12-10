@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'core/api.dart';
-import 'core/providers.dart';
-import 'core/push.dart';
-import 'core/session_keeper.dart';
-import 'design/theme.dart';
-import 'l10n/strings.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'state/providers.dart';
+import 'package:roj_flutter/core/push.dart';
+import 'package:roj_flutter/core/session_keeper.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 import 'router.dart';
-import 'ui/kit.dart';
-import 'brand/brand.dart';
+import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/brand/brand.dart';
 
 class SmartWearApp extends ConsumerWidget {
   const SmartWearApp({super.key});

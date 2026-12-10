@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/design/theme.dart';
-import 'package:smartwear/ui/kit.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/ui/kit.dart';
 
 Widget _host(Widget child, {double width = 390}) => ProviderScope(
       child: MaterialApp(

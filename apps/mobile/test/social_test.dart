@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/design/theme.dart';
-import 'package:smartwear/l10n/strings.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 import 'package:smartwear/ui/social.dart';
 
 Widget _app(Widget child, {Brightness b = Brightness.light, bool reduceMotion = false, String locale = 'en'}) {

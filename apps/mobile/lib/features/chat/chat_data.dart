@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
 
 /// The Help hub: the shopper's orders, each with its support conversation (`GET /chat/support`).
 final supportHubProvider = FutureProvider.autoDispose<Json>((ref) => ref.read(apiProvider).get<Json>('/chat/support'));

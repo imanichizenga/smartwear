@@ -6,9 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../core/api.dart';
-import '../design/theme.dart';
-import '../l10n/strings.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 
 /// Where a story / clip / post came from. Editorial = made in Admin (gold ring, no badge).
 enum SocialSource { editorial, instagram, whatsapp, facebook }

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/providers.dart';
+import '../core/app_providers.dart';
 import 'roomofjeans.g.dart';
 
 export 'roomofjeans.g.dart';

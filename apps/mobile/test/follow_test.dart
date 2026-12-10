@@ -2,8 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/core/follow.dart';
-import 'package:smartwear/core/geo.dart';
+import 'package:roj_flutter/core/follow.dart';
+import 'package:roj_flutter/core/geo.dart';
 
 const a = LatLngD(-6.77, 39.24);
 final b = LatLngD(-6.77, 39.24 + 500 / (111320 * math.cos(6.77 * math.pi / 180)));

@@ -4,10 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api.dart';
-import '../../core/providers.dart';
-import '../../design/theme.dart';
-import '../../ui/kit.dart';
+import 'package:roj_flutter/core/api.dart';
+import '../../state/providers.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/ui/kit.dart';
 import '../shared/nav.dart';
 
 /// Prefs key: the one-time swipe hint (the active slide nudges left and back) has played.

@@ -28,7 +28,7 @@ Transactions: [snippe.sh/dashboard/payments/transactions](https://snippe.sh/dash
 
 Not switchable, because they are built into the app and site: the app icon, the app name under the icon, the phone's launch screen and the favicon. These are Room Of Jeans.
 
-To regenerate the bundled files after changing the sources in `packages/brand/assets/roomofjeans/source/`, run `pnpm --filter @smartwear/brand gen:roomofjeans`, then `cd apps/mobile && npx tsx tool/gen_from_packages.ts`. The first command fails if a file goes over its size budget.
+To regenerate the bundled files after changing the sources in `packages/brand/assets/roomofjeans/source/`, run `pnpm --filter @smartwear/brand gen:roomofjeans`, then `cd packages/roj_flutter && npx tsx tool/gen_from_packages.ts`. The first command fails if a file goes over its size budget.
 
 To skip the intro (for example, for screenshots), add `?nosplash=1` to any website or admin URL.
 

@@ -7,14 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../brand/a_loader.dart';
-import '../../core/api.dart';
-import '../../core/geo.dart';
-import '../../core/money.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
-import '../../ui/sw_map.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/money.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/sw_map.dart';
 import '../chat/chat_screen.dart';
 import 'rider_state.dart';
 

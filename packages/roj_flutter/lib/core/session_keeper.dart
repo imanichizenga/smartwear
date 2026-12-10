@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
-import 'providers.dart';
+import 'app_providers.dart';
 import 'push.dart';
 import 'realtime.dart';
 

@@ -5,14 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../brand/a_loader.dart';
-import '../../core/api.dart';
-import '../../core/geo.dart';
-import '../../core/location.dart';
-import '../../design/theme.dart';
-import '../../l10n/strings.dart';
-import '../../ui/kit.dart';
-import '../../ui/sw_map.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/location.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/sw_map.dart';
 import 'checkout_state.dart';
 
 String _session() {

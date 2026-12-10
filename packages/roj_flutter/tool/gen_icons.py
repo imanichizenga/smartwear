@@ -1,4 +1,4 @@
-"""Regenerate lib/ui/icons.dart: a tiny Lucide subset (300 weight) so the app never imports the
+"""Regenerate packages/roj_flutter/lib/ui/icons.dart: a tiny Lucide subset (300 weight) so the app never imports the
 20k-line icon libraries. Usage: python3 tool/gen_icons.py <path-to lucide_icons_flutter package> name…"""
 import re
 import sys

@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api.dart';
-import '../../core/geo.dart';
-import '../../core/location.dart';
-import '../../core/providers.dart';
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/location.dart';
+import '../../state/providers.dart';
 
 enum PointSource { gps, saved, search, map }
 

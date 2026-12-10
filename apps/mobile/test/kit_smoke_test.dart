@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:smartwear/brand/a_loader.dart';
-import 'package:smartwear/design/theme.dart';
-import 'package:smartwear/ui/kit.dart';
+import 'package:roj_flutter/brand/a_loader.dart';
+import 'package:roj_flutter/design/theme.dart';
+import 'package:roj_flutter/ui/kit.dart';
 
 void main() {
   testWidgets('kit renders and the A loader animates', (t) async {
