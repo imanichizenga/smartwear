@@ -304,6 +304,12 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
         fields: ['locationMode'],
       },
       {
+        title: 'Detecting the location',
+        description: 'Map mode: the app takes a quick fix, then refines it. A fix at the auto-confirm accuracy or better fills the address on its own (the shopper can still edit it). A worse fix opens the drag-the-map pin with an accuracy ring.',
+        fields: ['autoConfirmAccuracyMeters', 'locateTargetAccuracyMeters', 'locateTimeoutSeconds', 'savedPlaceNearMeters'],
+        showWhen: { field: 'locationMode', equals: ['automatic'] },
+      },
+      {
         title: 'Manual location form',
         description: 'Shown instead of the map. The app still detects the location quietly when the shopper allows it, but never requires it.',
         fields: ['manualDetailFields', 'manualDeliveryFee'],
@@ -318,6 +324,10 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       { title: 'Extra fields', description: 'Shown collapsed and optional unless marked required.', fields: ['extraFields'] },
     ],
     fields: {
+      autoConfirmAccuracyMeters: { label: 'Auto-confirm at (m)', help: 'GPS accuracy needed to confirm the address without asking. Default 50 m.' },
+      locateTargetAccuracyMeters: { label: 'Refine until (m)', help: 'Stop refining once the fix is this accurate. Default 30 m.' },
+      locateTimeoutSeconds: { label: 'Refine for at most (s)', help: 'Default 8 s.' },
+      savedPlaceNearMeters: { label: 'Offer saved places within (m)', help: 'Home or Work this close to the fix is suggested first. 0 = never.' },
       locationMode: {
         label: 'Delivery location',
         options: { automatic: 'Automatic (map) — pin on a map, GPS', manual: 'Manual (form) — no map, written location + instructions' },

@@ -16,7 +16,7 @@ from core import settings_service
 from core.exceptions import ApiError
 from core.integrations import maps
 from delivery.fees import compute_fee, eta_window, match_zone
-from inventory.services import nearest_store_with_stock, reserve_for_order
+from inventory.services import nearest_store_with_stock, reserve_for_order, store_choice
 
 from ..models import CartItem, Order, OrderItem, Payment, PromoRedemption, SavedPaymentMethod, SavedPlace
 from . import cart as cart_svc
@@ -31,6 +31,30 @@ def _validate_point(lat, lng) -> tuple[float, float]:
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         raise ApiError.bad_request("That location isn't valid", details={"field": "location"})
     return lat, lng
+
+
+def location_confirmation(lat: float, lng: float, accuracy: float | None, user=None) -> dict[str, Any]:
+    """Map mode: is this GPS fix good enough to confirm the address on its own?
+
+    `confirm` is "auto" at `checkout.autoConfirmAccuracyMeters` or better, else "pin" (the app opens the
+    drag-the-map sheet with an accuracy ring). A saved Home/Work within `savedPlaceNearMeters` of the fix is
+    returned as `nearSaved` so the app can offer it first."""
+    cfg = settings_service.get("checkout")
+    confirm = "auto" if accuracy is not None and 0 <= accuracy <= cfg.autoConfirmAccuracyMeters else "pin"
+    near = None
+    if user is not None and getattr(user, "pk", None) and cfg.savedPlaceNearMeters > 0:
+        from django.contrib.gis.db.models.functions import Distance
+        from django.contrib.gis.measure import D
+
+        from ..models import SavedPlace
+
+        pt = Point(lng, lat, srid=4326)
+        sp = (SavedPlace.objects.filter(user=user, kind__in=["home", "work", "other"], location__distance_lte=(pt, D(m=cfg.savedPlaceNearMeters)))
+              .annotate(d=Distance("location", pt)).order_by("d").first())
+        if sp is not None:
+            near = {"id": str(sp.id), "kind": sp.kind, "label": sp.label or sp.get_kind_display(), "address": sp.address, "area": sp.area or None, "landmarkNote": sp.landmark_note or None,
+                    "location": {"lat": sp.location.y, "lng": sp.location.x}, "distanceMeters": int(sp.d.m)}
+    return {"confirm": confirm, "accuracyMeters": accuracy, "autoConfirmAccuracyMeters": cfg.autoConfirmAccuracyMeters, "nearSaved": near}
 
 
 def _lines(user) -> list[tuple[ProductVariant, int]]:
@@ -84,10 +108,12 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     tz = settings_service.get("localization").timezone
     now = timezone.now()
     lat, lng = point if point else (None, None)
-    store, straight_m, _ = nearest_store_with_stock(lat, lng, lines)
+    choice = store_choice(lat, lng, lines)
+    store, straight_m = choice["store"], choice["distanceMeters"]
+    deliverable = choice["coverage"] == "full"
     pickup_store, _, _ = nearest_store_with_stock(lat, lng, lines, pickup=True)
     priced0 = cart_svc.price_for_user(user, promo_code=promo_code, locale=locale)
-    route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point else None
+    route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point and deliverable else None
     zone = match_zone(lat, lng) if point else None
     options = []
     for opt in sorted([o for o in pricing_cfg.options if o.enabled], key=lambda o: o.sortOrder):
@@ -98,8 +124,8 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
             mn, mx = eta_window(opt, None, checkout_cfg.prepTimeMinutes)
             options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "description": opt.description, "available": True, "fee": 0, "etaMinMinutes": mn, "etaMaxMinutes": mx, "store": {"id": str(pickup_store.id), "name": pickup_store.name, "address": pickup_store.address}})
             continue
-        if store is None:
-            options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "available": False, "reason": "out_of_stock"})
+        if not deliverable:
+            options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "available": False, "reason": choice["reason"] or ("partial_stock" if choice["coverage"] == "partial" else "out_of_stock")})
             continue
         sub = priced0["subtotal"] - priced0["discount"]
         if route is None:
@@ -115,10 +141,23 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     totals = cart_svc.price_for_user(user, delivery_fee=fee, promo_code=promo_code, locale=locale)
     pm = payment_methods(user)
     problems = list(totals["problems"])
+    near = choice["nearest"]
+    if choice["reason"] == "out_of_range" and near is not None:
+        problems.append({"reason": "out_of_range", "message": f"You're outside our delivery area — the nearest store, {near.name}, delivers within {near.serviceable_radius_m / 1000:g} km.",
+                         "nearestStore": {"id": str(near.id), "name": near.name, "distanceMeters": int(choice["nearestMeters"] or 0), "radiusMeters": near.serviceable_radius_m}, "pickupAvailable": pickup_store is not None})
+    elif choice["coverage"] == "partial":
+        from catalog.models import ProductVariant
+
+        names = [f"{v.product.title}" for v in ProductVariant.objects.filter(id__in=choice["missing"]).select_related("product")]
+        problems.append({"reason": "partial_stock", "message": f"{store.name} doesn't have {', '.join(names)} right now. Remove {'it' if len(names) == 1 else 'them'} to get delivery, or choose pickup.",
+                         "store": {"id": str(store.id), "name": store.name}, "missingVariantIds": choice["missing"], "missingTitles": names, "pickupAvailable": pickup_store is not None})
     if not avail:
         problems.append({"reason": "no_delivery_option", "message": "We can't deliver these items to this location right now"})
     if totals["total"] < checkout_cfg.minOrderAmount:
         problems.append({"reason": "min_order", "minOrderAmount": checkout_cfg.minOrderAmount})
+    # Delivery problems (out of range, partial stock) don't block a pickup order; everything else does.
+    for x in problems:
+        x["blocking"] = not (x.get("reason") in ("out_of_range", "partial_stock") and selected is not None and selected["kind"] == "pickup")
     cod_max = settings_service.get("payments").cashOnDeliveryMaxAmount
     requires_phone = settings_service.get("auth").requirePhoneForCheckout and not user.phone_verified_at
     eta_by = None
@@ -128,14 +167,16 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
         "locationMode": checkout_cfg.locationMode,
         "manualDetailFields": checkout_cfg.manualDetailFields.model_dump() if manual else None,
         "deliverTo": {"lat": lat, "lng": lng} if point else None,
-        "store": {"id": str(store.id), "name": store.name, "address": store.address, "location": {"lat": store.location.y, "lng": store.location.x}, "distanceMeters": route["distanceMeters"] if route else None, "straightMeters": int(straight_m) if straight_m else None} if store else None,
+        # "Delivering from {name}" + distance and ETA. `coverage`: full | partial (see problems).
+        "store": {"id": str(store.id), "name": store.name, "address": store.address, "area": store.area or None, "location": {"lat": store.location.y, "lng": store.location.x}, "distanceMeters": route["distanceMeters"] if route else None, "straightMeters": int(straight_m) if straight_m else None,
+                  "coverage": choice["coverage"], "etaMinMinutes": selected["etaMinMinutes"] if selected and selected["kind"] != "pickup" else None, "etaMaxMinutes": selected["etaMaxMinutes"] if selected and selected["kind"] != "pickup" else None} if store else None,
         "route": {"polyline": route["polyline"] or None, "durationSeconds": route["durationSeconds"], "source": route["source"]} if route else None,
         "zone": zone and {"id": zone["id"], "name": zone["name"]},
         "options": options, "selectedOptionId": selected["id"] if selected else None, "arrivesBy": eta_by,
         "cart": totals, "payment": pm, "codMaxAmount": cod_max,
         "contact": {"name": user.name or None, "phone": user.phone, "phoneVerified": bool(user.phone_verified_at)},
         "requiresPhone": requires_phone, "extraFields": [f.model_dump() for f in checkout_cfg.extraFields], "slideToConfirm": checkout_cfg.slideToConfirm,
-        "problems": problems, "canPlace": not problems and selected is not None and pm["default"] is not None and not requires_phone,
+        "problems": problems, "canPlace": not any(x["blocking"] for x in problems) and selected is not None and pm["default"] is not None and not requires_phone,
     }
 
 
@@ -155,8 +196,8 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
     q = quote(user, lat=lat, lng=lng, option_id=option_id, promo_code=data.get("promoCode"), locale=locale)
     if q["requiresPhone"]:
         raise ApiError("Verify your phone number so your rider can reach you", status_code=400, code="phone_required")
-    if q["problems"]:
-        raise ApiError("Some things changed in your bag", status_code=409, code="checkout_problems", details={"problems": q["problems"]})
+    if any(x.get("blocking", True) for x in q["problems"]):
+        raise ApiError("Some things changed in your bag", status_code=409, code="checkout_problems", details={"problems": [x for x in q["problems"] if x.get("blocking", True)]})
     selected = next((o for o in q["options"] if o["id"] == q["selectedOptionId"]), None)
     if selected is None or (option_id and selected["id"] != option_id):
         raise ApiError.bad_request("That delivery option isn't available here")

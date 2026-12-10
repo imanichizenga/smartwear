@@ -278,6 +278,13 @@ class Checkout(BaseModel):
     # Where a shopper can type a promo code: nowhere (default — codes arrive by link), the Bag, or a collapsed
     # "Have a code?" link in Checkout's summary. Applied promos always show, and promo links always work.
     promoCodeEntry: Literal["hidden", "bag", "checkout"] = "hidden"
+    # Automatic (map) mode: a fix this good confirms the address on its own (still editable); a worse one opens
+    # the drag-the-map "confirm pin" sheet with an accuracy ring. Detection refines until the target accuracy or
+    # the timeout. A saved place (Home/Work) this close to the fix is offered first.
+    autoConfirmAccuracyMeters: int = Field(50, ge=5, le=500)
+    locateTargetAccuracyMeters: int = Field(30, ge=5, le=200)
+    locateTimeoutSeconds: int = Field(8, ge=2, le=30)
+    savedPlaceNearMeters: int = Field(150, ge=0, le=2000)
 
 
 class PricingWholesale(BaseModel):
@@ -596,7 +603,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "branding": ["brandVersion", "brandIntroMediaId", "brandLoaderMediaId", "brandLogoMediaId", "storeName", "tagline", "taglineSw", "supportPhone", "supportEmail", "supportWhatsApp", "accentLight", "accentDark", "logoMediaId", "welcomeVideoMediaId", "welcomeImageMediaId", "appDownloadLink"],
     "features": "*",
-    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry"],
+    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry", "autoConfirmAccuracyMeters", "locateTargetAccuracyMeters", "locateTimeoutSeconds", "savedPlaceNearMeters"],
     "localization": "*",
     "auth": ["googleWebClientId", "googleIosClientId", "googleAndroidClientId", "otpLength", "otpResendCooldownSeconds", "requirePhoneForCheckout", "defaultCountry", "defaultDialCode"],
     "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider"],

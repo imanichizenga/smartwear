@@ -109,27 +109,68 @@ def _touch_product(variant) -> None:
     Product.objects.filter(id=variant.product_id).exclude(in_stock=in_stock).update(in_stock=in_stock)
 
 
-def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[tuple], *, pickup: bool = False) -> tuple[Store | None, float | None, list[Store]]:
-    """Closest active store (by road-agnostic geodesic distance) that can fulfil every line.
-    Without a location (manual delivery details, no GPS) stores are taken in their admin sort order."""
+def _candidates(lat: float | None, lng: float | None, *, pickup: bool) -> list[Store]:
     qs = Store.objects.filter(is_active=True, **({"allows_pickup": True} if pickup else {"fulfils_delivery": True}))
     if lat is None or lng is None:
         stores = list(qs.order_by("sort_order", "name"))
         for s in stores:
             s.dist = None
-    else:
-        point = Point(lng, lat, srid=4326)
-        stores = list(qs.annotate(dist=Distance("location", point)).order_by("dist"))
-    if not lines:
-        return (stores[0], stores[0].dist.m if stores[0].dist is not None else None, stores) if stores else (None, None, [])
-    variant_ids = [v.id for v, _ in lines]
+        return stores
+    return list(qs.annotate(dist=Distance("location", Point(lng, lat, srid=4326))).order_by("dist"))
+
+
+def _in_range(s: Store) -> bool:
+    return s.dist is None or s.dist.m <= (s.serviceable_radius_m or 0)
+
+
+def _availability(stores: list[Store], lines: list[tuple]) -> dict:
     avail: dict = {}
-    for lvl in InventoryLevel.objects.filter(variant_id__in=variant_ids, store__in=stores).values("store_id", "variant_id").annotate(a=F("on_hand") - F("reserved")):
+    for lvl in InventoryLevel.objects.filter(variant_id__in=[v.id for v, _ in lines], store__in=stores).values("store_id", "variant_id").annotate(a=F("on_hand") - F("reserved")):
         avail[(lvl["store_id"], lvl["variant_id"])] = lvl["a"]
-    for s in stores:
+    return avail
+
+
+def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[tuple], *, pickup: bool = False) -> tuple[Store | None, float | None, list[Store]]:
+    """Closest active store (geodesic distance) that can fulfil every line. For delivery the customer must also be
+    inside the store's `serviceable_radius_m`; pickup ignores the radius (the customer travels).
+    Without a location (manual delivery details, no GPS) stores are taken in their admin sort order."""
+    stores = _candidates(lat, lng, pickup=pickup)
+    eligible = stores if pickup else [s for s in stores if _in_range(s)]
+    if not lines:
+        return (eligible[0], eligible[0].dist.m if eligible[0].dist is not None else None, stores) if eligible else (None, None, stores)
+    avail = _availability(eligible, lines)
+    for s in eligible:
         if all(avail.get((s.id, v.id), 0) >= q for v, q in lines):
             return s, (s.dist.m if s.dist is not None else None), stores
     return None, None, stores
+
+
+def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
+    """Which store delivers, and why — for checkout's "Delivering from …" line and its problems.
+
+    * `full`: the nearest in-range store with every line in stock;
+    * `partial`: none has everything, so the nearest in-range store with stock for the most lines, plus the lines
+      it lacks (`missing`: variant ids) — checkout says so and offers pickup;
+    * `out_of_range`: the customer is outside every delivering store's radius (`nearest` names the closest one);
+    * `out_of_stock`: in range, but no store has any of the lines."""
+    stores = _candidates(lat, lng, pickup=False)
+    nearest = stores[0] if stores else None
+    base = {"store": None, "distanceMeters": None, "coverage": None, "missing": [], "reason": None, "nearest": nearest, "nearestMeters": nearest.dist.m if nearest is not None and nearest.dist is not None else None}
+    eligible = [s for s in stores if _in_range(s)]
+    if not eligible:
+        return base | {"reason": "out_of_range" if stores else "no_store"}
+    avail = _availability(eligible, lines) if lines else {}
+    best, best_n = None, 0
+    for s in eligible:
+        n = sum(1 for v, q in lines if avail.get((s.id, v.id), 0) >= q)
+        if n == len(lines):
+            return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full"}
+        if n > best_n:
+            best, best_n = s, n
+    if best is None:
+        return base | {"reason": "out_of_stock"}
+    missing = [str(v.id) for v, q in lines if avail.get((best.id, v.id), 0) < q]
+    return base | {"store": best, "distanceMeters": best.dist.m if best.dist is not None else None, "coverage": "partial", "missing": missing}
 
 
 @transaction.atomic

@@ -8,7 +8,7 @@ from core.models import UUIDModel
 
 
 class Store(UUIDModel):
-    """Shop, office or warehouse. Shown as a blue dot with a store glyph on every map."""
+    """Shop, office or warehouse. Shown as a champagne-gold dot with a storefront glyph on every map."""
 
     KINDS = [("store", "Store"), ("office", "Office"), ("warehouse", "Warehouse")]
     code = models.SlugField(max_length=24, unique=True)
@@ -27,6 +27,10 @@ class Store(UUIDModel):
     allows_pickup = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.IntegerField(default=0)
+    # "Register this location" (Admin → Stores, standing in the shop): the browser's GPS fix and who took it.
+    registered_accuracy_m = models.FloatField(null=True, blank=True)
+    registered_at = models.DateTimeField(null=True, blank=True)
+    registered_by = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     class Meta:
         ordering = ["sort_order", "name"]

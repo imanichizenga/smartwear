@@ -28,6 +28,8 @@ export interface MapMarker {
   onClick?: () => void;
   /** Accepts HTML5 drops (drag an order onto a rider). */
   onDrop?: (data: string) => void;
+  /** The pin itself can be dragged (fine-tuning a store's position); called with where it was dropped. */
+  onDragEnd?: (p: LatLng) => void;
 }
 export interface MapRoute {
   id: string;
@@ -138,7 +140,14 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, onMapClick, c
 function GoogleMarker({ m }: { m: MapMarker }) {
   const g = useGlide(m.position, m.heading);
   return (
-    <AdvancedMarker position={g.pos} onClick={m.onClick} zIndex={m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10} anchorPoint={['50%', '50%']}>
+    <AdvancedMarker
+      position={g.pos}
+      onClick={m.onClick}
+      zIndex={m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10}
+      anchorPoint={['50%', '50%']}
+      draggable={!!m.onDragEnd}
+      onDragEnd={(e) => e.latLng && m.onDragEnd?.({ lat: e.latLng.lat(), lng: e.latLng.lng() })}
+    >
       <DropZone onDrop={m.onDrop}>
         <MarkerDot kind={m.kind} heading={g.heading} state={m.state} label={m.label} selected={m.selected} dimmed={m.dimmed} dropTarget={m.dropTarget} />
       </DropZone>
@@ -315,7 +324,7 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, onMapClick, ce
         );
       })}
       {markers.map((m) => (
-        <SchematicPin key={m.id} m={m} project={project} />
+        <SchematicPin key={m.id} m={m} project={project} unproject={unproject} />
       ))}
       <div className="absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-sm border border-hairline bg-surface shadow-floating" onPointerDown={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1.4)} className="flex size-9 items-center justify-center hover:bg-ink/5"><Plus className="size-4" strokeWidth={1.5} /></button>
@@ -327,17 +336,32 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, onMapClick, ce
   );
 }
 
-export function SchematicPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } }) {
+export function SchematicPin({ m, project, unproject }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number }; unproject?: (x: number, y: number) => LatLng }) {
   const g = useGlide(m.position, m.heading);
   const p = project(g.pos);
+  // Dragging (m.onDragEnd): the pin follows the pointer, then reports where it landed. The map never pans meanwhile.
+  const [off, setOff] = useState<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const draggable = !!(m.onDragEnd && unproject);
   return (
     <div
-      className={cn('absolute -translate-x-1/2 -translate-y-1/2', m.onClick && 'cursor-pointer')}
-      style={{ left: p.x, top: p.y, zIndex: m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10 }}
-      onPointerDown={(e) => e.stopPropagation()}
+      className={cn('absolute -translate-x-1/2 -translate-y-1/2', m.onClick && 'cursor-pointer', draggable && (off ? 'cursor-grabbing' : 'cursor-grab'), draggable && 'touch-none')}
+      style={{ left: p.x + (off?.x ?? 0), top: p.y + (off?.y ?? 0), zIndex: off ? 40 : m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10 }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (!draggable) return;
+        start.current = { x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => start.current && setOff({ x: e.clientX - start.current.x, y: e.clientY - start.current.y })}
+      onPointerUp={() => {
+        if (start.current && off && Math.abs(off.x) + Math.abs(off.y) > 2) m.onDragEnd!(unproject!(p.x + off.x, p.y + off.y));
+        start.current = null;
+        setOff(null);
+      }}
       onClick={m.onClick}
       role={m.onClick ? 'button' : undefined}
-      aria-label={m.label}
+      aria-label={draggable ? `${m.label ?? 'Pin'} — drag to move` : m.label}
       // The latest fix (not the gliding position): end-to-end tests read live movement from these.
       data-marker={m.kind}
       data-id={m.id}

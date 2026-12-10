@@ -313,13 +313,22 @@ class ReverseGeocodeView(APIView):
     def get(self, request):
         _maps_rate(request)
         lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
+        # With `accuracy` (the GPS fix's radius, metres) the answer also says whether checkout may auto-confirm.
+        extra = {}
+        if request.query_params.get("accuracy") not in (None, ""):
+            try:
+                acc = float(request.query_params["accuracy"])
+            except ValueError:
+                acc = None
+            user = request.user.user if getattr(request.user, "kind", None) in ("customer", "rider") else None
+            extra = checkout_svc.location_confirmation(lat, lng, acc, user)
         provider = maps.get()
         if not provider.configured():
-            return Response({**maps.offline_place(lat, lng), "offline": True})
+            return Response({**maps.offline_place(lat, lng), "offline": True, **extra})
         try:
-            return Response(provider.reverse_geocode(lat, lng, locale_of(request)))
+            return Response({**provider.reverse_geocode(lat, lng, locale_of(request)), **extra})
         except ApiError:
-            return Response({**maps.offline_place(lat, lng), "offline": True})
+            return Response({**maps.offline_place(lat, lng), "offline": True, **extra})
 
 
 class MapsClientConfigView(APIView):

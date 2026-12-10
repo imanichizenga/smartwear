@@ -349,6 +349,7 @@ function PhaseContent({ o, phase, eta, reload }: { o: Json; phase: Phase; eta: n
         <Block eyebrow={t('track.status.ASSIGNED')} title={t('track.assigned', { name: str(rider, 'firstName') })}>
           {rider && <RiderCard rider={rider} orderId={id} storePhone={strN(obj(o, 'store'), 'phone')} />}
           <Progress value={0.5} />
+          <FromStore o={o} />
           <PinRow pin={strN(o, 'pin')} />
         </Block>
       );
@@ -372,6 +373,7 @@ function PhaseContent({ o, phase, eta, reload }: { o: Json; phase: Phase; eta: n
         >
           {rider && <RiderCard rider={rider} orderId={id} storePhone={strN(obj(o, 'store'), 'phone')} />}
           <Progress value={0.78} />
+          <FromStore o={o} />
           <PinRow pin={strN(o, 'pin')} />
         </Block>
       );
@@ -411,6 +413,19 @@ function StoreLine({ o }: { o: Json }) {
         <span className="t-caption block text-muted">{`${t('checkout.items', { count: items.reduce((a, i) => a + int(i, 'qty'), 0) })} · ${formatMoney(int(o, 'total'), str(o, 'currency', 'TZS'))}`}</span>
       </span>
     </div>
+  );
+}
+
+/** "Delivering from Room Of Jeans · Masaki" under the rider, with the gold store dot used on the map. */
+function FromStore({ o }: { o: Json }) {
+  const t = useT();
+  const name = strN(obj(o, 'store'), 'name');
+  if (!name) return null;
+  return (
+    <p className="t-caption flex items-center gap-2 text-muted">
+      <span className="size-2.5 shrink-0 rounded-full" style={{ background: 'var(--sw-map-office)', border: '1.5px solid var(--sw-map-ring)' }} />
+      <span className="truncate">{t('checkout.deliveringFrom', { store: name })}</span>
+    </p>
   );
 }
 

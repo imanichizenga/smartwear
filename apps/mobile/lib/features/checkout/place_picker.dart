@@ -213,7 +213,10 @@ class _Row extends StatelessWidget {
 /// Fixed centre pin over a draggable map ("Move the map to adjust"); the address label updates
 /// when the map settles, with an optional one-line landmark note. Optionally save as Home/Work.
 class SetOnMapScreen extends ConsumerStatefulWidget {
-  const SetOnMapScreen({super.key});
+  /// [accuracy]: opened because the GPS fix was too rough to auto-confirm — shows the accuracy ring around the
+  /// fix (until the map is moved) and asks "Is the pin on your door?".
+  const SetOnMapScreen({super.key, this.accuracy});
+  final double? accuracy;
   @override
   ConsumerState<SetOnMapScreen> createState() => _SetOnMapScreenState();
 }
@@ -222,7 +225,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   late final LatLngD _start = ref.read(deliveryPointProvider).point?.point ?? LocationService.testFix.point;
   late LatLngD _at = _start;
   String? _label, _area;
-  bool _moving = false, _resolving = false;
+  bool _moving = false, _resolving = false, _moved = false;
   String? _saveAs;
   final _landmark = TextEditingController();
   int _seq = 0;
@@ -277,7 +280,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
       body: Stack(children: [
         Positioned.fill(
           child: Listener(
-            onPointerDown: (_) => setState(() => _moving = true),
+            onPointerDown: (_) => setState(() => _moving = _moved = true),
             child: SwMap(
               center: _start,
               zoom: 17,
@@ -289,6 +292,23 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
             ),
           ),
         ),
+        // Where the phone thinks it is: a soft ring of the fix's accuracy, until the shopper moves the map.
+        if (widget.accuracy != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: context.safe.top + 56,
+            bottom: sheetH + context.safe.bottom,
+            child: IgnorePointer(
+              child: Center(
+                child: AnimatedOpacity(
+                  opacity: _moved ? 0 : 1,
+                  duration: SwMotion.base,
+                  child: AccuracyRing(radiusPx: accuracyRadiusPx(widget.accuracy!, _start.lat, 17), color: c.mapRider),
+                ),
+              ),
+            ),
+          ),
         // Fixed centre pin: lifts while dragging, drops with a soft bounce when the map settles.
         Positioned(
           left: 0,
@@ -330,10 +350,18 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
             padding: EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s5, SwSpace.s5, SwSpace.s5 + context.safe.bottom),
             decoration: BoxDecoration(color: c.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(SwRadius.lg)), boxShadow: [BoxShadow(color: c.ink.withValues(alpha: 0.12), blurRadius: 40, offset: const Offset(0, -8))]),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(caps(s('checkout.moveMap')), style: context.type.label.copyWith(color: c.muted)),
-              const SizedBox(height: SwSpace.s2),
-              SizedBox(
-                height: 52,
+              if (widget.accuracy != null) ...[
+                Text(s('checkout.confirmPin.title'), style: context.type.titleL),
+                const SizedBox(height: 2),
+                Text(s('checkout.confirmPin.body', {'meters': widget.accuracy!.round()}), style: context.type.caption.copyWith(color: c.muted)),
+                const SizedBox(height: SwSpace.s3),
+              ] else ...[
+                Text(caps(s('checkout.moveMap')), style: context.type.label.copyWith(color: c.muted)),
+                const SizedBox(height: SwSpace.s2),
+              ],
+              ConstrainedBox(
+                // At least two lines tall so the sheet doesn't jump; grows with large text instead of overflowing.
+                constraints: const BoxConstraints(minHeight: 52),
                 child: AnimatedSwitcher(
                   duration: SwMotion.base,
                   child: _moving || _resolving
@@ -355,11 +383,30 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
                 ChoiceChipSw(label: s('places.work'), leading: const Icon(Ic.briefcase, size: 14), selected: _saveAs == 'work', onTap: () => setState(() => _saveAs = _saveAs == 'work' ? null : 'work')),
               ]),
               const SizedBox(height: SwSpace.s4),
-              SwButton(label: s('checkout.confirmLocation'), icon: Ic.check, large: true, expand: true, haptic: true, onPressed: _moving ? null : _confirm),
+              SwButton(label: widget.accuracy != null ? s('checkout.confirmPin.cta') : s('checkout.confirmLocation'), icon: Ic.check, large: true, expand: true, haptic: true, onPressed: _moving ? null : _confirm),
             ]),
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// Screen radius of [meters] at [lat] and Web-Mercator [zoom] (logical pixels, 256-px tiles).
+double accuracyRadiusPx(double meters, double lat, double zoom) => meters / (156543.03392 * math.cos(lat * math.pi / 180) / math.pow(2, zoom));
+
+/// The "you are somewhere in here" ring: a translucent fill with a thin edge, clamped to stay readable.
+class AccuracyRing extends StatelessWidget {
+  const AccuracyRing({super.key, required this.radiusPx, required this.color});
+  final double radiusPx;
+  final Color color;
+  @override
+  Widget build(BuildContext context) {
+    final r = radiusPx.clamp(18.0, 160.0);
+    return Container(
+      width: r * 2,
+      height: r * 2,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.10), border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5)),
     );
   }
 }

@@ -19,11 +19,27 @@ class DeliveryPoint {
       DeliveryPoint(point, label: label ?? this.label, area: area ?? this.area, landmark: landmark ?? this.landmark, source: source, accuracy: accuracy, placeId: placeId);
 }
 
+/// How the server judged the GPS fix (`GET /maps/reverse?accuracy=`): accurate enough to confirm on its own, or
+/// the shopper should check the pin (the drag-the-map sheet with an accuracy ring opens once).
+enum LocConfirm { none, auto, pin }
+
 class DeliveryPointState {
-  const DeliveryPointState({this.point, this.permission = LocPermission.unknown, this.locating = false});
+  const DeliveryPointState({this.point, this.permission = LocPermission.unknown, this.locating = false, this.confirm = LocConfirm.none, this.nearSaved});
   final DeliveryPoint? point;
   final LocPermission permission;
   final bool locating;
+  final LocConfirm confirm;
+
+  /// A saved Home/Work within `checkout.savedPlaceNearMeters` of the fix — offered first.
+  final Json? nearSaved;
+
+  DeliveryPointState copyWith({DeliveryPoint? point, LocPermission? permission, bool? locating, LocConfirm? confirm, Json? nearSaved, bool clearNearSaved = false}) => DeliveryPointState(
+    point: point ?? this.point,
+    permission: permission ?? this.permission,
+    locating: locating ?? this.locating,
+    confirm: confirm ?? this.confirm,
+    nearSaved: clearNearSaved ? null : (nearSaved ?? this.nearSaved),
+  );
 }
 
 final deliveryPointProvider = NotifierProvider<DeliveryPointNotifier, DeliveryPointState>(DeliveryPointNotifier.new);
@@ -68,35 +84,48 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
     if (p == LocPermission.granted) await locate();
   }
 
-  /// Coarse fix first (instant), refined to high accuracy; labels come from reverse geocoding.
+  /// Coarse fix first (instant), refined until `checkout.locateTargetAccuracyMeters` (30 m) or
+  /// `locateTimeoutSeconds` (8 s). Labels come from reverse geocoding, which also says whether the fix is good enough
+  /// to confirm the address on its own (`autoConfirmAccuracyMeters`, 50 m) and offers a nearby saved place.
   Future<void> locate() async {
+    final ck = ref.read(configProvider).value?.obj('checkout') ?? const <String, dynamic>{};
+    final target = ck.dbl('locateTargetAccuracyMeters', 30);
+    final timeout = Duration(seconds: ck.integer('locateTimeoutSeconds', 8));
     state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: true);
-    await for (final f in _loc.fixes()) {
+    await for (final f in _loc.fixes(targetAccuracy: target, timeout: timeout)) {
       state = DeliveryPointState(permission: LocPermission.granted, point: DeliveryPoint(f.point, accuracy: f.accuracy, label: state.point?.source == PointSource.gps ? state.point?.label : null, area: state.point?.source == PointSource.gps ? state.point?.area : null), locating: !f.precise);
       if (f.precise) break;
     }
     state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: false);
     final pt = state.point;
-    if (pt != null) await _label(pt);
+    if (pt != null) await _label(pt, judge: true);
   }
 
-  Future<void> _label(DeliveryPoint pt) async {
+  Future<void> _label(DeliveryPoint pt, {bool judge = false}) async {
     try {
-      final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {'lat': pt.point.lat, 'lng': pt.point.lng});
-      if (state.point?.point == pt.point) state = DeliveryPointState(permission: state.permission, point: pt.copyWith(label: r.strN('address'), area: r.strN('area')));
+      final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {'lat': pt.point.lat, 'lng': pt.point.lng, if (judge && pt.accuracy != null) 'accuracy': pt.accuracy!.toStringAsFixed(1)});
+      if (state.point?.point != pt.point) return;
+      final confirm = !judge ? state.confirm : (r.str('confirm') == 'auto' ? LocConfirm.auto : LocConfirm.pin);
+      state = state.copyWith(point: pt.copyWith(label: r.strN('address'), area: r.strN('area')), confirm: confirm, nearSaved: judge ? r.obj('nearSaved') : null, clearNearSaved: judge && r.obj('nearSaved') == null);
     } on ApiException {
-      // Maps not configured / offline: the map pin is still exact; the label stays generic.
+      // Maps not configured / offline: the map pin is still exact; the label stays generic. Without the server's
+      // judgement a rough fix still asks for the pin.
+      if (judge && state.point?.point == pt.point) state = state.copyWith(confirm: (pt.accuracy ?? 999) <= 50 ? LocConfirm.auto : LocConfirm.pin);
     }
   }
 
+  /// The pin was checked (confirm-pin sheet) or a place was chosen: no further prompts.
+  void confirmed() => state = state.copyWith(confirm: LocConfirm.auto, clearNearSaved: true);
+
   void set(DeliveryPoint p) {
-    state = DeliveryPointState(permission: state.permission, point: p);
+    // A place chosen by the shopper (search, saved place, pin) is confirmed by definition.
+    state = DeliveryPointState(permission: state.permission, point: p, confirm: p.source == PointSource.gps ? state.confirm : LocConfirm.auto);
     if (p.label == null) _label(p);
   }
 
   void setLandmark(String v) {
     final p = state.point;
-    if (p != null) state = DeliveryPointState(permission: state.permission, point: p.copyWith(landmark: v));
+    if (p != null) state = state.copyWith(point: p.copyWith(landmark: v));
   }
 }
 

@@ -325,8 +325,13 @@ function QuoteSections({ loading, error, retry, q, choice: ch, setChoice }: { lo
   const cur = str(obj(q, 'cart'), 'currency', 'TZS');
   return (
     <div>
+      {(() => {
+        const st = obj(q, 'store');
+        const kind = list(q, 'options').find((o) => str(o, 'id') === strN(q, 'selectedOptionId'));
+        return st && strN(st, 'coverage') === 'full' && str(kind ?? {}, 'kind') !== 'pickup' ? <StoreCard store={st} /> : null;
+      })()}
       {list(q, 'problems').map((p, i) => (
-        <Problem key={i} p={p} currency={cur} />
+        <Problem key={i} p={p} q={q} currency={cur} onPick={(id) => setChoice({ optionId: id })} />
       ))}
       <Label>{t('checkout.deliveryOption')}</Label>
       <Options q={q} onPick={(id) => setChoice({ optionId: id })} />
@@ -343,13 +348,51 @@ function QuoteSections({ loading, error, retry, q, choice: ch, setChoice }: { lo
   );
 }
 
-function Problem({ p, currency }: { p: Json; currency: string }) {
+const km = (m: number) => (m / 1000).toFixed(m % 1000 === 0 ? 0 : 1);
+
+function Problem({ p, q, currency, onPick }: { p: Json; q: Json; currency: string; onPick: (id: string) => void }) {
   const t = useT();
-  const text = str(p, 'reason') === 'min_order' ? t('checkout.problem.minOrder', { amount: formatMoney(int(p, 'minOrderAmount'), currency) }) : str(p, 'reason') === 'no_delivery_option' ? t('checkout.problem.notServed') : str(p, 'message') || t('common.error.body');
+  const reason = str(p, 'reason');
+  const text =
+    reason === 'min_order' ? t('checkout.problem.minOrder', { amount: formatMoney(int(p, 'minOrderAmount'), currency) })
+    : reason === 'no_delivery_option' ? t('checkout.problem.notServed')
+    : reason === 'out_of_range' ? t('checkout.problem.outOfRange', { store: str(obj(p, 'nearestStore'), 'name'), km: km(int(obj(p, 'nearestStore'), 'radiusMeters')) })
+    : reason === 'partial_stock' ? t('checkout.problem.partialStock', { store: str(obj(p, 'store'), 'name'), items: list(p, 'missingTitles').map(String).join(', ') })
+    : str(p, 'message') || t('common.error.body');
+  // Not blocking: the shopper already switched to pickup; the note stays, quietly.
+  const blocking = p.blocking !== false;
+  const pickup = list(q, 'options').find((o) => str(o, 'kind') === 'pickup' && flag(o, 'available'));
+  const actions = blocking && (reason === 'out_of_range' || reason === 'partial_stock');
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-md bg-warning-soft p-4">
-      <Icon icon={Ic.circleAlert} size={18} className="shrink-0 text-warning" />
-      <p className="t-body-s">{text}</p>
+    <div className={cn('mb-4 rounded-md p-4', blocking ? 'bg-warning-soft' : 'bg-surface')}>
+      <div className="flex items-center gap-3">
+        <Icon icon={blocking ? Ic.circleAlert : Ic.info} size={18} className={cn('shrink-0', blocking ? 'text-warning' : 'text-muted')} />
+        <p className="t-body-s">{text}</p>
+      </div>
+      {actions && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {pickup && <SwButton label={t('checkout.choosePickup')} icon={Ic.store} variant="secondary" onPress={() => onPick(str(pickup, 'id'))} />}
+          {reason === 'out_of_range' && <SwButton label={t('checkout.changeAddress')} variant="ghost" onPress={() => void showPlacePicker()} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Delivering from Room Of Jeans · Masaki — 2.4 km away · arrives in 35–50 min", with the map's gold store dot. */
+function StoreCard({ store }: { store: Json }) {
+  const t = useT();
+  const m = int(store, 'distanceMeters') || int(store, 'straightMeters');
+  const bits = [m > 0 && t('checkout.storeDistance', { km: (m / 1000).toFixed(1) }), store.etaMinMinutes != null && t('checkout.storeEta', { min: int(store, 'etaMinMinutes'), max: int(store, 'etaMaxMinutes') })].filter(Boolean);
+  return (
+    <div className="mb-5 flex items-center gap-3" data-testid="store-card">
+      <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full text-white" style={{ background: 'var(--sw-map-office)', border: '2.5px solid var(--sw-map-ring)', boxShadow: '0 2px 6px rgba(0,0,0,.2)' }}>
+        <Icon icon={Ic.store} size={14} />
+      </span>
+      <span className="min-w-0">
+        <span className="t-title-s block">{t('checkout.deliveringFrom', { store: str(store, 'name') })}</span>
+        {bits.length > 0 && <span className="t-caption block text-muted">{bits.join(' · ')}</span>}
+      </span>
     </div>
   );
 }

@@ -1,0 +1,85 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+/**
+ * Milestone 2 — checkout names the store it delivers from (distance + ETA), and when the shopper is outside every
+ * store's delivery radius it says which store is nearest and offers pickup. The signed-in calls and the quote are
+ * served from the app's fixtures; everything else reads the live API.
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+const fx = (name: string) => JSON.parse(readFileSync(resolve(here, '../../mobile/test/fixtures', `${name}.json`), 'utf8'));
+const shots = resolve(here, '../../../docs/screenshots/web');
+
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+type Q = Record<string, unknown> & { options: { id: string; kind: string; available: boolean }[] };
+
+async function stub(page: Page, { outOfRange = false } = {}) {
+  const quotes: Record<string, unknown>[] = [];
+  await page.addInitScript((user) => {
+    localStorage.setItem('sw.refresh', 'e2e');
+    localStorage.setItem('sw.access', 'e2e');
+    localStorage.setItem('sw.user', user);
+    for (const k of ['sw.welcomed', 'sw.categoriesHintSeen', 'sw.categoriesOpened', 'sw.heroPeeked']) localStorage.setItem(k, '1');
+  }, JSON.stringify(fx('me')));
+  const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
+    if (path === '/cart') return json(route, fx('cart'));
+    if (path === '/me') return json(route, fx('me'));
+    if (path.startsWith('/me/') || path.startsWith('/notifications')) return json(route, path.endsWith('unread-count') ? { unread: 0 } : { items: [], saved: [], recent: [] });
+    if (path === '/wishlist') return json(route, { boards: [], productIds: [] });
+    if (path.startsWith('/auth/')) return json(route, {});
+    if (path === '/checkout/quote') {
+      const body = (req.postDataJSON() ?? {}) as Record<string, unknown>;
+      quotes.push(body);
+      const q = fx('checkout_quote') as Q;
+      if (body.deliveryOptionId) q.selectedOptionId = body.deliveryOptionId;
+      if (outOfRange) {
+        q.options = q.options.map((o) => (o.kind === 'pickup' ? o : { ...o, available: false, reason: 'out_of_range' }));
+        q.store = null; // as the server: no store covers this point
+        const pickup = q.selectedOptionId === 'pickup';
+        if (!pickup) q.selectedOptionId = null;
+        q.problems = [{ reason: 'out_of_range', blocking: !pickup, nearestStore: { name: 'Room Of Jeans · Mbezi Beach', radiusMeters: 15000, distanceMeters: 21000 }, pickupAvailable: true }];
+        q.canPlace = pickup;
+      }
+      return json(route, q);
+    }
+    const headers = { ...req.headers() };
+    delete headers.authorization;
+    if (path === '/config/public') {
+      const c = await (await route.fetch({ headers })).json();
+      return json(route, { ...c, checkout: { ...c.checkout, locationMode: 'manual' } });
+    }
+    return route.continue({ headers });
+  });
+  return { quotes };
+}
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`names the store it delivers from (${theme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await stub(page);
+    await page.goto('/checkout?nosplash=1');
+    const card = page.getByTestId('store-card');
+    await expect(card).toContainText('Delivering from Room Of Jeans · Mlimani City', { timeout: 30_000 });
+    await expect(card).toContainText('2.7 km away · arrives in 35–50 min');
+    await page.screenshot({ path: `${shots}/checkout-store-390-${theme}.png` });
+  });
+}
+
+test('out of range: names the nearest store and offers pickup', async ({ page }) => {
+  const { quotes } = await stub(page, { outOfRange: true });
+  await page.goto('/checkout?nosplash=1');
+  await expect(page.getByText("You're outside our delivery area. The nearest store, Room Of Jeans · Mbezi Beach, delivers within 15 km.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('store-card')).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/checkout-out-of-range-390-light.png` });
+  await page.getByRole('button', { name: 'Pick up instead' }).click();
+  await expect.poll(() => quotes.at(-1)?.deliveryOptionId).toBe('pickup');
+  await expect(page.getByRole('button', { name: 'Pick up instead' })).toHaveCount(0);
+});

@@ -34,20 +34,59 @@ class LocationService {
     return _map(await Geolocator.requestPermission());
   }
 
-  /// Emits the last-known position at once (coarse), then a fresh high-accuracy fix.
-  Stream<LocFix> fixes() async* {
+  /// Emits the last-known position at once (coarse), then refines with high-accuracy fixes until one is within
+  /// [targetAccuracy] metres or [timeout] passes (checkout: 30 m / 8 s from Settings). The last fix is `precise`.
+  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) async* {
     if (_testing) {
       yield testFix;
       return;
     }
     final last = await Geolocator.getLastKnownPosition();
     if (last != null) yield _fix(last, precise: false);
-    try {
-      final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.best, timeLimit: Duration(seconds: 12)));
-      yield _fix(p, precise: true);
-    } on TimeoutException {
-      // Keep the coarse fix; the UI shows its accuracy.
+    final raw = Geolocator.getPositionStream(locationSettings: const LocationSettings(accuracy: LocationAccuracy.best)).map((p) => _fix(p, precise: false));
+    yield* refine(raw, targetAccuracy: targetAccuracy, timeout: timeout);
+  }
+
+  /// Passes improving fixes through and ends with the best one marked `precise`: as soon as a fix is within
+  /// [targetAccuracy], or when [timeout] passes (or the source ends / fails). Never emits a worse fix after a better one.
+  static Stream<LocFix> refine(Stream<LocFix> raw, {required double targetAccuracy, required Duration timeout}) {
+    late final StreamController<LocFix> out;
+    StreamSubscription<LocFix>? sub;
+    Timer? timer;
+    LocFix? best;
+    var done = false;
+    double acc(LocFix f) => f.accuracy ?? double.infinity;
+    void finish() {
+      if (done) return;
+      done = true;
+      timer?.cancel();
+      sub?.cancel();
+      final b = best;
+      if (b != null) out.add(LocFix(b.point, accuracy: b.accuracy, heading: b.heading, speed: b.speed, precise: true));
+      out.close();
     }
+
+    out = StreamController<LocFix>(
+      onListen: () {
+        timer = Timer(timeout, finish);
+        sub = raw.listen(
+          (f) {
+            if (best != null && acc(f) > acc(best!)) return;
+            best = f;
+            if (acc(f) <= targetAccuracy) return finish();
+            out.add(f);
+          },
+          onError: (Object _) => finish(),
+          onDone: finish,
+        );
+      },
+      onCancel: () {
+        done = true;
+        timer?.cancel();
+        sub?.cancel();
+      },
+    );
+    return out.stream;
   }
 
   /// Rider Mode: updates every ~10 m moved (or every few seconds via the OS), as an Android

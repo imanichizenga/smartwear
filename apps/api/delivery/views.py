@@ -18,6 +18,7 @@ from core import settings_service
 from core.audit import audit
 from core.crypto import decrypt_secret, encrypt_secret
 from core.exceptions import ApiError
+from core.integrations import maps
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
 from inventory.models import InventoryLevel, StockMovement, StockTransfer, Store
@@ -526,7 +527,8 @@ class AdminZoneView(APIView):
 
 
 def store_out(s: Store) -> dict:
-    return {"id": str(s.id), "code": s.code, "name": s.name, "kind": s.kind, "address": s.address, "area": s.area or None, "city": s.city, "location": {"lat": s.location.y, "lng": s.location.x}, "phone": s.phone or None, "email": s.email or None, "hours": s.hours, "serviceableRadiusMeters": s.serviceable_radius_m, "fulfilsDelivery": s.fulfils_delivery, "allowsPickup": s.allows_pickup, "isActive": s.is_active}
+    return {"id": str(s.id), "code": s.code, "name": s.name, "kind": s.kind, "address": s.address, "area": s.area or None, "city": s.city, "location": {"lat": s.location.y, "lng": s.location.x}, "phone": s.phone or None, "email": s.email or None, "hours": s.hours, "serviceableRadiusMeters": s.serviceable_radius_m, "fulfilsDelivery": s.fulfils_delivery, "allowsPickup": s.allows_pickup, "isActive": s.is_active,
+            "registration": {"accuracyMeters": round(s.registered_accuracy_m, 1), "at": s.registered_at.isoformat() if s.registered_at else None, "by": s.registered_by.name if s.registered_by_id and s.registered_by else None} if s.registered_accuracy_m is not None else None}
 
 
 class AdminStoresView(APIView):
@@ -534,11 +536,11 @@ class AdminStoresView(APIView):
         return [AdminPerm("inventory.view")()] if self.request.method == "GET" else [AdminPerm("stores.manage")()]
 
     def get(self, request):
-        return Response({"items": [store_out(s) for s in Store.objects.all()]})
+        return Response({"items": [store_out(s) for s in Store.objects.select_related("registered_by")]})
 
     def post(self, request):
         s = Store()
-        _apply_store(s, request.data or {})
+        _apply_store(s, request.data or {}, admin=request.user.admin)
         audit("store.create", "store", s.id, request=request, after=store_out(s))
         return Response(store_out(s), status=201)
 
@@ -551,12 +553,14 @@ class AdminStoreView(APIView):
         if s is None:
             raise ApiError.not_found("Store")
         before = store_out(s)
-        _apply_store(s, request.data or {})
+        _apply_store(s, request.data or {}, admin=request.user.admin)
         audit("store.update", "store", s.id, request=request, before=before, after=store_out(s))
         return Response(store_out(s))
 
 
-def _apply_store(s: Store, d: dict) -> None:
+def _apply_store(s: Store, d: dict, *, admin=None) -> None:
+    """`registration: {accuracyMeters}` with a location = the pin came from the browser's GPS on site ("Register
+    this location"); moving the pin by hand clears the on-site registration."""
     from slugify import slugify
 
     if "name" in d or not s.name:
@@ -571,7 +575,18 @@ def _apply_store(s: Store, d: dict) -> None:
         s.code = code
     if "location" in d or s.location is None:
         loc = d.get("location") or {}
+        before = s.location
         s.location = Point(_f(loc.get("lng"), "location.lng"), _f(loc.get("lat"), "location.lat"), srid=4326)
+        reg = d.get("registration")
+        if isinstance(reg, dict) and reg.get("accuracyMeters") is not None:
+            acc = _f(reg.get("accuracyMeters"), "registration.accuracyMeters")
+            if not 0 <= acc <= 5000:
+                raise ApiError.bad_request("GPS accuracy looks wrong — try Register this location again", details={"field": "registration.accuracyMeters"})
+            s.registered_accuracy_m, s.registered_at, s.registered_by = acc, timezone.now(), admin
+        elif before is None or maps.haversine_m((before.y, before.x), (s.location.y, s.location.x)) > 1:
+            s.registered_accuracy_m, s.registered_at, s.registered_by = None, None, None  # moved by hand
+    if "serviceableRadiusMeters" in d and d["serviceableRadiusMeters"] is not None and not 200 <= int(d["serviceableRadiusMeters"]) <= 100_000:
+        raise ApiError.bad_request("Delivery radius must be between 200 m and 100 km", details={"field": "serviceableRadiusMeters"})
     for k, f in (("kind", "kind"), ("address", "address"), ("area", "area"), ("city", "city"), ("phone", "phone"), ("email", "email"), ("hours", "hours"), ("serviceableRadiusMeters", "serviceable_radius_m"), ("fulfilsDelivery", "fulfils_delivery"), ("allowsPickup", "allows_pickup"), ("isActive", "is_active")):
         if k in d:
             setattr(s, f, d[k] if d[k] is not None else "")

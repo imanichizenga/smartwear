@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MapPin, Plus, Save, Store as StoreIcon } from 'lucide-react';
+import { BadgeCheck, MapPin, Plus, Save, Store as StoreIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import { LiveMap, type MapMarker } from '@/components/maps/live-map';
+import { LiveMap, type MapMarker, type MapZone } from '@/components/maps/live-map';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -12,8 +12,10 @@ import { Card, Chip, EmptyState, PageHeader, Switch } from '@/components/ui/prim
 import { api, ApiError } from '@/lib/api';
 import { useCan } from '@/lib/admin-context';
 import { cn } from '@/lib/cn';
-import type { LatLng } from '@/lib/geo';
+import { circlePolygon, type LatLng } from '@/lib/geo';
+import { GOOD_ACCURACY_M, RegisterLocation, type GpsFix } from './register-location';
 
+type Hours = Record<string, [string, string][]>;
 interface StoreRow {
   id: string;
   code: string;
@@ -25,13 +27,18 @@ interface StoreRow {
   location: LatLng;
   phone: string | null;
   email: string | null;
-  hours: Record<string, unknown>;
+  hours: Hours;
   serviceableRadiusMeters: number;
   fulfilsDelivery: boolean;
   allowsPickup: boolean;
   isActive: boolean;
+  registration: { accuracyMeters: number; at: string | null; by: string | null } | null;
 }
-type Draft = Partial<StoreRow> & { location?: LatLng };
+type Draft = Partial<Omit<StoreRow, 'registration'>> & { location?: LatLng; registration?: { accuracyMeters: number } | null };
+
+const GOLD = 'var(--sw-map-office)';
+const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']] as const;
+const DEFAULT_HOURS: Hours = { mon: [['09:00', '20:00']], tue: [['09:00', '20:00']], wed: [['09:00', '20:00']], thu: [['09:00', '20:00']], fri: [['09:00', '20:00']], sat: [['09:00', '20:00']], sun: [['10:00', '18:00']] };
 
 export function StoresWorkspace() {
   const qc = useQueryClient();
@@ -41,12 +48,15 @@ export function StoresWorkspace() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const items = data?.items ?? [];
 
-  const markers: MapMarker[] = items.map((s) => ({ id: s.id, kind: 'store', position: s.location, label: s.name, selected: sel === s.id, dimmed: !s.isActive, onClick: () => setSel(s.id) }));
+  const markers: MapMarker[] = items.map((s) => ({ id: s.id, kind: 'store', position: s.location, label: sel === s.id ? s.name : undefined, selected: sel === s.id, dimmed: !s.isActive, onClick: () => setSel(s.id) }));
+  // Every delivering store's radius, so gaps in coverage are visible at a glance.
+  const radii: MapZone[] = items.filter((s) => s.isActive && s.fulfilsDelivery && s.kind === 'store').map((s) => ({ id: `r-${s.id}`, name: '', polygon: circlePolygon(s.location, s.serviceableRadiusMeters), color: GOLD }));
   const save = async () => {
     if (!draft) return;
     try {
-      if (draft.id) await api(`/admin/stores/${draft.id}`, { method: 'PATCH', body: draft });
-      else await api('/admin/stores', { body: { city: 'Dar es Salaam', kind: 'store', fulfilsDelivery: true, allowsPickup: true, ...draft } });
+      const body = { ...draft, registration: draft.registration ?? undefined };
+      if (draft.id) await api(`/admin/stores/${draft.id}`, { method: 'PATCH', body });
+      else await api('/admin/stores', { body: { city: 'Dar es Salaam', kind: 'store', fulfilsDelivery: true, allowsPickup: true, ...body } });
       toast.success(`${draft.name} saved`);
       setDraft(null);
       await qc.invalidateQueries({ queryKey: ['stores'] });
@@ -59,12 +69,12 @@ export function StoresWorkspace() {
     <>
       <PageHeader
         title="Stores & offices"
-        description="Every location that holds stock or hands over orders. Shown as blue pins to riders and customers; delivery fees are measured from the nearest store with the items."
-        actions={canManage && <Button icon={<Plus strokeWidth={1.5} />} onClick={() => setDraft({ name: '', address: '', serviceableRadiusMeters: 15000, isActive: true, fulfilsDelivery: true, allowsPickup: true })}>Add location</Button>}
+        description="Every location that holds stock or hands over orders. Customers get their order from the nearest store that has the items and delivers to them; the gold rings show how far each store delivers."
+        actions={canManage && <Button icon={<Plus strokeWidth={1.5} />} onClick={() => setDraft({ name: '', address: '', kind: 'store', hours: DEFAULT_HOURS, serviceableRadiusMeters: 15000, isActive: true, fulfilsDelivery: true, allowsPickup: true })}>Add location</Button>}
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <Card className="overflow-hidden">
-          <LiveMap className="h-[520px]" markers={markers} fitKey={String(items.length)} />
+          <LiveMap className="h-[520px]" markers={markers} zones={radii} fitKey={String(items.length)} />
         </Card>
         <Card>
           {items.length === 0 ? (
@@ -83,8 +93,15 @@ export function StoresWorkspace() {
                         {s.allowsPickup && <Chip>Pickup</Chip>}
                         <Chip>{(s.serviceableRadiusMeters / 1000).toFixed(0)} km</Chip>
                       </div>
+                      {s.registration ? (
+                        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-success">
+                          <BadgeCheck className="size-3.5" strokeWidth={1.75} /> Registered on site ±{Math.round(s.registration.accuracyMeters)} m{s.registration.at ? ` · ${new Date(s.registration.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}{s.registration.by ? ` · ${s.registration.by}` : ''}
+                        </p>
+                      ) : (
+                        <p className="mt-1.5 text-[11px] text-subtle">Pin set by hand</p>
+                      )}
                     </div>
-                    {canManage && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDraft(s); }} onKeyDown={(e) => e.key === 'Enter' && setDraft(s)} className="text-xs font-semibold text-muted hover:text-ink">Edit</span>}
+                    {canManage && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDraft({ ...s, registration: undefined }); }} onKeyDown={(e) => e.key === 'Enter' && setDraft({ ...s, registration: undefined })} className="text-xs font-semibold text-muted hover:text-ink">Edit</span>}
                   </button>
                 </li>
               ))}
@@ -92,44 +109,109 @@ export function StoresWorkspace() {
           )}
         </Card>
       </div>
-      {draft && (
-        <Dialog open onOpenChange={(v) => !v && setDraft(null)} size="lg" title={draft.id ? `Edit ${draft.name}` : 'Add a location'} description="Click the map to drop the pin exactly where riders collect orders."
-          footer={<><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><ActionButton icon={<Save strokeWidth={1.5} />} onAction={save} disabled={!draft.location || !draft.name || !draft.address}>Save location</ActionButton></>}>
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="flex flex-col gap-4">
-              <Field label="Name">{(id) => <Input id={id} value={draft.name ?? ''} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Room Of Jeans · Masaki" />}</Field>
-              <Field label="Address">{(id) => <Input id={id} value={draft.address ?? ''} onChange={(e) => setDraft({ ...draft, address: e.target.value })} placeholder="Haile Selassie Rd, Masaki" />}</Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Area" optional>{(id) => <Input id={id} value={draft.area ?? ''} onChange={(e) => setDraft({ ...draft, area: e.target.value })} placeholder="Masaki" />}</Field>
-                <Field label="Type">
-                  {(id) => (
-                    <Select id={id} value={draft.kind ?? 'store'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
-                      <option value="store">Store</option>
-                      <option value="warehouse">Warehouse</option>
-                      <option value="office">Office</option>
-                    </Select>
-                  )}
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Phone" optional>{(id) => <Input id={id} value={draft.phone ?? ''} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} />}</Field>
-                <Field label="Delivers within" help="kilometres">{(id) => <Input id={id} inputMode="numeric" value={String((draft.serviceableRadiusMeters ?? 15000) / 1000)} onChange={(e) => setDraft({ ...draft, serviceableRadiusMeters: (parseFloat(e.target.value) || 0) * 1000 })} />}</Field>
-              </div>
-              <div className="flex flex-col gap-3 rounded-md border border-hairline p-3 text-[13px]">
-                {([['fulfilsDelivery', 'Ships deliveries'], ['allowsPickup', 'Customers can collect here'], ['isActive', 'Active']] as const).map(([k, l]) => (
-                  <label key={k} className="flex items-center justify-between gap-3 font-semibold">{l}<Switch checked={!!draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v })} label={l} /></label>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-col gap-2">
-              <div className="overflow-hidden rounded-md border border-hairline">
-                <LiveMap className="h-[340px]" markers={draft.location ? [{ id: 'pin', kind: 'store', position: draft.location, label: draft.name || 'New location' }] : []} fitKey={draft.id ?? 'new'} onMapClick={(p) => setDraft({ ...draft, location: p })} />
-              </div>
-              <p className="flex items-center gap-1.5 text-xs text-muted tabular"><MapPin className="size-3.5" strokeWidth={1.5} /> {draft.location ? `${draft.location.lat.toFixed(5)}, ${draft.location.lng.toFixed(5)}` : 'No pin yet — click the map'}</p>
-            </div>
-          </div>
-        </Dialog>
-      )}
+      {draft && <StoreDialog draft={draft} setDraft={setDraft} onSave={save} />}
     </>
+  );
+}
+
+function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: Draft | null) => void; onSave: () => Promise<void> }) {
+  const [fix, setFix] = useState<GpsFix | null>(null);
+  const reg = draft.registration;
+  const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+
+  const applyFix = async (f: GpsFix) => {
+    const next: Draft = { ...draft, location: { lat: f.lat, lng: f.lng }, registration: { accuracyMeters: f.accuracy } };
+    setDraft(next);
+    // Pre-fill the address from the maps provider (only empty fields; the admin's text always wins).
+    try {
+      const r = await api<{ address?: string; area?: string }>('/maps/reverse', { query: { lat: f.lat, lng: f.lng } });
+      setDraft({ ...next, address: next.address || r.address || '', area: next.area || r.area || null });
+    } catch {
+      /* the pin is what matters */
+    }
+  };
+
+  const ring = fix ?? (draft.location && reg ? { ...draft.location, accuracy: reg.accuracyMeters } : null);
+  const zones: MapZone[] = ring ? [{ id: 'acc', name: '', polygon: circlePolygon(ring, Math.max(ring.accuracy, 3)), color: ring.accuracy <= GOOD_ACCURACY_M ? 'var(--sw-success)' : 'var(--sw-warning)' }] : [];
+  const markers: MapMarker[] = [
+    ...(fix ? [{ id: 'gps', kind: 'client' as const, position: fix, label: 'You' }] : []),
+    ...(draft.location ? [{ id: 'pin', kind: 'store' as const, position: draft.location, label: draft.name || 'New location', onDragEnd: (p: LatLng) => set({ location: p }) }] : []),
+  ];
+  const hours = draft.hours ?? DEFAULT_HOURS;
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && setDraft(null)}
+      size="lg"
+      title={draft.id ? `Edit ${draft.name}` : 'Add a location'}
+      description="Register the shop’s exact spot from inside it, or click the map and drag the pin to where riders collect orders."
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
+          <ActionButton icon={<Save strokeWidth={1.5} />} onAction={onSave} disabled={!draft.location || !draft.name || !draft.address}>Save location</ActionButton>
+        </>
+      }
+    >
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          <Field label="Store name" help="Shown to customers: “Delivering from …”">{(id) => <Input id={id} value={draft.name ?? ''} onChange={(e) => set({ name: e.target.value })} placeholder="Room Of Jeans · Masaki" />}</Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Code" optional help={draft.id ? 'Fixed once created' : 'Short id for reports'}>{(id) => <Input id={id} value={draft.code ?? ''} disabled={!!draft.id} onChange={(e) => set({ code: e.target.value })} placeholder="masaki" />}</Field>
+            <Field label="Type">
+              {(id) => (
+                <Select id={id} value={draft.kind ?? 'store'} onChange={(e) => set({ kind: e.target.value })}>
+                  <option value="store">Store</option>
+                  <option value="warehouse">Warehouse</option>
+                  <option value="office">Office</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+          <Field label="Address">{(id) => <Input id={id} value={draft.address ?? ''} onChange={(e) => set({ address: e.target.value })} placeholder="Haile Selassie Rd, Masaki" />}</Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Area" optional>{(id) => <Input id={id} value={draft.area ?? ''} onChange={(e) => set({ area: e.target.value })} placeholder="Masaki" />}</Field>
+            <Field label="Phone" optional>{(id) => <Input id={id} value={draft.phone ?? ''} onChange={(e) => set({ phone: e.target.value })} placeholder="+255 7…" />}</Field>
+          </div>
+          <Field label="Delivers within" help="kilometres from the store">{(id) => <Input id={id} inputMode="decimal" value={String((draft.serviceableRadiusMeters ?? 15000) / 1000)} onChange={(e) => set({ serviceableRadiusMeters: Math.round((parseFloat(e.target.value) || 0) * 1000) })} />}</Field>
+          <div className="flex flex-col gap-3 rounded-md border border-hairline p-3 text-[13px]">
+            {([['fulfilsDelivery', 'Delivers to customers'], ['allowsPickup', 'Customers can collect here'], ['isActive', 'Active']] as const).map(([k, l]) => (
+              <label key={k} className="flex items-center justify-between gap-3 font-semibold">{l}<Switch checked={!!draft[k]} onCheckedChange={(v) => set({ [k]: v })} label={l} /></label>
+            ))}
+          </div>
+          <HoursEditor hours={hours} onChange={(h) => set({ hours: h })} />
+        </div>
+        <div className="flex flex-col gap-3">
+          <RegisterLocation onFix={setFix} onUse={(f) => void applyFix(f)} used={!!reg} />
+          <div className="overflow-hidden rounded-md border border-hairline">
+            <LiveMap className="h-[340px]" markers={markers} zones={zones} fitKey={`${draft.id ?? 'new'}:${reg?.accuracyMeters ?? ''}:${fix ? 'gps' : ''}`} onMapClick={(p) => set({ location: p })} />
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-muted tabular">
+            <MapPin className="size-3.5" strokeWidth={1.5} />
+            {draft.location ? `${draft.location.lat.toFixed(5)}, ${draft.location.lng.toFixed(5)}` : 'No pin yet — register or click the map'}
+            {reg && <span className="ml-auto text-success">GPS ±{Math.round(reg.accuracyMeters)} m</span>}
+          </p>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function HoursEditor({ hours, onChange }: { hours: Hours; onChange: (h: Hours) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-1.5 rounded-md border border-hairline p-3">
+      <legend className="px-1 text-[13px] font-semibold">Opening hours</legend>
+      {DAYS.map(([d, label]) => {
+        const slot = hours[d]?.[0];
+        return (
+          <div key={d} className="grid grid-cols-[40px_1fr_1fr_auto] items-center gap-2 text-[13px]">
+            <span className="font-semibold">{label}</span>
+            <Input aria-label={`${label} opens`} type="time" value={slot?.[0] ?? ''} disabled={!slot} onChange={(e) => onChange({ ...hours, [d]: [[e.target.value, slot?.[1] ?? '20:00']] })} className="h-8" />
+            <Input aria-label={`${label} closes`} type="time" value={slot?.[1] ?? ''} disabled={!slot} onChange={(e) => onChange({ ...hours, [d]: [[slot?.[0] ?? '09:00', e.target.value]] })} className="h-8" />
+            <Switch checked={!!slot} onCheckedChange={(v) => onChange({ ...hours, [d]: v ? [['09:00', '20:00']] : [] })} label={`${label} open`} />
+          </div>
+        );
+      })}
+    </fieldset>
   );
 }

@@ -141,6 +141,11 @@ export const CheckoutSchema = z.object({
   showDeliveryEstimateOnPdp: z.boolean().default(true),
   /** Where shoppers can type a promo code: nowhere (codes arrive by link), the Bag, or Checkout's summary. */
   promoCodeEntry: z.enum(['hidden', 'bag', 'checkout']).default('hidden'),
+  /** Map mode: auto-confirm the address at this GPS accuracy or better; else the confirm-pin sheet. */
+  autoConfirmAccuracyMeters: z.number().int().min(5).max(500).default(50),
+  locateTargetAccuracyMeters: z.number().int().min(5).max(200).default(30),
+  locateTimeoutSeconds: z.number().int().min(2).max(30).default(8),
+  savedPlaceNearMeters: z.number().int().min(0).max(2000).default(150),
 });
 
 export const BrandingSchema = z.object({
@@ -315,7 +320,7 @@ export const SECRET_FIELDS: Record<SettingsGroupKey, string[]> = {
 export const PUBLIC_CONFIG_PICK = {
   branding: ['storeName', 'tagline', 'taglineSw', 'supportPhone', 'supportEmail', 'supportWhatsApp', 'accentLight', 'accentDark', 'logoMediaId', 'welcomeVideoMediaId', 'welcomeImageMediaId', 'appDownloadLink'],
   features: '*',
-  checkout: ['extraFields', 'slideToConfirm', 'allowGuestCheckout', 'minOrderAmount', 'showDeliveryEstimateOnPdp', 'promoCodeEntry'],
+  checkout: ['extraFields', 'slideToConfirm', 'allowGuestCheckout', 'minOrderAmount', 'showDeliveryEstimateOnPdp', 'promoCodeEntry', 'autoConfirmAccuracyMeters', 'locateTargetAccuracyMeters', 'locateTimeoutSeconds', 'savedPlaceNearMeters'],
   localization: '*',
   auth: ['googleWebClientId', 'googleIosClientId', 'googleAndroidClientId', 'otpLength', 'otpResendCooldownSeconds', 'requirePhoneForCheckout', 'defaultCountry', 'defaultDialCode'],
   'maps.google': ['mapStyleLight', 'mapStyleDark', 'regionCode', 'provider'],

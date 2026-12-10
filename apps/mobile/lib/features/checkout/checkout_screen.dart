@@ -32,6 +32,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _idem = 'co-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1 << 32)}';
   bool _placing = false;
 
+  /// The confirm-pin sheet opens at most once per checkout, for a rough GPS fix.
+  bool _pinPrompted = false;
+
+  Future<void> _promptPin(DeliveryPointState d) async {
+    if (_pinPrompted || d.point == null || d.point!.source != PointSource.gps) return;
+    _pinPrompted = true;
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => SetOnMapScreen(accuracy: d.point!.accuracy)));
+    if (ok != true && mounted) ref.read(deliveryPointProvider.notifier).confirmed();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -123,6 +133,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
+  static String? _selectedKind(Json q) {
+    final id = q.strN('selectedOptionId');
+    for (final o in q.list('options')) {
+      if (o.str('id') == id) return o.strN('kind');
+    }
+    return null;
+  }
+
   /// Everything priced by the quote — the same in both location modes.
   List<Widget> _quoteSections(AsyncValue<Json?> quote, Json? q) {
     final s = ref.s;
@@ -132,8 +150,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       return [LoadError(error: quote.error!, onRetry: () => ref.invalidate(quoteProvider))];
     }
     if (q == null) return const [];
+    final nearSaved = ref.watch(deliveryPointProvider.select((d) => d.nearSaved));
     return [
-      for (final p in q.list('problems')) _Problem(p: p, currency: q.obj('cart')?.str('currency', 'TZS') ?? 'TZS'),
+      if (nearSaved != null) _NearSaved(place: nearSaved),
+      if (q.obj('store') != null && q.obj('store')!.strN('coverage') == 'full' && _selectedKind(q) != 'pickup') _StoreCard(store: q.obj('store')!),
+      for (final p in q.list('problems')) _Problem(p: p, q: q, currency: q.obj('cart')?.str('currency', 'TZS') ?? 'TZS'),
       _Section(s('checkout.deliveryOption')),
       _OptionCards(q: q),
       const SizedBox(height: SwSpace.s6),
@@ -196,6 +217,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final cfg = cfgAsync.value!;
     if (cfg.manualLocation) return _buildManual(cfg);
     final dps = ref.watch(deliveryPointProvider);
+    // A rough fix: open the confirm-pin sheet once (after this frame, whenever the judgement arrived).
+    if (dps.confirm == LocConfirm.pin && !_pinPrompted && !dps.locating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _promptPin(ref.read(deliveryPointProvider));
+      });
+    }
     final quote = ref.watch(quoteProvider);
     final q = quote.value;
     final mapH = math.min(360.0, MediaQuery.sizeOf(context).height * 0.42);
@@ -577,14 +604,15 @@ class _DeliverToCard extends ConsumerWidget {
     final c = context.sw;
     final p = dps.point!;
     final title = p.area ?? (p.source == PointSource.gps ? s('checkout.currentLocation') : (p.label ?? s('checkout.currentLocation')));
+    final auto = p.source == PointSource.gps && dps.confirm == LocConfirm.auto && !dps.locating;
     final sub = [
-      if (p.source == PointSource.gps && p.area != null) s('checkout.currentLocation'),
+      if (p.source == PointSource.gps && p.area != null && !auto) s('checkout.currentLocation'),
       if (p.label != null && p.label != title) p.label!,
       if (p.landmark != null) '“${p.landmark}”',
     ].join(' · ');
     return PressableLink(
       onTap: () => showPlacePicker(context),
-      semanticLabel: '${s('checkout.deliverTo')} $title. ${s('checkout.change')}',
+      semanticLabel: '${s('checkout.deliverTo')} $title. ${s('checkout.edit')}',
       loaderOverlay: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(SwSpace.s4, SwSpace.s3, SwSpace.s3, SwSpace.s3),
@@ -624,7 +652,16 @@ class _DeliverToCard extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  if (dps.locating || (p.accuracy != null && p.accuracy! > 40))
+                  if (auto)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(children: [
+                        Icon(Ic.circleCheck, size: 13, color: c.success),
+                        const SizedBox(width: 4),
+                        Flexible(child: Text(s('checkout.autoConfirmed'), style: context.type.caption.copyWith(color: c.success), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      ]),
+                    )
+                  else if (dps.locating || (p.accuracy != null && p.accuracy! > 40))
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Row(
@@ -638,7 +675,7 @@ class _DeliverToCard extends ConsumerWidget {
               ),
             ),
             Text(
-              s('checkout.change'),
+              s('checkout.edit'),
               style: context.type.titleS.copyWith(decoration: TextDecoration.underline, decorationColor: c.hairline),
             ),
           ],
@@ -648,9 +685,9 @@ class _DeliverToCard extends ConsumerWidget {
   }
 }
 
-class _Problem extends StatelessWidget {
-  const _Problem({required this.p, this.currency = 'TZS'});
-  final Json p;
+class _Problem extends ConsumerWidget {
+  const _Problem({required this.p, required this.q, this.currency = 'TZS'});
+  final Json p, q;
   final String currency;
 
   /// Known reasons get a clear, translated sentence; anything else shows the server's message.
@@ -659,23 +696,120 @@ class _Problem extends StatelessWidget {
     return switch (p.str('reason')) {
       'min_order' => s('checkout.problem.minOrder', {'amount': formatMoney(p.integer('minOrderAmount'), currency)}),
       'no_delivery_option' => s('checkout.problem.notServed'),
+      'out_of_range' => s('checkout.problem.outOfRange', {'store': p.obj('nearestStore')?.str('name') ?? '', 'km': _km(p.obj('nearestStore')?.integer('radiusMeters') ?? 0)}),
+      'partial_stock' => s('checkout.problem.partialStock', {'store': p.obj('store')?.str('name') ?? '', 'items': p.list('missingTitles').map((e) => '$e').join(', ')}),
       _ => p.str('message', s('common.error.body')),
     };
   }
 
+  static String _km(int m) => (m / 1000).toStringAsFixed(m % 1000 == 0 ? 0 : 1);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.sw;
+    final s = ref.s;
+    final reason = p.str('reason');
+    final delivery = reason == 'out_of_range' || reason == 'partial_stock';
+    // Not blocking = the shopper already moved to pickup; the note stays, quietly.
+    final blocking = p['blocking'] != false;
+    String? pickupId;
+    for (final o in q.list('options')) {
+      if (o.str('kind') == 'pickup' && o.flag('available')) pickupId = o.str('id');
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: SwSpace.s4),
       padding: const EdgeInsets.all(SwSpace.s4),
-      decoration: BoxDecoration(color: c.warningSoft, borderRadius: BorderRadius.circular(SwRadius.md)),
-      child: Row(
-        children: [
-          Icon(Ic.circleAlert, size: 18, color: c.warning),
-          const SizedBox(width: SwSpace.s3),
-          Expanded(child: Text(_text(context), style: context.type.bodyS)),
+      decoration: BoxDecoration(color: blocking ? c.warningSoft : c.surface, borderRadius: BorderRadius.circular(SwRadius.md)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(blocking ? Ic.circleAlert : Ic.info, size: 18, color: blocking ? c.warning : c.muted),
+            const SizedBox(width: SwSpace.s3),
+            Expanded(child: Text(_text(context), style: context.type.bodyS)),
+          ],
+        ),
+        if (delivery && blocking) ...[
+          const SizedBox(height: SwSpace.s3),
+          Wrap(spacing: SwSpace.s2, runSpacing: SwSpace.s2, children: [
+            if (pickupId != null) SwButton(label: s('checkout.choosePickup'), icon: Ic.store, variant: SwButtonVariant.secondary, onPressed: () => ref.read(checkoutChoiceProvider.notifier).option(pickupId!)),
+            if (reason == 'out_of_range') SwButton(label: s('checkout.changeAddress'), variant: SwButtonVariant.ghost, onPressed: () => showPlacePicker(context)),
+          ]),
         ],
+      ]),
+    );
+  }
+}
+
+/// "Delivering from Room Of Jeans · Masaki — 2.4 km away · arrives in 35–50 min": the nearest store that has
+/// everything and delivers here, with a gold store dot like on the map.
+class _StoreCard extends ConsumerWidget {
+  const _StoreCard({required this.store});
+  final Json store;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    final m = store.integer('distanceMeters', store.integer('straightMeters'));
+    final bits = [
+      if (m > 0) s('checkout.storeDistance', {'km': (m / 1000).toStringAsFixed(1)}),
+      if (store['etaMinMinutes'] != null) s('checkout.storeEta', {'min': store.integer('etaMinMinutes'), 'max': store.integer('etaMaxMinutes')}),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SwSpace.s5),
+      child: Semantics(
+        container: true,
+        child: Row(children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.mapOffice, border: Border.all(color: c.mapRing, width: 2.5), boxShadow: [BoxShadow(color: c.ink.withValues(alpha: 0.2), blurRadius: 6, offset: const Offset(0, 2))]),
+            child: const Icon(Ic.store, size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: SwSpace.s3),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s('checkout.deliveringFrom', {'store': store.str('name')}), style: context.type.titleS, maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (bits.isNotEmpty) Text(bits.join(' · '), style: context.type.caption.copyWith(color: c.muted)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A saved Home/Work right next to the GPS fix: one tap uses it (its pin and landmark are known to be right).
+class _NearSaved extends ConsumerWidget {
+  const _NearSaved({required this.place});
+  final Json place;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    final kind = place.str('kind');
+    final label = kind == 'home' ? s('places.home') : kind == 'work' ? s('places.work') : place.str('label', place.str('address'));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SwSpace.s4),
+      child: PressableLink(
+        haptic: true,
+        loaderOverlay: false,
+        semanticLabel: s('checkout.useSaved', {'label': label, 'meters': place.integer('distanceMeters')}),
+        onTap: () {
+          final at = LatLngD.fromJson(place['location']);
+          if (at == null) return;
+          ref.read(deliveryPointProvider.notifier).set(DeliveryPoint(at, label: place.str('address'), area: place.strN('area') ?? label, landmark: place.strN('landmarkNote'), source: PointSource.saved));
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s3),
+          decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(SwRadius.md)),
+          child: Row(children: [
+            Icon(kind == 'home' ? Ic.house : kind == 'work' ? Ic.briefcase : Ic.bookmark, size: 18, color: c.ink),
+            const SizedBox(width: SwSpace.s3),
+            Expanded(child: Text(s('checkout.useSaved', {'label': label, 'meters': place.integer('distanceMeters')}), style: context.type.titleS)),
+            Icon(Ic.chevronRight, size: 18, color: c.muted),
+          ]),
+        ),
       ),
     );
   }

@@ -61,6 +61,12 @@ class FixtureApi extends Api {
       '/me/orders' => _fx('orders'),
       '/me/loyalty' => _fx('loyalty'),
       '/me/places' => _fx('places'),
+      // As the server: a fix within 50 m confirms itself, a rougher one asks for the pin.
+      '/maps/reverse' => {
+        'address': 'Mikocheni B, Kinondoni',
+        'area': 'Mikocheni',
+        if (q['accuracy'] != null) 'confirm': (double.tryParse('${q['accuracy']}') ?? 999) <= 50 ? 'auto' : 'pin',
+      },
       '/wishlist' => {'boards': <Object>[], 'productIds': [_fx('product_zuri')['id']]},
       '/products' => (q['q'] != null && '${q['q']}'.isNotEmpty) ? _fx('search_dress') : _fx('products_women'),
       '/products/velvet-matte-lipstick' => _fx('product_lipstick'),
@@ -83,7 +89,7 @@ class _FixedLoc extends LocationService {
   _FixedLoc(this.fix);
   final LocFix fix;
   @override
-  Stream<LocFix> fixes() => Stream.value(fix);
+  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) => Stream.value(fix);
   @override
   Stream<LocFix> track({required String notificationTitle, required String notificationText}) => Stream.value(fix);
 }
@@ -221,6 +227,14 @@ final shots = <Shot>[
   const Shot('80-checkout', '/checkout'),
   const Shot('81-checkout-full', '/checkout', height: 1500),
   const Shot('82-place-search', '/checkout', after: _openPlaces),
+  // M2 — the location confirms itself when accurate (store named with distance + ETA); a rough fix asks for the pin.
+  for (final w in [390.0, 360.0])
+    for (final ts in [1.0, 1.3]) ...[
+      Shot('m2-${w.round()}-${(ts * 10).round()}-1-auto', '/checkout', width: w, height: w == 390 ? 844 : 780, textScale: ts),
+      Shot('m2-${w.round()}-${(ts * 10).round()}-2-pin', '/checkout', width: w, height: w == 390 ? 844 : 780, textScale: ts, fix: const LocFix(LatLngD(-6.7712, 39.2399), accuracy: 120, precise: true)),
+    ],
+  Shot('m2-390-10-3-out-of-range', '/checkout', height: 1100, overrides: {'POST /checkout/quote': _outOfRange}),
+  const Shot('m2-390-10-4-sw-auto', '/checkout', locale: 'sw'),
   const Shot('85-orders', '/orders'),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
@@ -270,6 +284,18 @@ Future<void> _submitDress(WidgetTester t) async {
   await t.enterText(find.byType(TextField).first, 'dress');
   await t.testTextInput.receiveAction(TextInputAction.search);
   await _settle(t, rounds: 4);
+}
+
+Json _outOfRange() {
+  final q = _fx('checkout_quote');
+  q['options'] = [for (final o in q.list('options')) o.str('kind') == 'pickup' ? o : {...o, 'available': false, 'reason': 'out_of_range'}];
+  q['selectedOptionId'] = null;
+  q['store'] = null;
+  q['problems'] = [
+    {'reason': 'out_of_range', 'blocking': true, 'nearestStore': {'name': 'Room Of Jeans · Mbezi Beach', 'radiusMeters': 15000, 'distanceMeters': 21000}, 'pickupAvailable': true},
+  ];
+  q['canPlace'] = false;
+  return q;
 }
 
 Future<void> _openPlaces(WidgetTester t) async {

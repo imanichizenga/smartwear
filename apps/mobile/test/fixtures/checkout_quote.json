@@ -12,7 +12,11 @@
    "lng": 39.2213
   },
   "distanceMeters": 2714,
-  "straightMeters": 2059
+  "straightMeters": 2059,
+  "area": "Ubungo",
+  "coverage": "full",
+  "etaMinMinutes": 35,
+  "etaMaxMinutes": 50
  },
  "route": {
   "polyline": null,

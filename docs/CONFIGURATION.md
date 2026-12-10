@@ -56,6 +56,28 @@ Push stays in **Sandbox** until credentials pass **Test connection**: paste the 
 
 FCM sends retry 429/5xx up to 3 times (honouring `Retry-After`, else 0.5 s → 1 s). `UNREGISTERED` and invalid-token errors disable the token; an invalid *payload* never does. APNs 410 / `BadDeviceToken` / `DeviceTokenNotForTopic` disable the token.
 
+## Stores — register on site, delivery radius (Admin → Stores & offices)
+
+- **Register this location**: open the store on a phone or laptop *inside the shop* (HTTPS is required for GPS) and press
+  *Register this location*. The panel watches GPS and turns green at ±25 m or better; *Use this location* stores the
+  point, its accuracy, when and who registered it, and pre-fills address/area by reverse geocoding. The gold pin can still
+  be dragged; moving it by hand more than 1 m drops the "registered on site" badge.
+- **Delivers within** (`serviceableRadiusMeters`, 0.2–100 km) is each store's delivery radius, drawn as a gold ring on the
+  stores map. Checkout delivers from the nearest store that has *every* item **and** covers the customer; pickup ignores the
+  radius. Outside every radius the quote reports `out_of_range` (with the nearest store); when the covering store lacks some
+  items it reports `partial_stock`. Both offer pickup and stop blocking once pickup is chosen.
+
+## Checkout location (Settings → Checkout → Detecting the location)
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `locateTargetAccuracyMeters` | 30 | The phone keeps refining GPS until a fix is this good… |
+| `locateTimeoutSeconds` | 8 | …or this many seconds pass (then the best fix so far is used). |
+| `autoConfirmAccuracyMeters` | 50 | A fix this accurate confirms the address on its own (still editable via *Edit*); otherwise the drag-the-pin sheet opens once with an accuracy ring. |
+| `savedPlaceNearMeters` | 150 | A saved Home/Work this close to the fix is offered first. |
+
+The decision is made by the server (`GET /maps/reverse?lat=&lng=&accuracy=` returns `confirm: auto|pin` and `nearSaved`).
+
 ## Order numbers (Settings → Orders)
 
 `commerce.orderNumberPrefix` (default `RJ`, 1–6 capital letters) prefixes **new** order numbers: `RJ-7K3M-Q9`. Orders placed before a change keep their number. Numbers are unique without the prefix, so admin order search, payments search and the support inbox find an order by its code with either prefix (`SW-7K3M-Q9`, `RJ-7K3M-Q9` or `7K3M-Q9`). Payment references follow the order's own prefix unless **Payments → Reference prefix** is set; references already issued are stored and keep resolving.

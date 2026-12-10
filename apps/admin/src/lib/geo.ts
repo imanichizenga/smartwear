@@ -65,3 +65,13 @@ export function boundsOf(points: LatLng[]): { n: number; s: number; e: number; w
 
 export const fmtDistance = (m: number | null | undefined) => (m == null ? '—' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
 export const fmtEta = (s: number | null | undefined) => (s == null ? '—' : s < 60 ? '< 1 min' : `${Math.round(s / 60)} min`);
+
+/** A circle of `radiusM` metres as a [lng, lat] polygon (accuracy rings, delivery radii drawn as map zones). */
+export function circlePolygon(c: LatLng, radiusM: number, n = 64): [number, number][] {
+  const dLat = radiusM / 111_320;
+  const dLng = radiusM / (111_320 * Math.cos((c.lat * Math.PI) / 180));
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI;
+    return [c.lng + dLng * Math.cos(a), c.lat + dLat * Math.sin(a)] as [number, number];
+  });
+}

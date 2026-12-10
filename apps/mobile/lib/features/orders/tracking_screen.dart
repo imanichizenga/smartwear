@@ -299,6 +299,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
         return _Block(eyebrow: s('track.status.ASSIGNED'), title: s('track.assigned', {'name': rider?.str('firstName') ?? ''}), children: [
           if (rider != null) _RiderCard(rider: rider, orderId: widget.orderId),
           const _Progress(value: 0.5),
+          _FromStore(o: o),
           _PinRow(pin: o.strN('pin')),
         ]);
       case TrackPhase.onTheWay:
@@ -311,6 +312,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
           children: [
             if (rider != null) _RiderCard(rider: rider, orderId: widget.orderId),
             const _Progress(value: 0.78),
+            _FromStore(o: o),
             _PinRow(pin: o.strN('pin')),
           ],
         );
@@ -432,6 +434,26 @@ class _StoreLine extends ConsumerWidget {
         ]),
       ),
     ]);
+  }
+}
+
+/// "Delivering from Room Of Jeans · Masaki" under the rider, with the gold store dot used on the map.
+class _FromStore extends ConsumerWidget {
+  const _FromStore({required this.o});
+  final Json o;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = o.obj('store')?.strN('name');
+    if (name == null) return const SizedBox.shrink();
+    final c = context.sw;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SwSpace.s3),
+      child: Row(children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(shape: BoxShape.circle, color: c.mapOffice, border: Border.all(color: c.mapRing, width: 1.5))),
+        const SizedBox(width: SwSpace.s2),
+        Expanded(child: Text(ref.s('checkout.deliveringFrom', {'store': name}), style: context.type.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ]),
+    );
   }
 }
 

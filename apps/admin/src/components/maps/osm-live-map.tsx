@@ -87,7 +87,7 @@ export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, onMapClic
           </svg>
           <div className="pointer-events-none absolute inset-0 z-[402] [&>*]:pointer-events-auto">
             {markers.map((m) => (
-              <SchematicPin key={m.id} m={m} project={project} />
+              <SchematicPin key={m.id} m={m} project={project} unproject={(x, y) => { const ll = map.containerPointToLatLng([x, y]); return { lat: ll.lat, lng: ll.lng }; }} />
             ))}
           </div>
           <div className="absolute bottom-8 right-3 z-[403] flex flex-col overflow-hidden rounded-sm border border-hairline bg-surface shadow-floating">

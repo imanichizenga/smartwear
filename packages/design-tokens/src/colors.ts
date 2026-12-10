@@ -28,7 +28,8 @@ export const palette = {
   // Map markers — fixed in both themes by product decision
   mapClient: { light: '#000000', dark: '#000000' },
   mapRider: { light: '#1E6BFF', dark: '#1E6BFF' },
-  mapOffice: { light: '#1E6BFF', dark: '#1E6BFF' },
+  // Stores are champagne gold (the accent) so a store is never mistaken for a moving rider (docs/DECISIONS.md).
+  mapOffice: { light: '#B8955A', dark: '#D1B07A' },
   mapRing: { light: '#FFFFFF', dark: '#FFFFFF' },
   mapRoute: { light: '#0B0B0C', dark: '#F5F2EC' },
   mapRouteSecondary: { light: '#B8955A', dark: '#D1B07A' },

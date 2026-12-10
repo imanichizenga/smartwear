@@ -1,0 +1,153 @@
+"""Milestone 2: the nearest delivering store is chosen and named (in range, out of range, partial stock), the
+address is auto-confirmed only from a good GPS fix, and stores can be registered on site from the admin."""
+from __future__ import annotations
+
+import pytest
+from django.contrib.gis.geos import Point
+
+from catalog.models import ProductVariant
+from catalog.services.products import upsert_product
+from catalog.tests.test_products import dress_payload, ready_image, store
+from commerce.services.checkout import location_confirmation
+from conftest import admin_client, user_client
+from core import settings_service
+from inventory.models import InventoryLevel, Store
+from inventory.services import set_stock, store_choice
+
+pytestmark = pytest.mark.django_db
+
+MIKOCHENI = (-6.7700, 39.2420)  # ~4.5 km from Masaki, ~3 km from Mlimani
+BAGAMOYO = (-6.4420, 38.9040)  # ~50 km away
+
+
+@pytest.fixture
+def two_stores(admin_user, customer):
+    masaki = store()
+    mlimani = Store.objects.create(code="mlimani", name="Room Of Jeans · Mlimani City", address="Mlimani City Mall", location=Point(39.2213, -6.7722, srid=4326))
+    upsert_product(dress_payload(), admin=admin_user)  # ZURI-* in stock at Masaki only
+    second = upsert_product(dress_payload(title="Kitenge shirt", variants=[{"sku": "KIT-1", "retailPrice": 40000, "stock": []}], optionTypes=[], media=[{"mediaId": str(ready_image().id), "role": "gallery", "alt": "x"}]), admin=admin_user)
+    kit = ProductVariant.objects.get(product=second, sku="KIT-1")
+    zuri = ProductVariant.objects.get(sku="ZURI-IVO-M")
+    customer.phone_verified_at = "2026-01-01T00:00:00Z"
+    customer.save()
+    return {"masaki": masaki, "mlimani": mlimani, "zuri": zuri, "kit": kit, "customer": customer}
+
+
+def test_full_stock_in_range_picks_the_nearest_store_that_has_everything(two_stores):
+    w = two_stores
+    set_stock(w["mlimani"], w["zuri"], 3)
+    c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
+    assert c["coverage"] == "full" and c["store"] == w["mlimani"]  # Mlimani is closer to Mikocheni
+    InventoryLevel.objects.filter(store=w["mlimani"]).update(on_hand=0)
+    c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
+    assert c["store"] == w["masaki"] and 4000 < c["distanceMeters"] < 5500
+
+
+def test_radius_excludes_a_store_that_does_not_cover_the_customer(two_stores):
+    w = two_stores
+    Store.objects.filter(pk=w["masaki"].pk).update(serviceable_radius_m=2000)
+    c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
+    assert c["store"] is None and c["reason"] == "out_of_stock"  # Mlimani is in range but has none
+    c = store_choice(*BAGAMOYO, [(w["zuri"], 1)])
+    assert c["reason"] == "out_of_range" and c["nearest"] in (w["masaki"], w["mlimani"])
+
+
+def test_partial_stock_chooses_the_store_with_most_lines_and_names_what_is_missing(two_stores):
+    w = two_stores
+    set_stock(w["mlimani"], w["kit"], 2)
+    set_stock(w["masaki"], w["kit"], 0)
+    c = store_choice(*MIKOCHENI, [(w["zuri"], 1), (w["kit"], 1)])
+    # Neither store has both; each has one line → the nearer one (Mlimani) is chosen, missing the dress.
+    assert c["coverage"] == "partial" and c["store"] == w["mlimani"] and c["missing"] == [str(w["zuri"].id)]
+
+
+def _quote(client, at):
+    return client.post("/v1/checkout/quote", {"lat": at[0], "lng": at[1]}, format="json").json()
+
+
+def test_quote_names_the_store_with_distance_and_eta(two_stores):
+    c = user_client(two_stores["customer"])
+    c.post("/v1/cart/items", {"variantId": str(two_stores["zuri"].id), "qty": 1}, format="json")
+    q = _quote(c, MIKOCHENI)
+    assert q["canPlace"], q["problems"]
+    st = q["store"]
+    assert st["name"] == "Room Of Jeans · Masaki" and st["coverage"] == "full"
+    assert st["distanceMeters"] > 4000 and st["etaMinMinutes"] and st["etaMaxMinutes"] >= st["etaMinMinutes"]
+
+
+def test_quote_out_of_range_explains_and_offers_pickup_without_blocking_it(two_stores):
+    c = user_client(two_stores["customer"])
+    c.post("/v1/cart/items", {"variantId": str(two_stores["zuri"].id), "qty": 1}, format="json")
+    q = _quote(c, BAGAMOYO)
+    p = next(x for x in q["problems"] if x["reason"] == "out_of_range")
+    assert "outside our delivery area" in p["message"] and p["nearestStore"]["name"].startswith("Room Of Jeans") and p["pickupAvailable"]
+    assert all(not o["available"] for o in q["options"] if o["kind"] != "pickup")
+    assert q["selectedOptionId"] and next(o for o in q["options"] if o["id"] == q["selectedOptionId"])["kind"] == "pickup"
+    assert p["blocking"] is False and q["canPlace"]  # pickup is still possible
+
+
+def test_quote_partial_stock_blocks_delivery_and_says_which_item(two_stores):
+    w = two_stores
+    set_stock(w["masaki"], w["kit"], 0)
+    set_stock(w["mlimani"], w["kit"], 2)
+    c = user_client(w["customer"])
+    c.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 1}, format="json")
+    c.post("/v1/cart/items", {"variantId": str(w["kit"].id), "qty": 1}, format="json")
+    settings_service.update("delivery.pricing", {"options": [o for o in settings_service.get("delivery.pricing").model_dump()["options"] if o["kind"] != "pickup"]})
+    q = _quote(c, MIKOCHENI)
+    p = next(x for x in q["problems"] if x["reason"] == "partial_stock")
+    assert p["missingTitles"] == ["Zuri linen maxi dress"] and p["blocking"] and not q["canPlace"]
+    assert q["store"]["name"] == "Room Of Jeans · Mlimani City" and q["store"]["coverage"] == "partial"
+
+
+# ------------------------------------------------------------------ auto-confirm thresholds
+
+
+@pytest.mark.parametrize(("accuracy", "expected"), [(5, "auto"), (50, "auto"), (50.1, "pin"), (400, "pin"), (None, "pin"), (-1, "pin")])
+def test_auto_confirm_threshold(db, accuracy, expected):
+    assert location_confirmation(*MIKOCHENI, accuracy)["confirm"] == expected
+
+
+def test_auto_confirm_threshold_is_a_setting(db):
+    settings_service.update("checkout", {"autoConfirmAccuracyMeters": 20})
+    assert location_confirmation(*MIKOCHENI, 30)["confirm"] == "pin"
+    assert location_confirmation(*MIKOCHENI, 20)["confirm"] == "auto"
+
+
+def test_reverse_geocode_returns_confirmation_and_a_nearby_saved_place(customer):
+    c = user_client(customer)
+    c.post("/v1/me/places", {"kind": "home", "lat": MIKOCHENI[0] + 0.0005, "lng": MIKOCHENI[1], "address": "Plot 12, Mikocheni B", "area": "Mikocheni"}, format="json")
+    r = c.get("/v1/maps/reverse", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "accuracy": 18}).json()
+    assert r["confirm"] == "auto" and r["nearSaved"]["kind"] == "home" and 40 < r["nearSaved"]["distanceMeters"] < 70
+    far = c.get("/v1/maps/reverse", {"lat": MIKOCHENI[0] + 0.01, "lng": MIKOCHENI[1], "accuracy": 120}).json()
+    assert far["confirm"] == "pin" and far["nearSaved"] is None
+    assert "confirm" not in c.get("/v1/maps/reverse", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}).json()  # old clients unchanged
+
+
+def test_public_config_exposes_location_thresholds(api, db):
+    ck = api.get("/v1/config/public").json()["checkout"]
+    assert (ck["autoConfirmAccuracyMeters"], ck["locateTargetAccuracyMeters"], ck["locateTimeoutSeconds"], ck["savedPlaceNearMeters"]) == (50, 30, 8, 150)
+
+
+# ------------------------------------------------------------------ on-site registration (admin)
+
+
+def test_register_this_location_records_gps_accuracy_and_who(admin_user):
+    a = admin_client(admin_user)
+    r = a.post("/v1/admin/stores", {"name": "Room Of Jeans · Sinza", "address": "Shekilango Rd", "area": "Sinza", "location": {"lat": -6.7801, "lng": 39.2235},
+                                    "registration": {"accuracyMeters": 12.4}, "serviceableRadiusMeters": 8000, "fulfilsDelivery": True, "allowsPickup": True}, format="json")
+    assert r.status_code == 201, r.json()
+    s = r.json()
+    assert s["registration"]["accuracyMeters"] == 12.4 and s["registration"]["by"] == "Owner" and s["registration"]["at"]
+    sid = s["id"]
+    # Editing other fields keeps the registration; dragging the pin by hand clears it.
+    assert a.patch(f"/v1/admin/stores/{sid}", {"phone": "+255754100009", "location": {"lat": -6.7801, "lng": 39.2235}}, format="json").json()["registration"]["accuracyMeters"] == 12.4
+    assert a.patch(f"/v1/admin/stores/{sid}", {"location": {"lat": -6.7810, "lng": 39.2240}}, format="json").json()["registration"] is None
+
+
+def test_register_rejects_nonsense(admin_user):
+    a = admin_client(admin_user)
+    r = a.post("/v1/admin/stores", {"name": "X", "address": "Y", "location": {"lat": -6.78, "lng": 39.22}, "registration": {"accuracyMeters": -3}}, format="json")
+    assert r.status_code == 400 and "accuracy" in r.json()["message"]
+    r = a.post("/v1/admin/stores", {"name": "X", "address": "Y", "location": {"lat": -6.78, "lng": 39.22}, "serviceableRadiusMeters": 50}, format="json")
+    assert r.status_code == 400 and r.json()["details"]["field"] == "serviceableRadiusMeters"
