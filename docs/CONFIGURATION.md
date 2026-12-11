@@ -107,6 +107,43 @@ End-to-end check (Playwright, `apps/web/e2e/live-delivery.spec.ts`): with the AP
   - Build with `flutter build apk|appbundle|ipa --dart-define=MAPS_API_KEY=<key>`. Android reads it from the dart-defines automatically (fallbacks: `MAPS_API_KEY` env var, or `MAPS_API_KEY=` in `android/local.properties`) and writes it into the manifest.
   - iOS also needs `ios/Flutter/Maps.xcconfig` (git-ignored; copy `Maps.xcconfig.example`) with the iOS key — `AppDelegate` calls `GMSServices.provideAPIKey` from `Info.plist`'s `GMSApiKey`.
   - No key → the app uses its branded plan view (same black client / blue rider and store dots and routes); it never opens a native map without a key.
-- Location permissions are declared for checkout/tracking (when in use) and Rider Mode (background: Android foreground service with a persistent notification; iOS `UIBackgroundModes=location`). While-in-use permission is enough: Android keeps rider updates alive through the foreground service, iOS through the blue background-location indicator.
+- The shopping app asks for location only while in use (checkout, tracking). Background location lives in the Rider app only (see below).
 - Google Sign-In URL scheme (iOS) / SHA-1 (Android); the `webClientId` is fetched from `GET /v1/config/public`.
 - Push: `google-services.json` / APNs entitlements; server keys in the DB.
+
+## Rider app (`apps/rider`)
+
+A separate Flutter app ("Room Of Jeans Rider", `tz.co.roomofjeans.rider`) sharing `packages/roj_flutter` with the shopping app. Run it with `cd apps/rider && flutter run --dart-define=API_URL=https://smartwearapi.smartwear.co.tz` (add `MAPS_API_KEY` as above).
+
+- **Settings → Rider app (`riderApp`):** Play Store / App Store links (shown on the customer "Get the Rider app" pages), `minVersion` (older builds see a force-update screen), `latestVersion`, the assignment sound (`chime` / `bell` / `horn`) and the support phone shown on the sign-in gate screens.
+- **Who can sign in:** only phone numbers with a `Rider` record. Pending riders see "Waiting for approval", suspended ones the reason, unknown numbers "This number isn't registered as a rider" — all with the support contact. Approve riders in Admin → Riders; the **App** column there shows each rider's installed version (red when below `minVersion`), last seen, push and location permission.
+
+### Firebase — two apps, one project
+
+In the existing Firebase project add a second **Android app** (`tz.co.roomofjeans.rider`, with the debug and upload-key SHA-1s) and a second **iOS app** (bundle `tz.co.roomofjeans.rider`). Save the files exactly like the shopping app's:
+
+| App | Android | iOS |
+|---|---|---|
+| Shopping | `apps/mobile/android/app/google-services.json` (committed — no secrets) | `apps/mobile/ios/Runner/GoogleService-Info.plist` (git-ignored) |
+| Rider | `apps/rider/android/app/google-services.json` (committed — no secrets) | `apps/rider/ios/Runner/GoogleService-Info.plist` (git-ignored) |
+
+Without the file the app builds and runs with push off. Upload the APNs key once per bundle ID. The server needs no change: one FCM service account covers both apps, and each token is stored with its app (`PushToken.app`), so rider alerts never reach the shopping app and shopping pushes never reach the Rider app. Rider app notification channels: **Assignments** (high importance, the assignment sound), **Job updates**, **Chat**.
+
+### Release signing (both apps)
+
+Each app has its own Play upload key. Create one with `keytool -genkeypair -v -keystore upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload` and keep it outside git (`*.jks` and `key.properties` are ignored).
+
+- **Locally:** `apps/<app>/android/key.properties` with `storeFile=/abs/path/upload.jks`, `storePassword=…`, `keyAlias=upload`, `keyPassword=…`; or export `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- **CI** (GitHub → Settings → Secrets → Actions): `CUSTOMER_UPLOAD_KEYSTORE_BASE64` (`base64 -w0 upload.jks`), `CUSTOMER_UPLOAD_KEYSTORE_PASSWORD`, `CUSTOMER_UPLOAD_KEY_ALIAS`, `CUSTOMER_UPLOAD_KEY_PASSWORD`, and the same four with the `RIDER_` prefix; optionally `MAPS_API_KEY`. On every push to `main` the `release-apks` job builds a signed `.aab` per app and attaches it to the run; an app without secrets is skipped with a notice.
+- A release build without a key stops with "Release signing is not configured…". For a throwaway local test APK only, `ALLOW_DEBUG_SIGNED_RELEASE=true` lets it sign with the debug key (Play rejects such builds).
+
+### Background location — Play Console declaration
+
+The Rider app streams location while the rider is **Online or on a job**: on Android through a foreground service with the persistent notification "Room Of Jeans Rider — sharing location for order RJ-…" (`FOREGROUND_SERVICE_LOCATION`), on iOS through `UIBackgroundModes` `location` (+ `remote-notification`), with usage strings in English and Swahili (`ios/Runner/{en,sw}.lproj/InfoPlist.strings`). Before asking for background location the app shows a full-screen **prominent disclosure** (what is collected, when, why, who sees it), as Google Play requires. Going Offline with no active job stops all location updates.
+
+Play Console → App content → **Location permissions** declaration:
+- *Feature:* "Live delivery tracking. While a rider is online or delivering an order, the app shares the rider's location with the store dispatcher and with the customer whose order they carry, so orders are assigned to the nearest rider and the customer can follow the delivery."
+- *Why background:* "Riders keep the app in the background while navigating with Google Maps or calling the customer; updates must continue until the order is delivered."
+- Attach a short video of: the disclosure screen → the permission prompt → going Online → the persistent notification.
+- `ACCESS_BACKGROUND_LOCATION` is declared only in the Rider app, never in the shopping app.
+
