@@ -198,6 +198,12 @@ The seeded stores are named "Room Of Jeans · Masaki", "· Mlimani City", "· Ka
 
 End-to-end check (Playwright, `apps/web/e2e/live-delivery.spec.ts`): with the API under ASGI (`uv run uvicorn smartwear.asgi:application --port 4000`, so `/realtime/` works), admin `next dev` on :3000 and web `next dev` on :3040 (`API_INTERNAL_URL=http://127.0.0.1:4000`), run `DATABASE_URL=… WEB_URL=http://localhost:3040 pnpm --filter @smartwear/web e2e live-delivery`. The test runs `simulate_delivery --e2e-handoff`, opens Admin → Dispatch and the customer's tracking page with the sessions it mints, and asserts both move the rider live from socket fixes: no reload, and no order polling. In `next dev` the web socket goes straight to the API port (dev servers can't proxy WebSocket upgrades); production stays same-origin.
 
+If a run is stopped mid-ride, the test rider keeps that job and the Rider app would resume it first; the next `simulate_delivery` cancels such leftovers (it says "released RJ-…") before it places its order.
+
+**Recording** (M9): `REC=1 WEB_URL=http://localhost:3040 npx playwright test delivery-recording` in `apps/web` records one full simulated delivery in two windows: Admin → Live operations (the route label opens the drawer, the timeline fills in) and the customer's web tracking page, through to "Delivered". It writes `docs/screenshots/recording/delivery-live-operations.webm` and `delivery-web-tracking.webm`, plus PNG stills. The Rider app's own run is a frame sequence: `REC=1 flutter test test/recording_test.dart` in `apps/rider`.
+
+**Load** (§13): `pytest delivery/tests/test_socket_fanout.py` connects 50 rider sockets that each send a burst of fixes at once. Every rider reaches the dispatch room exactly once per burst (throttled), within the time budget, and a customer socket is refused the dispatch room.
+
 ## Native build-time values
 
 - Google Maps **native** SDK key (display only; restrict it to the Android package + SHA-1 and the iOS bundle ID, Maps SDK only). All Places/Geocoding/Routes calls go through the API with the DB-stored server key.

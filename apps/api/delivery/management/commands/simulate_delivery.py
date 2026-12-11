@@ -103,6 +103,7 @@ class Command(SimulateRider):
         ruser = User.objects.filter(phone=phone, rider__isnull=False).select_related("rider").first()
         if not ruser:
             raise CommandError(f"No rider with phone {phone}. Run `pnpm api:seed` first.")
+        self._release_leftovers(ruser.rider)
         place = self._pick_place(o["place"], rng)
         self.say(f"customer is at {place['name']} ({place['area']}) — {place['lat']:.5f}, {place['lng']:.5f}")
 
@@ -123,7 +124,7 @@ class Command(SimulateRider):
             self._ok(adm.post(f"/v1/admin/orders/{order['id']}/actions", json={"action": "assign", "riderId": str(ruser.rider.id)}))
             self.say(f"admin assigned order {order['number']} to {ruser.name}")
         if o["handoff"]:
-            self._handoff(o["handoff"], order, cust_user=User.objects.get(phone="+255713000999"))
+            self._handoff(o["handoff"], order, cust_user=User.objects.get(phone="+255713000999"), rider_id=str(ruser.rider.id))
         try:
             self._one_job(rider)
         finally:
@@ -135,14 +136,25 @@ class Command(SimulateRider):
                 self.ws.close()
         self.stdout.write(self.style.SUCCESS(f"Order {order['number']} delivered from {store.name} to {place['name']} ✓"))
 
-    def _handoff(self, path: str, order: dict, cust_user) -> None:
+    def _release_leftovers(self, rider) -> None:
+        """A run that was stopped mid-ride leaves the test rider holding a job, and the rider app resumes the oldest
+        job first, so the order placed below would never move. Dev-only: cancel those jobs, as dispatch would."""
+        from delivery.models import DeliveryJob
+        from delivery.services.dispatch import cancel_job
+        from delivery.state import RIDER_HOLDS
+
+        for job in DeliveryJob.objects.filter(rider=rider, status__in=RIDER_HOLDS).select_related("order"):
+            cancel_job(job, actor="admin", reason="Left over from an interrupted simulation")
+            self.say(f"released {job.order.number}, left over from an interrupted run")
+
+    def _handoff(self, path: str, order: dict, cust_user, rider_id: str) -> None:
         """End-to-end tests open the admin map and the customer's tracking page with these sessions, then say go."""
         from pathlib import Path
 
         if not getattr(self, "_admin_token", None):
             self._admin_session()
         tok = self._full["sim-customer"]
-        data = {"orderId": order["id"], "number": order["number"], "adminSession": self._admin_token,
+        data = {"orderId": order["id"], "number": order["number"], "riderId": rider_id, "adminSession": self._admin_token,
                 "customer": {"accessToken": tok["accessToken"], "refreshToken": tok.get("refreshToken"), "sessionId": tok.get("sessionId"), "user": {"id": str(cust_user.id), "name": cust_user.name, "phone": cust_user.phone}}}
         go = Path(path + ".go")
         go.unlink(missing_ok=True)

@@ -144,7 +144,13 @@ function ProductPushDialog({ productId, open, onOpenChange }: { productId: strin
         </div>
       }
     >
-      {!d ? (
+      {q.isError ? (
+        <div className="px-6 py-16 text-center" role="alert">
+          <p className="font-display text-xl">We couldn’t load this product’s pushes</p>
+          <p className="mt-1 text-sm text-muted">{q.error instanceof ApiError ? q.error.message : 'Check your connection and try again.'}</p>
+          <Button className="mt-4" variant="secondary" onClick={() => void q.refetch()}>Try again</Button>
+        </div>
+      ) : !d ? (
         <div className="grid gap-6 p-6 md:grid-cols-[1fr_264px]">
           <div className="grid gap-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-10" />)}</div>
           <Skeleton className="h-[480px] rounded-[34px]" />

@@ -19,7 +19,7 @@ const API_DIR = resolve(here, '../../api');
 const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 const ADMIN_URL = process.env.ADMIN_URL ?? 'http://localhost:3000';
 
-type Handoff = { orderId: string; number: string; adminSession: string; customer: { accessToken: string; refreshToken: string; sessionId: string; user: Record<string, string> } };
+type Handoff = { orderId: string; number: string; riderId: string; adminSession: string; customer: { accessToken: string; refreshToken: string; sessionId: string; user: Record<string, string> } };
 
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(240_000);
@@ -115,7 +115,7 @@ test('simulate_delivery: admin Dispatch and web tracking move the rider live, no
   // Go: the rider starts riding to the store, every fix over the socket.
   writeFileSync(`${s.file}.go`, '1');
 
-  const adminRider = admin.locator('[data-marker="rider"][data-id^="r-"]').first();
+  const adminRider = admin.locator(`[data-marker="rider"][data-id="r-${h.riderId}"]`);
   const webRider = web.locator('[data-marker="rider"]');
   await expect(webRider).toHaveCount(1, { timeout: 45_000 });
   await expect(adminRider).toBeVisible({ timeout: 45_000 });
