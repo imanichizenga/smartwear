@@ -80,7 +80,7 @@ The decision is made by the server (`GET /maps/reverse?lat=&lng=&accuracy=` retu
 
 ## Dispatch — assign, Start, arrival (Settings → Dispatch rules)
 
-- **Mode** defaults to *Manual*: new orders wait under **To assign** in Dispatch. Drag an order onto a rider or use Assign.
+- **Mode** defaults to *Manual*: new orders wait under **To assign** in Live operations. Drag an order onto a rider or use Assign.
 - **Start**: the rider presses Start near the store (`startRequiresNearStore`, `startMaxDistanceFromStoreMeters` = 300 m, with a
   fix less than 2 minutes old). From then on the customer follows the rider live.
 - **Arrival**: the server marks the order arrived when the rider stays within `arrivalRadiusMeters` (60 m; up to 30 m of GPS
@@ -88,6 +88,27 @@ The decision is made by the server (`GET /maps/reverse?lat=&lng=&accuracy=` retu
 - **Completing**: delivery PIN (`deliveryPinEnabled`), optional door photo (`proofPhotoRequired`), and for pay on delivery the
   rider confirms the cash (`codRequiresCashConfirm`).
 - **Rider app cadence**: `locationIntervalMovingSeconds` (3 s) and `locationIntervalIdleSeconds` (15 s); doubled below 20 % battery.
+
+## Live operations (Admin → Live operations)
+
+The control room (`/dispatch`, permission `dispatch.view`; assigning and admin steps need `dispatch.assign`):
+
+- **Map**: every store, online rider and active route. Each route carries a label `#RJ-… · 6 min` (ETA, or *To assign*);
+  labels that would overlap are nudged, then the least urgent are hidden (problems are never hidden). Click a label, a
+  client pin or a rider to open the drawer.
+- **Queues**: *To assign* / *In progress* / *Problems* with counts, plus *Riders* and *Done today*. Filter by store and zone.
+  A rise in Problems (or a new order) plays a short chime; the bell mutes it on this browser.
+- **Problems** (Settings → Dispatch rules → Live operations problems): *No rider* (waiting longer than
+  `noRiderAlertMinutes`), *Stuck* (no step for `problemStuckMinutes`, 20), *Rider offline* (a rider holding a job silent
+  for `problemRiderSilentMinutes`, 3), *ETA blown* (`problemEtaGraceMinutes`, 5, past the promised time). The server
+  computes them; the page re-checks every 10 s so silent riders surface without an event.
+- **Drawer**: *Order* (items, totals, payment, timeline; assign/reassign, auto-assign, mark arrived / mark complete
+  with a reason — and a cash checkbox for unpaid cash on delivery — cancel with reason, print label), *Client* (phone
+  call, drop-off, landmark, past orders) and *Rider* (vehicle, plate, rating, speed, battery, last seen, today's jobs,
+  phone call, Follow). Admin steps go through `POST /admin/dispatch/jobs/<id>/advance` and land on the order timeline.
+- **Follow** keeps the map centred on a rider until you drag it. **Replay** (Done today → a job) plays the rider's
+  recorded pings for that job at 8×/30×/120× with a scrubber.
+- It is live from the `dispatch` socket room. A (re)connect takes a full snapshot; there is no polling.
 
 ## Order numbers (Settings → Orders)
 
@@ -97,7 +118,7 @@ The seeded stores are named "Room Of Jeans · Masaki", "· Mlimani City", "· Ka
 
 ## Simulating a delivery (dev only)
 
-`pnpm simulate:delivery` (`manage.py simulate_delivery`) places a COD order as the demo customer at a real Dar place inside a store's zone, assigns a rider (`--assign setting|manual|auto`), and drives the whole job over the rider socket (`--transport socket|http`, `--speed`, `--seed`, `--place "Mlimani City"`). It works with fake keys: Simulation maps + Sandbox push. Watch it in Admin → Dispatch, the customer app/web tracking page and the Push outbox.
+`pnpm simulate:delivery` (`manage.py simulate_delivery`) places a COD order as the demo customer at a real Dar place inside a store's zone, assigns a rider (`--assign setting|manual|auto`), and drives the whole job over the rider socket (`--transport socket|http`, `--speed`, `--seed`, `--place "Mlimani City"`). It works with fake keys: Simulation maps + Sandbox push. Watch it in Admin → Live operations, the customer app/web tracking page and the Push outbox.
 
 End-to-end check (Playwright, `apps/web/e2e/live-delivery.spec.ts`): with the API under ASGI (`uv run uvicorn smartwear.asgi:application --port 4000`, so `/realtime/` works), admin `next dev` on :3000 and web `next dev` on :3040 (`API_INTERNAL_URL=http://127.0.0.1:4000`), run `DATABASE_URL=… WEB_URL=http://localhost:3040 pnpm --filter @smartwear/web e2e live-delivery`. The test runs `simulate_delivery --e2e-handoff`, opens Admin → Dispatch and the customer's tracking page with the sessions it mints, and asserts both move the rider live from socket fixes: no reload, and no order polling. In `next dev` the web socket goes straight to the API port (dev servers can't proxy WebSocket upgrades); production stays same-origin.
 

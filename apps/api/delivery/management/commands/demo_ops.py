@@ -63,7 +63,7 @@ class Command(BaseCommand):
             cust.phone_verified_at = timezone.now()
             cust.save(update_fields=["phone_verified_at"])
         AuthIdentity.objects.get_or_create(provider="phone", subject=cust.phone, defaults={"user": cust})
-        c = sim._session(cust, "demo-ops")
+        c = sim._session(cust, "demo-ops", app="customer")
         placed = []
         for i in range(o["orders"] + 1):
             lat, lng, area = DROPS[i % len(DROPS)]

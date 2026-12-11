@@ -103,7 +103,7 @@ export interface RiderAdmin {
   vehicle: { type: string; plate: string; color: string; make: string } | null;
   zone: { id: string; name: string } | null;
   homeStore: { id: string; name: string } | null;
-  location: (LatLng & { heading: number | null; at: string | null }) | null;
+  location: (LatLng & { heading: number | null; at: string | null; speed?: number | null; battery?: number | null }) | null;
   documentAlerts: { kind: string; expiresAt: string; expired: boolean }[];
   invitedAt: string | null;
   approvedAt: string | null;
@@ -119,15 +119,27 @@ export interface DispatchJob {
   status: JobStatus;
   orderStatus: OrderStatus;
   placedAt: string;
-  store: { id: string; name: string };
+  store: { id: string; name: string; location?: LatLng };
   dropoff: LatLng & { area: string };
-  rider: { id: string; name: string } | null;
+  customer?: { name: string };
+  rider: { id: string; name: string; presence?: Presence } | null;
   etaSeconds: number | null;
+  /** When the live ETA lands (ETA refresh time + seconds). */
+  etaAt?: string | null;
   route: string | null;
+  routeLeg?: 'to_store' | 'to_client' | null;
   searchingSince: string | null;
+  /** The latest step (accepted, started, at store…) — "stuck" counts from here. */
+  lastStepAt?: string;
+  promisedBy?: string | null;
   ready: boolean;
   sla: Sla;
+  /** Why it needs a dispatcher (server view at snapshot time; the client re-evaluates as time passes). */
+  problems?: ('no_rider' | 'stuck' | 'rider_offline' | 'eta_blown')[];
   total: number;
+  currency?: string;
+  paymentMethod?: string;
+  paid?: boolean;
   items: number;
   pendingOffers: number;
 }
@@ -155,6 +167,48 @@ export interface DispatchBoard {
   riders: RiderAdmin[];
   jobs: DispatchJob[];
   zones: Zone[];
+  serverTime?: string;
+  problemSettings: { stuckMinutes: number; riderSilentMinutes: number; etaGraceMinutes: number; noRiderAlertMinutes: number };
+}
+
+/** Live Operations drawer: GET /admin/dispatch/jobs/<id>. */
+export interface LiveJobDetail {
+  job: DispatchJob & {
+    steps: Record<'accepted' | 'started' | 'at_store' | 'picked_up' | 'en_route' | 'arrived' | 'completed' | 'cancelled', string | null>;
+    cancelReason: string | null;
+    distanceMeters: number;
+    earning: number;
+    /** Delivery steps an admin may take from here (server state machine). */
+    allowed: JobStatus[];
+  };
+  order: OrderDetail;
+  client: { id: string | null; name: string; phone: string; address: string; area: string; landmark: string; location: LatLng; pastOrders: number };
+  rider: (RiderAdmin & { speedMps: number | null; battery: number | null; lastSeenAt: string | null; today: { jobId: string; orderId: string; number: string; status: JobStatus; earning: number; at: string }[] }) | null;
+}
+export interface FinishedJob {
+  jobId: string;
+  orderId: string;
+  number: string;
+  status: JobStatus;
+  store: { id: string; name: string };
+  dropoff: LatLng & { area: string };
+  rider: { id: string; name: string } | null;
+  finishedAt: string;
+  acceptedAt: string | null;
+  minutes: number;
+  distanceMeters: number;
+  total: number;
+  points: number;
+}
+export interface JobReplay {
+  jobId: string;
+  number: string;
+  status: JobStatus;
+  rider: { id: string; name: string } | null;
+  store: { name: string; location: LatLng };
+  dropoff: LatLng;
+  steps: Partial<Record<'accepted' | 'started' | 'at_store' | 'picked_up' | 'en_route' | 'arrived' | 'completed' | 'cancelled', string>>;
+  points: (LatLng & { heading: number | null; speed: number | null; at: string })[];
 }
 
 const ORDER_TONE: Record<OrderStatus, Tone> = {

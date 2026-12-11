@@ -51,7 +51,8 @@ class Command(SimulateRider):
         p.add_argument("--e2e-handoff", dest="handoff", default=None)
 
     # ------------------------------------------------------------------ sessions (keep the token for the socket)
-    def _session(self, user, device: str) -> httpx.Client:
+    def _session(self, user, device: str, app: str = "customer") -> httpx.Client:
+        """A token for `app` (M4 scopes sessions): the rider drives the Rider app's endpoints and socket."""
         from accounts.tokens import start_session
 
         class Req:
@@ -59,7 +60,7 @@ class Command(SimulateRider):
             META = {"REMOTE_ADDR": "127.0.0.1"}
             device_id = device
 
-        tok = start_session(user, Req(), device_id=device)
+        tok = start_session(user, Req(), device_id=device, app=app)
         self._tokens = getattr(self, "_tokens", {})
         self._full = getattr(self, "_full", {})
         self._tokens[device] = tok["accessToken"]
@@ -109,7 +110,7 @@ class Command(SimulateRider):
         from commerce.models import Order
 
         store = Order.objects.select_related("store").get(id=order["id"]).store  # the store checkout chose
-        rider = self._session(ruser, "sim-rider")
+        rider = self._session(ruser, "sim-rider", app="rider")
         self.pos = (store.location.y + 0.0035, store.location.x - 0.0025)
         self._ok(rider.post("/v1/rider/presence", json={"online": True, "lat": self.pos[0], "lng": self.pos[1]}))
         self.say(f"{ruser.name} is online near {store.name}")

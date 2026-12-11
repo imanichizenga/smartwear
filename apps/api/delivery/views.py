@@ -349,7 +349,7 @@ def rider_admin_out(r: Rider, *, full: bool = False) -> dict:
         "id": str(r.id), "userId": str(r.user_id), "name": r.user.name, "phone": r.user.phone, "status": r.status, "presence": r.presence, "photo": media_out(r.photo) if r.photo_id else None,
         "rating": round(r.rating_avg, 2), "ratingCount": r.rating_count, "deliveries": r.deliveries_count, "vehicle": {"type": v.type, "plate": v.plate, "color": v.color, "make": v.make} if v else None,
         "zone": {"id": str(r.zone_id), "name": r.zone.name} if r.zone_id else None, "homeStore": {"id": str(r.home_store_id), "name": r.home_store.name} if r.home_store_id else None,
-        "location": {"lat": r.last_location.y, "lng": r.last_location.x, "heading": r.last_heading, "at": r.last_seen_at.isoformat() if r.last_seen_at else None} if r.last_location else None,
+        "location": {"lat": r.last_location.y, "lng": r.last_location.x, "heading": r.last_heading, "speed": r.last_speed_mps, "battery": r.last_battery, "at": r.last_seen_at.isoformat() if r.last_seen_at else None} if r.last_location else None,
         "documentAlerts": [{"kind": d.kind, "expiresAt": d.expires_at.isoformat(), "expired": d.expires_at < timezone.localdate()} for d in docs if d.expires_at and d.expires_at <= soon],
         "app": {"version": r.app_version or None, "platform": r.app_platform or None, "pushEnabled": r.app_push_enabled, "location": r.app_location_permission or None, "seenAt": r.app_seen_at.isoformat() if r.app_seen_at else None,
                 "outdated": bool(r.app_version) and _older(r.app_version, settings_service.get("riderApp").minVersion)},
@@ -533,28 +533,6 @@ class AdminRiderRouteView(APIView):
 
 
 # ================================================================ admin: dispatch control room
-class AdminDispatchView(APIView):
-    permission_classes = [AdminPerm("dispatch.view")]
-
-    def get(self, request):
-        from commerce.services.orders import sla
-
-        stores = [{"id": str(s.id), "name": s.name, "code": s.code, "location": {"lat": s.location.y, "lng": s.location.x}, "kind": s.kind} for s in Store.objects.filter(is_active=True)]
-        riders = [rider_admin_out(r) for r in Rider.objects.filter(status="ACTIVE").exclude(presence="OFFLINE").select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")]
-        jobs = DeliveryJob.objects.filter(status__in=state.DELIVERY_ACTIVE + ["NO_RIDER"]).select_related("order__user", "order__store", "store", "rider__user").prefetch_related("order__items", "order__payments")
-        active = []
-        for j in jobs:
-            o = j.order
-            active.append({
-                "jobId": str(j.id), "orderId": str(o.id), "number": o.number, "status": j.status, "orderStatus": o.status, "placedAt": o.placed_at.isoformat(), "store": {"id": str(j.store_id), "name": j.store.name},
-                "dropoff": {"lat": j.dropoff.y, "lng": j.dropoff.x, "area": o.destination_area or o.destination_label}, "rider": {"id": str(j.rider_id), "name": j.rider.user.name} if j.rider_id else None,
-                "etaSeconds": j.eta_seconds, "route": j.route_polyline or None, "searchingSince": j.searching_since.isoformat() if j.searching_since else None, "ready": o.ready_at is not None,
-                "sla": sla(o), "total": o.total, "items": o.items.count(), "pendingOffers": j.offers.filter(status="PENDING").count(),
-            })
-        cfg = settings_service.get("delivery.dispatch")
-        return Response({"mode": cfg.mode, "stores": stores, "riders": riders, "jobs": active, "zones": [zone_out(z) for z in DeliveryZone.objects.filter(is_active=True)]})
-
-
 class AdminDispatchAutoView(APIView):
     permission_classes = [AdminPerm("dispatch.assign")]
 

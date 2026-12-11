@@ -44,6 +44,9 @@ class Rider(UUIDModel):
     deliveries_count = models.PositiveIntegerField(default=0)
     last_location = gis.PointField(geography=True, srid=4326, null=True, blank=True)
     last_heading = models.FloatField(null=True, blank=True)
+    # Latest speed (m/s) and battery (0–1) from the rider app — shown in Live Operations → Rider.
+    last_speed_mps = models.FloatField(null=True, blank=True)
+    last_battery = models.FloatField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
     online_since = models.DateTimeField(null=True, blank=True)
     invited_at = models.DateTimeField(null=True, blank=True)

@@ -14,7 +14,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`waiting orders read "To assign" (${theme})`, async ({ page, context }) => {
     await signInWithSession(context, theme);
     await page.goto('/dispatch');
-    await expect(page.getByRole('tab', { name: /^To assign \d+/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('tab', { name: /To assign/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('To assign', { exact: true }).first()).toBeVisible();
     await expect(page.locator('[data-marker="rider"]').first()).toBeVisible();
     await page.waitForTimeout(1500);

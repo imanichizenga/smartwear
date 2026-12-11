@@ -24,13 +24,20 @@ type Status = 'connecting' | 'live' | 'polling';
 export type RealtimeEmit = (message: Record<string, unknown>) => boolean;
 
 /** Pass `emitter` (a ref) to send client events such as `chat.typing`; it returns false while the socket is down. */
-export function useRealtime(channels: string[], onEvent: (e: RealtimeEvent) => void, { onPoll, pollMs = 5000, emitter }: { onPoll?: () => void; pollMs?: number; emitter?: { current: RealtimeEmit | null } } = {}) {
+/**
+ * `onOpen` runs on every (re)connect, after subscribing: screens that never poll (Live Operations) take a full
+ * snapshot there, so nothing missed while the socket was down is lost. Without `onPoll`, status `polling` just
+ * means "reconnecting".
+ */
+export function useRealtime(channels: string[], onEvent: (e: RealtimeEvent) => void, { onPoll, pollMs = 5000, emitter, onOpen }: { onPoll?: () => void; pollMs?: number; emitter?: { current: RealtimeEmit | null }; onOpen?: () => void } = {}) {
   const [status, setStatus] = useState<Status>('connecting');
   const handler = useRef(onEvent);
   const poll = useRef(onPoll);
+  const opened = useRef(onOpen);
   useEffect(() => {
     handler.current = onEvent;
     poll.current = onPoll;
+    opened.current = onOpen;
   });
   const key = channels.join('|');
 
@@ -71,6 +78,7 @@ export function useRealtime(channels: string[], onEvent: (e: RealtimeEvent) => v
         stopPolling();
         setStatus('live');
         rooms.forEach((channel) => ws?.send(JSON.stringify({ type: 'subscribe', channel })));
+        opened.current?.();
         if (emitter) {
           emitter.current = (message) => {
             if (ws?.readyState !== WebSocket.OPEN) return false;

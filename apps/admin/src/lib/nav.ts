@@ -23,7 +23,7 @@ export const NAV: NavGroup[] = [
     label: 'Sell',
     items: [
       { href: '/orders', label: 'Orders', icon: ClipboardList, perm: 'orders.view', keywords: 'sales kanban invoice' },
-      { href: '/dispatch', label: 'Dispatch', icon: Map, perm: 'dispatch.view', keywords: 'live map control room riders' },
+      { href: '/dispatch', label: 'Live operations', icon: Map, perm: 'dispatch.view', keywords: 'dispatch live map control room riders routes replay' },
       { href: '/payments', label: 'Payments', icon: Wallet, perm: 'orders.view', keywords: 'transactions snippe mobile money mpesa refunds' },
       { href: '/customers', label: 'Customers', icon: Users, perm: 'customers.view', keywords: 'wholesale clients' },
       { href: '/returns', label: 'Returns', icon: RotateCcw, perm: 'returns.manage', keywords: 'exchanges refunds' },

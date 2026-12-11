@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import live_ops as live
 from . import views as v
 
 urlpatterns = [
@@ -19,7 +20,11 @@ urlpatterns = [
     path("admin/payouts", v.AdminPayoutsView.as_view()),
     path("admin/payouts/fee", v.AdminPayoutFeeView.as_view()),
     path("admin/payouts/<uuid:pid>/sync", v.AdminPayoutSyncView.as_view()),
-    path("admin/dispatch", v.AdminDispatchView.as_view()),
+    path("admin/dispatch", live.AdminLiveBoardView.as_view()),
+    path("admin/dispatch/finished", live.AdminLiveFinishedView.as_view()),
+    path("admin/dispatch/jobs/<uuid:jid>", live.AdminLiveJobView.as_view()),
+    path("admin/dispatch/jobs/<uuid:jid>/advance", live.AdminLiveAdvanceView.as_view()),
+    path("admin/dispatch/jobs/<uuid:jid>/replay", live.AdminLiveReplayView.as_view()),
     path("admin/dispatch/jobs/<uuid:jid>/auto", v.AdminDispatchAutoView.as_view()),
     path("admin/zones", v.AdminZonesView.as_view()),
     path("admin/zones/<uuid:zid>", v.AdminZoneView.as_view()),

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LiveMap, type MapMarker, type MapRoute } from '@/components/maps/live-map';
-import { RiderAvatar } from '@/components/dispatch/control-room';
+import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';

@@ -249,6 +249,11 @@ class DeliveryDispatch(BaseModel):
     locationIntervalMovingSeconds: int = Field(3, ge=1, le=30)
     locationIntervalIdleSeconds: int = Field(15, ge=5, le=120)
     chatReadOnlyAfterHours: int = Field(48, ge=1, le=720)
+    # Live Operations → Problems: a job with no step for this long is "stuck"; a rider on a job silent this long
+    # (or offline) is "rider offline"; past the promised time by this grace is "ETA blown".
+    problemStuckMinutes: int = Field(20, ge=5, le=240)
+    problemRiderSilentMinutes: int = Field(3, ge=1, le=60)
+    problemEtaGraceMinutes: int = Field(5, ge=0, le=120)
 
 
 class CheckoutExtraField(BaseModel):

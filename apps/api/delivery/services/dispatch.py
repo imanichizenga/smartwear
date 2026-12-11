@@ -94,7 +94,7 @@ def go_offline(rider: Rider) -> Rider:
     return rider
 
 
-def _store_location(rider: Rider, lat: float, lng: float, heading: float | None, at, *, persist: bool) -> None:
+def _store_location(rider: Rider, lat: float, lng: float, heading: float | None, at, *, persist: bool, extra: dict | None = None) -> None:
     v = rider.vehicles.filter(is_primary=True).first()
     try:
         pipe = _r().pipeline()
@@ -108,7 +108,7 @@ def _store_location(rider: Rider, lat: float, lng: float, heading: float | None,
     rider.last_heading = heading
     rider.last_seen_at = at
     if persist:
-        Rider.objects.filter(pk=rider.pk).update(last_location=rider.last_location, last_heading=heading, last_seen_at=at)
+        Rider.objects.filter(pk=rider.pk).update(last_location=rider.last_location, last_heading=heading, last_seen_at=at, **(extra or {}))
 
 
 def update_location(rider: Rider, *, lat: float, lng: float, heading: float | None = None, speed: float | None = None, accuracy: float | None = None, battery: float | None = None, recorded_at=None) -> dict[str, Any]:
@@ -138,7 +138,7 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
             return {"ok": True, "ignored": "impossible_speed", **hint}
     if gap is not None and gap < 0:
         return {"ok": True, "ignored": "out_of_order", **hint}
-    _store_location(rider, lat, lng, heading, at, persist=True)
+    _store_location(rider, lat, lng, heading, at, persist=True, extra={"last_speed_mps": speed, **({"last_battery": battery} if battery is not None else {})})
     # Sample against the last *saved* ping (not the previous update): riders report every 3–5 s and
     # ~20 m apart, so comparing consecutive updates would never cross the thresholds.
     last = RiderLocationPing.objects.filter(rider=rider).order_by("-recorded_at").only("recorded_at", "location", "job_id").first()
@@ -149,7 +149,8 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     throttled = gap is not None and gap < MIN_BROADCAST_GAP_S
     payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "accuracy": accuracy, "at": at.isoformat()}
     if not throttled:
-        broadcast("dispatch", payload)
+        # Dispatch also gets the battery (Live Operations → Rider); the customer's order room never does.
+        broadcast("dispatch", payload | {"battery": battery})
     for job in jobs:
         _refresh_eta(job, lat, lng, at=at)
         _arrival_rule(job, lat, lng, accuracy, at)
@@ -447,7 +448,7 @@ RIDER_STEPS = {"STARTED": "started_at", "AT_STORE": "at_store_at", "PICKED_UP": 
 
 
 @transaction.atomic
-def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: str | None = None, photo_id=None, lat: float | None = None, lng: float | None = None, cash_collected: bool = False) -> DeliveryJob:
+def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: str | None = None, photo_id=None, lat: float | None = None, lng: float | None = None, cash_collected: bool = False, reason: str = "") -> DeliveryJob:
     from commerce.services.orders import reveal_pin, transition
 
     job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order", "rider__user").get(pk=job.pk)
@@ -490,7 +491,7 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     if order_to and order.status != order_to:
         if to == "PICKED_UP" and order.status in ("PREPARING", "READY_FOR_PICKUP"):
             transition(order, "ASSIGNED", actor="system", notify_customer=False)
-        transition(order, order_to, actor=actor if actor in ("rider", "system") else ("system" if to == "EN_ROUTE" else "admin"), actor_id=actor_id)
+        transition(order, order_to, actor=actor if actor in ("rider", "system") else ("system" if to == "EN_ROUTE" else "admin"), actor_id=actor_id, reason=reason)
     if to in ("PICKED_UP", "EN_ROUTE"):
         Rider.objects.filter(pk=job.rider_id).update(presence="EN_ROUTE")
     if to == "COMPLETED":

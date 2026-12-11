@@ -62,7 +62,8 @@ class Command(BaseCommand):
         p.add_argument("--i-know-this-is-not-production", dest="force", action="store_true")
 
     # ------------------------------------------------------------------ helpers
-    def _session(self, user, device: str) -> httpx.Client:
+    def _session(self, user, device: str, app: str = "rider") -> httpx.Client:
+        """A token for `app`: the rider side signs in to the Rider app, shoppers to the shopping app (M4 scopes them)."""
         from accounts.tokens import start_session
 
         class Req:
@@ -70,7 +71,7 @@ class Command(BaseCommand):
             META = {"REMOTE_ADDR": "127.0.0.1"}
             device_id = device
 
-        tok = start_session(user, Req(), device_id=device, app="rider")
+        tok = start_session(user, Req(), device_id=device, app=app)
         return httpx.Client(base_url=self.api, timeout=20, headers={"Authorization": f"Bearer {tok['accessToken']}", "X-Device-Id": device})
 
     def _ok(self, r: httpx.Response) -> dict:
@@ -132,7 +133,7 @@ class Command(BaseCommand):
             cust.phone_verified_at = timezone.now()
             cust.save(update_fields=["phone_verified_at"])
         AuthIdentity.objects.get_or_create(provider="phone", subject=cust.phone, defaults={"user": cust})
-        c = self._session(cust, "sim-customer")
+        c = self._session(cust, "sim-customer", app="customer")
         v = ProductVariant.objects.filter(product__status="PUBLISHED", inventory__on_hand__gt=2, inventory__store_id=store["id"]).order_by("?").first()
         if not v:
             raise CommandError("No in-stock product to order — run the seed first.")

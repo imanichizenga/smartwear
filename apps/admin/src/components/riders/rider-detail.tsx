@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, CheckCircle2, FileText, MessageSquareText, Pause, Phone, Play, Route, Star } from 'lucide-react';
 import { toast } from 'sonner';
-import { RiderAvatar } from '@/components/dispatch/control-room';
+import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { LiveMap, type MapMarker } from '@/components/maps/live-map';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';

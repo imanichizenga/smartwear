@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Bell, BellOff, Bike, Map, MapPin, MapPinOff, Search, Smartphone, Star, UserPlus } from 'lucide-react';
 import { motion } from 'motion/react';
-import { RiderAvatar } from '@/components/dispatch/control-room';
+import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { AppLink } from '@/components/ui/app-link';
 import { Input } from '@/components/ui/field';
 import { Card, Chip, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
