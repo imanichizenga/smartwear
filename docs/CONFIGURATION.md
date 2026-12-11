@@ -110,6 +110,23 @@ The control room (`/dispatch`, permission `dispatch.view`; assigning and admin s
   recorded pings for that job at 8×/30×/120× with a scrubber.
 - It is live from the `dispatch` socket room. A (re)connect takes a full snapshot; there is no polling.
 
+## Order chat — customer, rider and Room Of Jeans (M6)
+
+- One thread per order (`ChatThread(kind="order")`). It opens when a rider is assigned, with the customer and the rider
+  in it; a reassigned rider loses it and the new rider gets it. Trip steps appear as lines (assigned, started,
+  arrived, delivered, cancelled).
+- **Staff join explicitly**: Live operations → Chat or the order page → *Join chat* (or just write). Everyone sees
+  "Amina from Room Of Jeans joined". Reading never joins. Support agents (`support.chat`) and dispatchers
+  (`dispatch.view` to read, `dispatch.assign` to write) can open it (`GET/POST /admin/orders/<id>/chat`).
+- Messages: text, photos, location pins (`{location: {lat, lng, label}}`), and quick replies ("I'm outside",
+  "Coming down", "Call me", "Gate is blue"). Typing, per-party read ticks (`readBy`) and unread counts are live on
+  `thread.<id>`. Everyone but the sender gets a push (unless they have the thread open). The rider's push goes to
+  the Rider app only.
+- Name labels by role, the same in every app: customer = ink, rider = map blue, Room Of Jeans = gold with the mark.
+- **Read-only** `delivery.dispatch.chatReadOnlyAfterHours` (48) after the delivery ends: still readable, no new
+  messages (`409 thread_read_only`). The rider sees the customer's phone only while the job is active.
+- Support conversations are unchanged.
+
 ## Order numbers (Settings → Orders)
 
 `commerce.orderNumberPrefix` (default `RJ`, 1–6 capital letters) prefixes **new** order numbers: `RJ-7K3M-Q9`. Orders placed before a change keep their number. Numbers are unique without the prefix, so admin order search, payments search and the support inbox find an order by its code with either prefix (`SW-7K3M-Q9`, `RJ-7K3M-Q9` or `7K3M-Q9`). Payment references follow the order's own prefix unless **Payments → Reference prefix** is set; references already issued are stored and keep resolving.

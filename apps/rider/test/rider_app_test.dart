@@ -231,6 +231,50 @@ void main() {
   });
 
   /* ------------------------------------------------------------------ history */
+  testWidgets('order chat: role labels, trip events, pins, quick replies, location share, typing, read-only', (t) async {
+    final sem = t.ensureSemantics();
+    final h = await _open(t, '/chat/t-1?title=Neema');
+    // Three parties with their role labels; trip events as centred lines; the customer's pin as a card.
+    expect(find.bySemanticsLabel(RegExp('Neema, Customer')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('Amina, Room Of Jeans')), findsOneWidget);
+    expect(find.text('Juma is delivering this order'), findsOneWidget);
+    expect(find.text('Amina from Room Of Jeans joined'), findsOneWidget);
+    expect(find.text('Blue gate, Mikocheni B'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('chat-location')));
+    await settle(t, rounds: 2);
+    expect(h.launcher.launched.last, contains('query=-6.7712,39.2399'));
+    // Someone else typing shows their name in their colour.
+    h.rt.serverSends({'type': 'chat.typing', 'threadId': 't-1', 'by': 'customer', 'name': 'Neema'});
+    await settle(t, rounds: 2);
+    expect(find.textContaining('typing'), findsOneWidget);
+    // A quick reply sends at once; Share my location sends a pin from the device's fix.
+    await t.tap(find.byKey(const ValueKey('quick-chat.quick.outside')));
+    await settle(t, rounds: 3);
+    final sent = h.api.posts.where((p) => p.$1 == '/chat/threads/t-1/messages').map((p) => p.$2 as Map).toList();
+    expect(sent.last['body'], "I'm outside");
+    await t.tap(find.byKey(const ValueKey('chat-share-location')));
+    await settle(t, rounds: 4);
+    final pin = h.api.posts.where((p) => p.$1 == '/chat/threads/t-1/messages').last.$2 as Map;
+    expect((pin['location'] as Map)['lat'], LocationService.testFix.point.lat);
+    await _close(t, h);
+
+    // After the window closes the chat is read-only: no composer, the closed line instead.
+    final closed = await _open(
+      t,
+      '/chat/t-1?title=Neema',
+      overrides: {
+        '/chat/threads/t-1/messages': () => {
+          ...fx('chat'),
+          'thread': {...(fx('chat')['thread'] as Map), 'canReply': false, 'window': {'open': false, 'closesAt': '2026-12-12T08:30:00+00:00'}},
+        },
+      },
+    );
+    expect(find.text('This chat closed after the delivery. Use Help on the order to reach us.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-share-location')), findsNothing);
+    await _close(t, closed);
+    sem.dispose();
+  });
+
   testWidgets('History replay: the scrubber moves the rider along the recorded trip', (t) async {
     final h = await _open(t, '/history/87359460-c931-4fce-8e6b-155a885de926');
     final replay = t.state<RouteReplayState>(find.byType(RouteReplay));

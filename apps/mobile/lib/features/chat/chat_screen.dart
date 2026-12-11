@@ -5,6 +5,7 @@ import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
@@ -14,6 +15,7 @@ import 'package:roj_flutter/core/realtime.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/order_chat.dart';
 import '../orders/orders_screen.dart' show orderTone;
 import 'chat_data.dart';
 
@@ -193,8 +195,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           }
         });
         if (!mine) _markReadSoon();
+        if (m.str('kind') == 'event') _load(quiet: true); // a join or a step can change who is here and the window
       case 'chat.read':
-        if (e['by'] != _me) setState(() => _otherReadAt = DateTime.tryParse('${e['at']}'));
+        if (e['by'] != _me) {
+          setState(() {
+            _otherReadAt = DateTime.tryParse('${e['at']}');
+            if (_thread != null && !_support) _thread = {..._thread!, 'readBy': {...?_thread!.obj('readBy'), '${e['by']}': '${e['at']}'}};
+          });
+        }
       case 'chat.typing':
         if (e['by'] != _me) {
           setState(() => _typingUntil = DateTime.now().add(const Duration(seconds: 4)));
@@ -222,26 +230,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _rt.emit({'type': 'chat.typing', 'threadId': widget.threadId});
   }
 
-  Future<void> _send([Json? retry]) async {
-    final body = retry?.str('body') ?? _text.text.trim();
-    if (body.isEmpty) return;
+  bool _locating = false;
+
+  Future<void> _shareLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    final loc = await currentLocationForChat(ref);
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (loc == null) return chatLocationDenied(context);
+    await _send(null, loc);
+  }
+
+  Future<void> _send([Json? retry, Json? location]) async {
+    location ??= retry?.obj('data')?['lat'] != null ? retry!.obj('data') : null;
+    final body = retry?.str('body') ?? (location != null ? '' : _text.text.trim());
+    if (body.isEmpty && location == null) return;
     final clientId = retry?.str('clientId') ?? _clientId();
-    if (retry == null) _text.clear();
+    if (retry == null && location == null) _text.clear();
     HapticFeedback.selectionClick();
-    final local = <String, dynamic>{'clientId': clientId, 'sender': _me, 'body': body, 'at': DateTime.now().toUtc().toIso8601String(), '_state': 'pending'};
+    final local = <String, dynamic>{
+      'clientId': clientId,
+      'sender': _me,
+      'body': body,
+      'kind': location != null ? 'location' : 'text',
+      'data': ?location,
+      'at': DateTime.now().toUtc().toIso8601String(),
+      '_state': 'pending',
+    };
     setState(() {
       _items = [for (final m in _items) if (m['clientId'] != clientId || m['id'] != null) m, local];
       _newBelow = 0;
     });
     _jumpToBottom();
     try {
-      final m = await _api.post<Json>('/chat/threads/${widget.threadId}/messages', {'body': body, 'clientId': clientId});
+      final m = await _api.post<Json>('/chat/threads/${widget.threadId}/messages', {'body': body, 'clientId': clientId, 'location': ?location});
       if (!mounted) return;
       setState(() => _items = _merge([m]).where((x) => !(x['id'] == null && x['clientId'] == clientId)).toList());
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _items = [for (final x in _items) if (x['clientId'] == clientId && x['id'] == null) {...x, '_state': 'failed'} else x]);
-      if (e.code == 'thread_closed') showSwToast(context, e.message, error: true);
+      if (e.code == 'thread_closed' || e.code == 'thread_read_only') {
+        showSwToast(context, e.message, error: true);
+        _load(quiet: true);
+      }
     }
   }
 
@@ -312,6 +344,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   items: _items,
                                   me: _me,
                                   otherReadAt: _otherReadAt,
+                                  thread: _support ? null : t,
                                   loadingOlder: _loadingOlder,
                                   typing: typing,
                                   onRetry: _send,
@@ -348,9 +381,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               width: double.infinity,
               padding: EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s4, SwSpace.s5, SwSpace.s4 + context.bottomInset),
               color: c.surface,
-              child: Text(s('chat.readOnly'), style: context.type.bodyS.copyWith(color: c.muted), textAlign: TextAlign.center),
+              child: Text(s(_support ? 'chat.readOnly' : 'chat.closedAfterDelivery'), style: context.type.bodyS.copyWith(color: c.muted), textAlign: TextAlign.center),
             )
-          else
+          else ...[
+            // Order chat: quick replies and "Share my location" above the composer.
+            if (!_support && t != null && !_emoji)
+              Container(
+                color: c.surface,
+                padding: const EdgeInsets.only(top: SwSpace.s2),
+                child: ChatQuickBar(keys: customerQuickReplies, onPick: (v) => _send({'body': v}), onShareLocation: _locating ? null : _shareLocation),
+              ),
             _Composer(
               controller: _text,
               focus: _focus,
@@ -359,6 +399,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               onSend: () => _send(),
               onChanged: _onTyping,
             ),
+          ],
           if (_emoji && canReply)
             SizedBox(
               height: 280 + MediaQuery.paddingOf(context).bottom,
@@ -431,11 +472,14 @@ class _OrderBanner extends ConsumerWidget {
 }
 
 class _MessageList extends StatelessWidget {
-  const _MessageList({required this.controller, required this.items, required this.me, required this.otherReadAt, required this.loadingOlder, required this.typing, required this.onRetry});
+  const _MessageList({required this.controller, required this.items, required this.me, required this.otherReadAt, this.thread, required this.loadingOlder, required this.typing, required this.onRetry});
   final ScrollController controller;
   final List<Json> items;
   final String me;
   final DateTime? otherReadAt;
+
+  /// The order thread (3 parties) — null for support conversations.
+  final Json? thread;
   final bool loadingOlder, typing;
   final void Function(Json) onRetry;
 
@@ -461,11 +505,18 @@ class _MessageList extends StatelessWidget {
         final next = idx < n - 1 ? items[idx + 1] : null;
         final at = _at(m);
         final newDay = prev == null || !_sameDay(_at(prev), at);
-        final groupedWithPrev = !newDay && prev.str('sender') == m.str('sender') && at.difference(_at(prev)).inMinutes < 5;
-        final groupedWithNext = next != null && next.str('sender') == m.str('sender') && _sameDay(_at(next), at) && _at(next).difference(at).inMinutes < 5;
+        if (m.str('kind') == 'event' || m.str('sender') == 'system') {
+          return Column(children: [if (newDay) _DaySeparator(at: at), ChatEventLine(m: m)]);
+        }
+        bool same(Json? o) => o != null && o.str('sender') == m.str('sender') && o.str('name') == m.str('name') && o.str('kind') != 'event';
+        final groupedWithPrev = !newDay && same(prev) && at.difference(_at(prev)).inMinutes < 5;
+        final groupedWithNext = same(next) && _sameDay(_at(next!), at) && _at(next).difference(at).inMinutes < 5;
+        // Order chats: read once anyone else in the thread (the rider, Room Of Jeans) has read it.
+        final read = m['id'] != null &&
+            (thread != null ? chatReaders(thread, _at(m), ChatRole.customer).isNotEmpty : otherReadAt != null && !_at(m).isAfter(otherReadAt!.toLocal()));
         return Column(children: [
           if (newDay) _DaySeparator(at: at),
-          _Bubble(m: m, mine: m.str('sender') == me, showName: !groupedWithPrev, tailed: !groupedWithNext, read: otherReadAt != null && m['id'] != null && !_at(m).isAfter(otherReadAt!.toLocal()), onRetry: () => onRetry(m)),
+          _Bubble(m: m, mine: m.str('sender') == me, roles: thread != null, showName: !groupedWithPrev, tailed: !groupedWithNext, read: read, onRetry: () => onRetry(m)),
         ]);
       },
     );
@@ -495,9 +546,12 @@ class _DaySeparator extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.m, required this.mine, required this.showName, required this.tailed, required this.read, required this.onRetry});
+  const _Bubble({required this.m, required this.mine, this.roles = false, required this.showName, required this.tailed, required this.read, required this.onRetry});
   final Json m;
   final bool mine, showName, tailed, read;
+
+  /// Order chat: role-coloured name labels (customer, rider, Room Of Jeans) and location pins.
+  final bool roles;
   final VoidCallback onRetry;
 
   @override
@@ -507,7 +561,9 @@ class _Bubble extends StatelessWidget {
     final state = m.strN('_state');
     final failed = state == 'failed';
     final body = m.str('body');
-    final emoji = isEmojiOnly(body);
+    final location = roles && m.str('kind') == 'location' ? m.obj('data') : null;
+    final emoji = location == null && isEmojiOnly(body);
+    final role = chatRoleOf(m);
     final at = DateTime.tryParse(m.str('at'))?.toLocal();
     final time = at == null ? '' : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -536,13 +592,25 @@ class _Bubble extends StatelessWidget {
         : Container(
             constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
             padding: const EdgeInsets.fromLTRB(SwSpace.s4, SwSpace.s2, SwSpace.s3, SwSpace.s2),
-            decoration: BoxDecoration(color: mine ? c.ink : c.surface, border: mine ? null : Border.all(color: c.hairline), borderRadius: radius),
+            decoration: BoxDecoration(
+              color: mine ? c.ink : c.surface,
+              border: mine ? null : Border.all(color: roles && role == ChatRole.staff ? c.accent.withValues(alpha: 0.5) : c.hairline),
+              borderRadius: radius,
+            ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              if (!mine && showName) Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(m.str('name'), style: context.type.labelS.copyWith(color: c.muted))),
-              Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.end, spacing: SwSpace.s2, children: [
-                Text(body, style: context.type.bodyM.copyWith(color: mine ? c.onInk : c.ink)),
-                Padding(padding: const EdgeInsets.only(top: 4), child: meta),
-              ]),
+              if (!mine && showName)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: roles ? ChatRoleLabel(role: role, name: m.str('name').split(' · ').first) : Text(m.str('name'), style: context.type.labelS.copyWith(color: c.muted)),
+                ),
+              if (location != null) ...[
+                ChatLocationCard(data: location, mine: mine, onOpen: (u) => launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication)),
+                Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.only(top: 4), child: meta)),
+              ] else
+                Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.end, spacing: SwSpace.s2, children: [
+                  Text(body, style: context.type.bodyM.copyWith(color: mine ? c.onInk : c.ink)),
+                  Padding(padding: const EdgeInsets.only(top: 4), child: meta),
+                ]),
             ]),
           );
     if (failed) {

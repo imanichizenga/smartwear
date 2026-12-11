@@ -21,6 +21,7 @@ import { playChime, PROBLEM_LABEL, PROBLEM_ORDER, problemsOf, routeMidpoint, typ
 import { jobLabel, jobTone, presenceLabel, presenceState, VEHICLES, type DispatchBoard, type DispatchJob, type FinishedJob, type JobReplay, type RiderAdmin } from '@/lib/ops';
 import { useRealtime, type RealtimeEvent } from '@/lib/realtime';
 import { minutesSince, useNow } from '@/lib/use-now';
+import { OrderChat } from '@/components/chat/order-chat';
 import { LiveDrawer, RiderDetail, type DrawerTab } from './live-drawer';
 import { ReplayBar, useReplay } from './replay';
 
@@ -386,6 +387,7 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
                   onFollow={setFollow}
                   onAssign={(rid) => assign(job, rid)}
                   onAuto={() => auto(job)}
+                  chat={<OrderChat orderId={job.orderId} className="h-full" />}
                 />
               ) : rider ? (
                 <aside className="flex h-full flex-col bg-surface" aria-label="Rider details" data-testid="live-drawer">

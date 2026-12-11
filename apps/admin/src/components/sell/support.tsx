@@ -219,7 +219,9 @@ function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }
     const t = setTimeout(() => tick((n) => n + 1), Math.max(0, typingUntil - Date.now()) + 50);
     return () => clearTimeout(t);
   }, [typingUntil]);
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), [msgs.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); // scrollIntoView returns a Promise in current Chrome — never return it as the cleanup
+  }, [msgs.length]);
   const typing = typingUntil > Date.now();
 
   const send = async (body: string, retry?: Msg) => {
@@ -328,8 +330,8 @@ function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }
 }
 
 /** Server messages replace optimistic ones (same clientId); keeps time order; unsent ones stay. */
-function merge(current: Msg[], incoming: Msg[]): Msg[] {
-  const server = new Map<number, Msg>();
+export function merge<M extends { id: number | null; clientId?: string | null; at: string }>(current: M[], incoming: M[]): M[] {
+  const server = new Map<number, M>();
   const delivered = new Set<string>();
   for (const m of [...current, ...incoming]) {
     if (m.id == null) continue;

@@ -2,24 +2,21 @@
  "thread": {
   "id": "t-1",
   "kind": "order",
+  "orderNumber": "RJ-7K3M-Q9",
   "canReply": true,
-  "customer": {
-   "firstName": "Neema"
-  }
+  "customer": {"id": "u-1", "name": "Neema Kweka", "phone": "+255713000999"},
+  "participants": {"customer": {"name": "Neema"}, "rider": {"id": "r-1", "name": "Juma Mwinyi", "photo": null}, "staff": [{"id": "a-1", "name": "Amina"}]},
+  "readBy": {"customer": "2026-12-10T08:24:30+00:00", "rider": "2026-12-10T08:25:00+00:00", "staff": "2026-12-10T08:25:00+00:00"},
+  "window": {"open": true, "closesAt": null}
  },
  "items": [
-  {
-   "id": 1,
-   "sender": "customer",
-   "body": "Hi! I'm at home, the blue gate.",
-   "at": "2026-12-10T08:20:00+00:00"
-  },
-  {
-   "id": 2,
-   "sender": "rider",
-   "body": "Great \u2014 I'm 5 minutes away.",
-   "at": "2026-12-10T08:21:00+00:00"
-  }
+  {"id": 1, "sender": "system", "kind": "event", "name": "Room Of Jeans", "body": "Juma is delivering this order", "data": {"event": "assigned", "rider": "Juma"}, "at": "2026-12-10T08:10:00+00:00"},
+  {"id": 2, "sender": "system", "kind": "event", "name": "Room Of Jeans", "body": "Juma started the delivery", "data": {"event": "started", "rider": "Juma"}, "at": "2026-12-10T08:12:00+00:00"},
+  {"id": 3, "sender": "customer", "kind": "text", "name": "Neema", "body": "Hi! I'm at home, the blue gate.", "at": "2026-12-10T08:20:00+00:00"},
+  {"id": 4, "sender": "rider", "kind": "text", "name": "Juma", "body": "Great — I'm 5 minutes away.", "at": "2026-12-10T08:21:00+00:00"},
+  {"id": 5, "sender": "system", "kind": "event", "name": "Room Of Jeans", "body": "Amina from Room Of Jeans joined the chat", "data": {"event": "joined", "staff": "Amina", "adminId": "a-1"}, "at": "2026-12-10T08:22:00+00:00"},
+  {"id": 6, "sender": "staff", "kind": "text", "name": "Amina · Room Of Jeans", "body": "Neema, Juma has your parcel. Gate code is 4412.", "at": "2026-12-10T08:23:00+00:00"},
+  {"id": 7, "sender": "customer", "kind": "location", "name": "Neema", "body": "", "data": {"lat": -6.7712, "lng": 39.2399, "label": "Blue gate, Mikocheni B"}, "at": "2026-12-10T08:24:00+00:00"}
  ],
  "nextCursor": null
 }

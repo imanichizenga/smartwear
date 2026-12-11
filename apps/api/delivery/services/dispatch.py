@@ -420,6 +420,9 @@ def _assign(job: DeliveryJob, rider: Rider, *, actor: str, actor_id: str = "") -
         transition(order, "ASSIGNED", actor="system" if actor == "rider" else "admin", actor_id=actor_id)
     if rider.last_location:
         _refresh_eta(job, rider.last_location.y, rider.last_location.x)
+    from notifications import order_chat
+
+    order_chat.job_event(job, "ACCEPTED")  # the 3-party chat opens with the customer and the rider in it
     payload = {"type": "job.assigned", "jobId": str(job.id), "orderId": str(order.id), "riderId": str(rider.id)}
     transaction.on_commit(lambda: (broadcast("dispatch", payload), broadcast(f"order.{order.id}", payload), broadcast(f"rider.{rider.id}", payload | {"job": job_out(job, for_rider=True)})))
     if actor != "rider":  # an admin assigned it: wake the Rider app (an accepted offer needs no push)
@@ -501,6 +504,9 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     if to != "ARRIVED":
         job.inside_since = None
         DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
+    from notifications import order_chat
+
+    order_chat.job_event(job, to)
     # Named events for the steps clients react to specially (Start → live sharing; arrival banner; celebration).
     kind = {"STARTED": "job.started", "ARRIVED": "job.arrived", "COMPLETED": "job.completed"}.get(to, "job.status")
     payload = {"type": kind, "jobId": str(job.id), "orderId": str(order.id), "status": to, "by": actor}
@@ -582,6 +588,9 @@ def cancel_job(job: DeliveryJob, *, actor: str, reason: str) -> None:
     rider_id = job.rider_id
     job.status, job.cancelled_at, job.cancel_reason = "CANCELLED", timezone.now(), reason[:240]
     job.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    from notifications import order_chat
+
+    order_chat.job_event(job, "CANCELLED")
     if rider_id:
         r = Rider.objects.get(pk=rider_id)
         Rider.objects.filter(pk=rider_id).update(presence="IDLE" if active_job_count(r) == 0 else "ASSIGNED")

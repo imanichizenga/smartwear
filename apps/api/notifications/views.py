@@ -92,7 +92,15 @@ def message_out(m: ChatMessage) -> dict:
         "id": m.id, "clientId": m.client_id or None, "sender": m.sender_type,
         "name": name.split(" ")[0] if m.sender_type != "staff" else f"{name.split(' ')[0]} · {brand_name()}",
         "body": m.body, "media": media_out(m.media) if m.media_id else None, "at": m.created_at.isoformat(),
+        # text | image | location | event — older messages with a photo predate `kind`.
+        "kind": "image" if m.kind == "text" and m.media_id else m.kind, "data": m.data or None,
     }
+
+
+def _preview(m: ChatMessage) -> str:
+    if m.kind == "location":
+        return "Shared a location"
+    return m.body[:120] or "Sent a photo"
 
 
 def _order_context(o, *, viewer: str) -> dict | None:
@@ -124,6 +132,24 @@ def thread_out(t: ChatThread, *, viewer: str) -> dict:
     last = t.messages.order_by("-created_at").first()
     unread = {"customer": t.unread_for_user, "rider": t.unread_for_rider, "staff": t.unread_for_staff}[viewer]
     other_read = t.staff_read_at if viewer == "customer" else (t.user_read_at if viewer == "staff" else None)
+    extra: dict = {}
+    if t.kind == "order":
+        from delivery.state import RIDER_HOLDS
+
+        from . import order_chat
+
+        win = order_chat.window(t)
+        job = getattr(t.order, "delivery", None)
+        # Delivered/read ticks per party; each app shows the others'.
+        extra = {
+            "participants": order_chat.participants(t, viewer=viewer), "window": win,
+            "readBy": {k: v.isoformat() if v else None for k, v in (("customer", t.user_read_at), ("rider", t.rider_read_at), ("staff", t.staff_read_at))},
+            "joined": viewer == "staff" and order_chat.staff_joined(t),
+        }
+        # The rider sees the customer's phone only while the job is active (privacy rule).
+        hide_phone = viewer == "rider" and not (job and job.status in RIDER_HOLDS)
+        if viewer != "customer":
+            extra["customer"] = {"id": str(t.user_id), "name": t.user.display_name, "phone": None if hide_phone else t.user.phone}
     return {
         "id": str(t.id), "kind": t.kind, "status": t.status, "subject": t.subject or None,
         "orderId": str(t.order_id) if t.order_id else None, "orderNumber": t.order.number if t.order_id else None,
@@ -134,26 +160,50 @@ def thread_out(t: ChatThread, *, viewer: str) -> dict:
         # Read receipts: the other side has read everything up to this time.
         "otherReadAt": other_read.isoformat() if other_read else None,
         "presence": presence_for(viewer, t.user_id) if t.kind == "support" and viewer in ("customer", "staff") else None,
-        "canReply": t.accepts_messages,
-    }
+        "canReply": t.accepts_messages and extra.get("window", {}).get("open", True),
+    } | extra
 
 
-def _post_message(t: ChatThread, sender: str, *, body: str, media_id=None, user=None, admin=None, client_id: str = "") -> tuple[ChatMessage, bool]:
+def _location_data(loc) -> dict | None:
+    """A shared pin: {lat, lng, label?} with real coordinates, or None."""
+    if not isinstance(loc, dict):
+        return None
+    try:
+        lat, lng = float(loc["lat"]), float(loc["lng"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError.bad_request("Share a location with lat and lng") from None
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise ApiError.bad_request("That location isn't on the map")
+    return {"lat": round(lat, 6), "lng": round(lng, 6), "label": str(loc.get("label") or "")[:120]}
+
+
+def _post_message(t: ChatThread, sender: str, *, body: str, media_id=None, user=None, admin=None, client_id: str = "", location=None) -> tuple[ChatMessage, bool]:
     """Returns (message, created). A repeated client_id returns the original message (idempotent send)."""
     if not t.accepts_messages:
         raise ApiError.conflict("thread_closed", "This conversation isn't linked to an order. Start a new one from the order.")
+    if t.kind == "order":
+        from . import order_chat
+
+        if not order_chat.window(t)["open"]:
+            raise ApiError.conflict("thread_read_only", "This chat closed after the delivery. Use Help on the order to reach us.")
     body = (body or "").strip()[:4000]
     client_id = (client_id or "")[:64]
-    if not body and not media_id:
+    loc = _location_data(location) if t.kind == "order" else None
+    if not body and not media_id and not loc:
         raise ApiError.bad_request("Write a message")
     if client_id:
         dup = ChatMessage.objects.filter(thread=t, client_id=client_id).select_related("sender_user", "sender_admin", "media").first()
         if dup:
             return dup, False
     with transaction.atomic():
-        m = ChatMessage.objects.create(thread=t, sender_type=sender, sender_user=user, sender_admin=admin, body=body, media_id=media_id, client_id=client_id)
+        kind = "location" if loc else ("image" if media_id else "text")
+        m = ChatMessage.objects.create(thread=t, sender_type=sender, sender_user=user, sender_admin=admin, body=body, media_id=media_id, client_id=client_id, kind=kind, data=loc or {})
         upd = {"last_message_at": m.created_at}
-        if sender == "customer":
+        if t.kind == "order":
+            from . import order_chat
+
+            upd.update(order_chat.unread_on_post(t, sender, m.created_at))
+        elif sender == "customer":
             upd.update(unread_for_staff=F("unread_for_staff") + (1 if t.kind == "support" else 0), unread_for_rider=F("unread_for_rider") + (1 if t.kind == "order" else 0), status="open", user_read_at=m.created_at)
         elif sender == "rider":
             upd["unread_for_user"] = F("unread_for_user") + 1
@@ -165,10 +215,16 @@ def _post_message(t: ChatThread, sender: str, *, body: str, media_id=None, user=
     if t.kind == "support":
         # Staff inbox lists update live too.
         transaction.on_commit(lambda: broadcast("support", {"type": "support.thread", "threadId": str(t.id), "orderNumber": t.order.number if t.order_id else None}))
-    if sender != "customer":
+    if t.kind == "order":
+        # Three parties: everyone but the sender hears about it (unless they're looking at the thread).
+        if sender != "customer":
+            transaction.on_commit(lambda: _chat_push(t, m))
+        if sender != "rider":
+            transaction.on_commit(lambda: _rider_chat_push(t, m))
+        if sender != "staff":
+            transaction.on_commit(lambda: _staff_push(t, m))
+    elif sender != "customer":
         transaction.on_commit(lambda: _chat_push(t, m))
-    elif t.kind == "order":
-        transaction.on_commit(lambda: _rider_chat_push(t, m))
     else:
         transaction.on_commit(lambda: _staff_push(t, m))
     return m, True
@@ -184,8 +240,8 @@ def _chat_push(t: ChatThread, m: ChatMessage) -> None:
             return
         if (t.user.notification_prefs or {}).get("chat", True) is False:
             return
-        title = f"{brand_name()} · {t.order.number}" if t.kind == "support" and t.order_id else ("New message" if m.sender_type == "staff" else "Your rider")
-        send_to_user(t.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default", app="customer")
+        title = f"{brand_name()} · {t.order.number}" if t.order_id and (t.kind == "support" or m.sender_type == "staff") else ("New message" if m.sender_type == "staff" else "Your rider")
+        send_to_user(t.user, title, _preview(m), {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default", app="customer")
     except Exception:  # noqa: BLE001
         pass
 
@@ -198,15 +254,17 @@ def _rider_chat_push(t: ChatThread, m: ChatMessage) -> None:
     try:
         if t.rider_id is None or is_viewing(str(t.id), "user", str(t.rider.user_id)):
             return
-        title = f"{t.user.display_name} · {t.order.number}" if t.order_id else t.user.display_name
-        send_to_user(t.rider.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="chat", app="rider")
+        who = brand_name() if m.sender_type == "staff" else t.user.display_name
+        title = f"{who} · {t.order.number}" if t.order_id else who
+        send_to_user(t.rider.user, title, _preview(m), {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="chat", app="rider")
     except Exception:  # noqa: BLE001 — a failed push must never fail the chat message
         logging.getLogger(__name__).warning("rider chat push failed for thread %s", t.id, exc_info=True)
 
 
 def _staff_push(t: ChatThread, m: ChatMessage) -> None:
-    """A customer wrote: notify the assigned agent (or support staff) unless someone has the thread open."""
-    if t.kind != "support":
+    """A customer (or, in an order chat, the rider) wrote: notify the assigned agent — or, for support, support staff —
+    unless someone has the thread open. Order chats notify staff only once someone joined."""
+    if t.kind == "order" and t.assigned_to_id is None:
         return
     from accounts.models import AdminUser
 
@@ -218,7 +276,8 @@ def _staff_push(t: ChatThread, m: ChatMessage) -> None:
             return
         admins = [t.assigned_to] if t.assigned_to_id else [a for a in AdminUser.objects.filter(is_active=True).select_related("role")[:50] if a.has_perm_key("support.chat")]
         for a in admins:
-            send_to_admin(a, f"{t.user.display_name} · {t.order.number if t.order_id else 'Support'}", m.body[:120] or "Sent a photo", {"threadId": str(t.id)})
+            who = (t.rider.user.name if m.sender_type == "rider" and t.rider_id else t.user.display_name) or ""
+            send_to_admin(a, f"{who} · {t.order.number if t.order_id else 'Support'}", _preview(m), {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None})
     except Exception:  # noqa: BLE001
         pass
 
@@ -230,8 +289,7 @@ def _mark_read(t: ChatThread, who: str) -> None:
     elif who == "staff":
         ChatThread.objects.filter(pk=t.pk).update(unread_for_staff=0, staff_read_at=now)
     else:
-        ChatThread.objects.filter(pk=t.pk).update(unread_for_rider=0)
-        return
+        ChatThread.objects.filter(pk=t.pk).update(unread_for_rider=0, rider_read_at=now)
     transaction.on_commit(lambda: broadcast(f"thread.{t.id}", {"type": "chat.read", "threadId": str(t.id), "by": who, "at": now.isoformat()}))
 
 
@@ -246,7 +304,8 @@ class ThreadsView(APIView):
     def get(self, request):
         qs = ChatThread.objects.select_related("order", "user", "assigned_to")
         if request.user.kind == "rider" and request.query_params.get("as") == "rider":
-            rows = qs.filter(rider__user=request.user.user).order_by("-last_message_at")[:50]
+            # Only threads of jobs the rider still holds the record of (a reassigned rider loses them).
+            rows = qs.filter(kind="order", rider__user=request.user.user, order__delivery__rider__user=request.user.user).order_by(F("last_message_at").desc(nulls_last=True))[:50]
             return Response({"items": [thread_out(t, viewer="rider") for t in rows]})
         qs = qs.filter(user=request.user.user)
         if request.query_params.get("orderId"):
@@ -263,14 +322,17 @@ class ThreadsView(APIView):
         if d.get("orderId") and d.get("kind") == "order":
             from delivery.state import RIDER_HOLDS
 
+            from . import order_chat
+
             mine = Q(delivery__rider__user=user) if request.user.kind == "rider" else Q(user=user)
             o = Order.objects.select_related("delivery__rider").filter(id=d["orderId"]).filter(mine).first()
-            if o is None or not hasattr(o, "delivery") or not o.delivery.rider_id or o.delivery.status not in RIDER_HOLDS:
+            existing = ChatThread.objects.filter(kind="order", order=o).select_related("order__delivery", "rider").first() if o else None
+            if existing is not None:
+                t = existing  # opened at assignment; stays readable after the delivery
+            elif o is None or not hasattr(o, "delivery") or not o.delivery.rider_id or o.delivery.status not in RIDER_HOLDS:
                 raise ApiError.bad_request("Chat with the rider is available while your delivery is active")
-            t, _ = ChatThread.objects.get_or_create(kind="order", order=o, defaults={"user": o.user, "rider": o.delivery.rider, "subject": o.number})
-            if t.rider_id != o.delivery.rider_id:
-                t.rider = o.delivery.rider
-                t.save(update_fields=["rider"])
+            else:
+                t = order_chat.thread_for_order(o, o.delivery.rider)
         else:
             if request.user.kind == "rider":
                 raise ApiError("Support chat is in the Room Of Jeans app", status_code=403, code="wrong_app")
@@ -318,18 +380,21 @@ class ThreadMessagesView(APIView):
         if t is None:
             raise ApiError.not_found("Conversation")
         if p.kind == "admin":
-            if not p.admin.has_perm_key("support.chat"):
+            from . import order_chat
+
+            ok = p.admin.has_perm_key("support.chat") or (t.kind == "order" and order_chat.staff_can(p.admin, write=request.method == "POST"))
+            if not ok:
                 raise ApiError.forbidden()
             return t, "staff"
         # The Rider app talks as the rider; the shopping app as the customer — never the other way round.
         if t.user_id == p.user.id and p.kind == "customer":
             return t, "customer"
-        if t.kind == "order" and t.rider and t.rider.user_id == p.user.id and p.kind == "rider":
-            from delivery.state import RIDER_HOLDS
+        if t.kind == "order" and p.kind == "rider":
+            from . import order_chat
 
-            if t.order.delivery.status not in RIDER_HOLDS:
-                raise ApiError.forbidden("This delivery is finished")
-            return t, "rider"
+            # The job's current rider, from assignment until the chat closes (then read-only).
+            if order_chat.rider_may_read(t, p.user):
+                return t, "rider"
         raise ApiError.not_found("Conversation")
 
     def get(self, request, tid):
@@ -345,11 +410,15 @@ class ThreadMessagesView(APIView):
     def post(self, request, tid):
         t, who = self._thread(request, tid)
         p = request.user
+        if who == "staff" and t.kind == "order":
+            from . import order_chat
+
+            order_chat.join(t, p.admin)  # writing in an order chat joins it
         m, created = _post_message(
             t, who, body=request.data.get("body") or "", media_id=request.data.get("mediaId"), client_id=request.data.get("clientId") or "",
-            user=p.user if p.kind != "admin" else None, admin=p.admin if p.kind == "admin" else None,
+            user=p.user if p.kind != "admin" else None, admin=p.admin if p.kind == "admin" else None, location=request.data.get("location"),
         )
-        if created and who == "staff" and t.status == "open":
+        if created and who == "staff" and t.kind == "support" and t.status == "open":
             ChatThread.objects.filter(pk=t.pk).update(status="pending", assigned_to=t.assigned_to or p.admin)
         return Response(message_out(m), status=201 if created else 200)
 
@@ -412,6 +481,41 @@ class AdminThreadView(APIView):
             t.assigned_to = request.user.admin if request.data["assignToMe"] else None
         t.save()
         return Response(thread_out(t, viewer="staff"))
+
+
+class AdminOrderChatView(APIView):
+    """`GET /admin/orders/<id>/chat` — the order's 3-party conversation (or null) without joining it;
+    `POST {join: true}` opens it (creating it if no rider was assigned yet) and joins as Room Of Jeans."""
+
+    permission_classes = [IsAdmin]
+
+    def _order(self, request, oid, *, write: bool):
+        from commerce.models import Order
+
+        from . import order_chat
+
+        if not order_chat.staff_can(request.user.admin, write=write):
+            raise ApiError.forbidden()
+        o = Order.objects.select_related("user").filter(id=oid).first()
+        if o is None:
+            raise ApiError.not_found("Order")
+        return o
+
+    def get(self, request, oid):
+        o = self._order(request, oid, write=False)
+        t = ChatThread.objects.filter(kind="order", order=o).select_related("user", "order", "rider__user", "assigned_to").first()
+        return Response({"thread": thread_out(t, viewer="staff") if t else None})
+
+    def post(self, request, oid):
+        from . import order_chat
+
+        o = self._order(request, oid, write=True)
+        job = getattr(o, "delivery", None)
+        t = order_chat.thread_for_order(o, job.rider if job and job.rider_id else None)
+        if (request.data or {}).get("join", True):
+            order_chat.join(t, request.user.admin)
+        t = ChatThread.objects.select_related("user", "order", "rider__user", "assigned_to").get(pk=t.pk)
+        return Response({"thread": thread_out(t, viewer="staff")}, status=201)
 
 
 class AdminPushTokenStatusView(APIView):

@@ -21,6 +21,7 @@ import { useBack } from '@/lib/nav';
 import { realtime } from '@/lib/realtime';
 import { usePrefs } from '@/lib/session';
 import { OrderCardSkeletonList, orderTone } from './orders';
+import { browserLocation, CUSTOMER_QUICK, EventLine, LocationCard, QuickBar, readers, RoleLabel, type Role } from '@/components/chat/order-chat-parts';
 
 type T = (k: string, v?: Record<string, string | number>) => string;
 type Router = TransitionRouter;
@@ -229,7 +230,11 @@ export function ChatScreen({ threadId }: { threadId: string }) {
           if (readTimer.current) clearTimeout(readTimer.current);
           readTimer.current = setTimeout(() => !document.hidden && void api.post(`/chat/threads/${threadId}/read`).catch(() => undefined), 600);
         }
-      } else if (e.type === 'chat.read' && e.by !== me) setOtherReadAt(Date.parse(String(e.at)) || Date.now());
+        if (str(m, 'kind') === 'event') void load(true); // a join or a step changes who is here and the window
+      } else if (e.type === 'chat.read' && e.by !== me) {
+        setOtherReadAt(Date.parse(String(e.at)) || Date.now());
+        setThread((th) => (th && str(th, 'kind') === 'order' ? { ...th, readBy: { ...(obj(th, 'readBy') ?? {}), [String(e.by)]: String(e.at) } } : th));
+      }
       else if (e.type === 'chat.typing' && e.by !== me) setTypingUntil(Date.now() + 4000);
     });
     void api.post(`/chat/threads/${threadId}/read`).catch(() => undefined);
@@ -268,21 +273,34 @@ export function ChatScreen({ threadId }: { threadId: string }) {
     }
   };
 
-  const send = async (retry?: Json) => {
-    const body = retry ? str(retry, 'body') : text.trim();
-    if (!body) return;
-    const clientId = retry ? str(retry, 'clientId') : cid();
-    if (!retry) setText('');
-    const local: Json = { clientId, sender: me, body, at: new Date().toISOString(), _state: 'pending' };
+  const [locating, setLocating] = useState(false);
+  const shareLocation = async () => {
+    setLocating(true);
+    const loc = await browserLocation();
+    setLocating(false);
+    if (!loc) return toast(t('chat.location.denied'), { error: true });
+    await send(undefined, loc);
+  };
+
+  const send = async (retry?: Json, location?: Json | null) => {
+    const loc = location ?? (retry && str(retry, 'kind') === 'location' ? obj(retry, 'data') : null);
+    const body = retry ? str(retry, 'body') : loc ? '' : text.trim();
+    if (!body && !loc) return;
+    const clientId = retry && retry.clientId ? str(retry, 'clientId') : cid();
+    if (!retry && !loc) setText('');
+    const local: Json = { clientId, sender: me, body, kind: loc ? 'location' : 'text', data: loc ?? null, at: new Date().toISOString(), _state: 'pending' };
     setItems((cur) => [...cur.filter((m) => !(m.clientId === clientId && m.id == null)), local]);
     setNewBelow(0);
     toBottom();
     try {
-      const m = await api.post<Json>(`/chat/threads/${threadId}/messages`, { body, clientId });
+      const m = await api.post<Json>(`/chat/threads/${threadId}/messages`, { body, clientId, ...(loc ? { location: loc } : {}) });
       setItems((cur) => merge([m], cur).filter((x) => !(x.id == null && x.clientId === clientId)));
     } catch (e) {
       setItems((cur) => cur.map((x) => (x.clientId === clientId && x.id == null ? { ...x, _state: 'failed' } : x)));
-      if (e instanceof ApiException && e.code === 'thread_closed') toast(e.message, { error: true });
+      if (e instanceof ApiException && (e.code === 'thread_closed' || e.code === 'thread_read_only')) {
+        toast(e.message, { error: true });
+        void load(true);
+      }
     }
   };
 
@@ -346,7 +364,7 @@ export function ChatScreen({ threadId }: { threadId: string }) {
                   <EmptyState title={t('chat.empty.title')} body={t('chat.empty.body')} icon={Ic.messageCircle} />
                 </div>
               ) : (
-                <Messages items={items} me={me} otherReadAt={otherReadAt} onRetry={(m) => void send(m)} />
+                <Messages items={items} me={me} otherReadAt={otherReadAt} thread={support ? null : thread} onRetry={(m) => void send(m)} />
               )}
               {typing && (
                 <div className="mt-2 flex">
@@ -365,9 +383,10 @@ export function ChatScreen({ threadId }: { threadId: string }) {
           )}
         </div>
         {!canReply ? (
-          <p className="t-body-s shrink-0 bg-surface px-5 py-4 pb-[calc(16px+env(safe-area-inset-bottom))] text-center text-muted">{t('chat.readOnly')}</p>
+          <p className="t-body-s shrink-0 bg-surface px-5 py-4 pb-[calc(16px+env(safe-area-inset-bottom))] text-center text-muted">{t(support ? 'chat.readOnly' : 'chat.closedAfterDelivery')}</p>
         ) : (
           <>
+            {!support && thread && !emoji && <QuickBar t={t} keys={CUSTOMER_QUICK} onPick={(v) => void send({ body: v })} onShareLocation={() => void shareLocation()} locating={locating} />}
             <form
               className="flex shrink-0 items-end gap-2 border-t border-hairline bg-surface py-2 pl-2 pr-3"
               style={{ paddingBottom: emoji ? 8 : 'calc(8px + env(safe-area-inset-bottom))' }}
@@ -420,7 +439,7 @@ export function ChatScreen({ threadId }: { threadId: string }) {
   );
 }
 
-function Messages({ items, me, otherReadAt, onRetry }: { items: Json[]; me: string; otherReadAt: number | null; onRetry: (m: Json) => void }) {
+function Messages({ items, me, otherReadAt, thread, onRetry }: { items: Json[]; me: string; otherReadAt: number | null; thread: Json | null; onRetry: (m: Json) => void }) {
   const t = useT();
   return (
     <div>
@@ -431,13 +450,18 @@ function Messages({ items, me, otherReadAt, onRetry }: { items: Json[]; me: stri
         const pAt = prev ? new Date(str(prev, 'at')) : null;
         const nAt = next ? new Date(str(next, 'at')) : null;
         const newDay = !pAt || !sameDay(pAt, at);
-        const groupedPrev = !newDay && prev && str(prev, 'sender') === str(m, 'sender') && at.getTime() - pAt!.getTime() < 300000;
-        const groupedNext = next && str(next, 'sender') === str(m, 'sender') && sameDay(nAt!, at) && nAt!.getTime() - at.getTime() < 300000;
+        const same = (o: Json | undefined) => !!o && str(o, 'sender') === str(m, 'sender') && str(o, 'name') === str(m, 'name') && str(o, 'kind') !== 'event';
+        const groupedPrev = !newDay && same(prev) && at.getTime() - pAt!.getTime() < 300000;
+        const groupedNext = same(next) && sameDay(nAt!, at) && nAt!.getTime() - at.getTime() < 300000;
         const mine = str(m, 'sender') === me;
         const state = strN(m, '_state');
         const body = str(m, 'body');
-        const emoji = emojiOnly(body);
-        const read = otherReadAt != null && m.id != null && at.getTime() <= otherReadAt;
+        const isEvent = str(m, 'kind') === 'event' || str(m, 'sender') === 'system';
+        const location = thread && str(m, 'kind') === 'location' ? obj(m, 'data') : null;
+        const emoji = !location && emojiOnly(body);
+        // Order chats: read once anyone else in the thread (the rider, Room Of Jeans) has read it.
+        const read = m.id != null && (thread ? readers(thread, at.getTime(), me as Role).length > 0 : otherReadAt != null && at.getTime() <= otherReadAt);
+        const role = str(m, 'sender') as Role;
         const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
         const today = new Date();
         const diff = Math.round((new Date(today.toDateString()).getTime() - new Date(at.toDateString()).getTime()) / 86400000);
@@ -457,25 +481,31 @@ function Messages({ items, me, otherReadAt, onRetry }: { items: Json[]; me: stri
                 <Hairline className="flex-1" />
               </div>
             )}
+            {isEvent ? <EventLine t={t} m={m} /> : (
             <div className={cn('flex', mine ? 'justify-end' : 'justify-start', groupedPrev ? 'mt-0.5' : 'mt-2')} style={{ opacity: state === 'pending' ? 0.75 : 1 }}>
-              <button type="button" disabled={state !== 'failed'} onClick={() => onRetry(m)} className="flex max-w-[76%] flex-col items-end text-left disabled:cursor-text md:max-w-[70%]">
+              <button type="button" disabled={state !== 'failed'} onClick={() => onRetry(m)} className={cn('flex min-w-0 max-w-[76%] flex-col text-left disabled:cursor-text md:max-w-[70%]', mine ? 'items-end' : 'items-start')}>
                 {emoji ? (
                   <span className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
                     <span className="text-[40px] leading-[1.15]">{body}</span>
                     {meta}
                   </span>
                 ) : (
-                  <span className={cn('block px-4 py-2 pr-3', mine ? 'bg-ink text-on-ink' : 'border border-hairline bg-surface text-ink', state === 'failed' && 'opacity-70')} style={radius}>
-                    {!mine && !groupedPrev && <span className="t-label-s mb-0.5 block text-muted">{str(m, 'name')}</span>}
-                    <span className="flex flex-wrap items-end justify-end gap-x-2">
-                      <span className="t-body-m whitespace-pre-wrap break-words" style={{ color: 'inherit' }}>{body}</span>
-                      <span className="pt-1">{meta}</span>
-                    </span>
+                  <span className={cn('block px-4 py-2 pr-3', mine ? 'bg-ink text-on-ink' : 'border bg-surface text-ink', state === 'failed' && 'opacity-70')} style={{ ...radius, borderColor: !mine ? (thread && role === 'staff' ? 'color-mix(in srgb, var(--sw-accent) 50%, transparent)' : 'var(--sw-hairline)') : undefined }}>
+                    {!mine && !groupedPrev && (thread ? <span className="mb-0.5 block"><RoleLabel t={t} role={role} name={str(m, 'name').split(' · ')[0]!} /></span> : <span className="t-label-s mb-0.5 block text-muted">{str(m, 'name')}</span>)}
+                    {location ? (
+                      <span className="flex flex-col items-end gap-1"><LocationCard t={t} d={location} mine={mine} />{meta}</span>
+                    ) : (
+                      <span className="flex flex-wrap items-end justify-end gap-x-2">
+                        <span className="t-body-m whitespace-pre-wrap break-words" style={{ color: 'inherit' }}>{body}</span>
+                        <span className="pt-1">{meta}</span>
+                      </span>
+                    )}
                   </span>
                 )}
                 {state === 'failed' && <span className="t-caption mt-0.5 text-danger">{t('chat.failedTapRetry')}</span>}
               </button>
             </div>
+            )}
           </div>
         );
       })}

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LiveMap, type MapMarker, type MapRoute } from '@/components/maps/live-map';
+import { OrderChat } from '@/components/chat/order-chat';
 import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
@@ -210,6 +211,14 @@ export function OrderDetail({ initial }: { initial: Order }) {
                   </div>
                 </div>
               )}
+            </Card>
+          )}
+          {d && (canChat || canAssign) && (
+            <Card className="overflow-hidden">
+              <CardHeader title="Order chat" description="Customer, rider and Room Of Jeans in one thread." />
+              <div className="h-[440px] border-t border-hairline">
+                <OrderChat orderId={o.id} className="h-full" />
+              </div>
             </Card>
           )}
           <Card>

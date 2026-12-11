@@ -59,6 +59,7 @@ class FixtureApi extends Api {
       '/me/orders' => _fx('orders'),
       '/me/loyalty' => _fx('loyalty'),
       '/me/places' => _fx('places'),
+      '/chat/threads/t-1/messages' => _fx('chat_order'),
       // As the server: a fix within 50 m confirms itself, a rougher one asks for the pin.
       '/maps/reverse' => {
         'address': 'Mikocheni B, Kinondoni',
@@ -120,6 +121,10 @@ Future<void> _loadFonts() async {
   await family('Fraunces', ['Fraunces-300.ttf', 'Fraunces-400.ttf', 'Fraunces-500.ttf', 'Fraunces-600.ttf', 'Fraunces-300-italic.ttf']);
   await family('Manrope', ['Manrope-400.ttf', 'Manrope-500.ttf', 'Manrope-600.ttf', 'Manrope-700.ttf']);
   await family('Lucide300', ['Lucide300.ttf']);
+  // A few controls use Material's outline icons (the chat's emoji toggle); the app bundles the font, tests don't.
+  final sdk = Platform.environment['FLUTTER_ROOT'] ?? '${Platform.environment['HOME']}/sdks/flutter';
+  final material = File('$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  if (material.existsSync()) await (FontLoader('MaterialIcons')..addFont(Future.value(ByteData.view(material.readAsBytesSync().buffer)))).load();
 }
 
 /// OSM tiles for the dev-fallback shots. Network images don't resolve inside the widget-test zone, so a first
@@ -216,6 +221,11 @@ final shots = <Shot>[
   const Shot('34-search-results-grid', '/search', prefs: {'sw.searchView': 'grid'}, after: _submitDress),
   const Shot('35-search-small', '/search', width: 360, height: 780, textScale: 1.3, prefs: _recent),
   const Shot('40-category-women', '/c/women?title=Women'),
+  // M6 — the order's 3-party chat (customer view): role labels, trip events, a pin, quick replies.
+  for (final w in const [360.0, 390.0])
+    for (final ts in const [1.0, 1.3]) Shot('ch-${w.round()}-${(ts * 10).round()}-order-chat', '/chat/t-1?title=Juma', width: w, height: w == 390 ? 844 : 780, textScale: ts),
+  Shot('ch-390-10-order-chat-closed', '/chat/t-1?title=Juma', overrides: {'/chat/threads/t-1/messages': () => {..._fx('chat_order'), 'thread': {...(_fx('chat_order')['thread'] as Map), 'canReply': false, 'window': {'open': false}}}}),
+  const Shot('ch-390-10-order-chat-sw', '/chat/t-1?title=Juma', locale: 'sw'),
   const Shot('50-product', '/p/zuri-linen-maxi-dress'),
   const Shot('51-product-full', '/p/zuri-linen-maxi-dress', height: 2600),
   const Shot('52-product-beauty', '/p/velvet-matte-lipstick', height: 1900),

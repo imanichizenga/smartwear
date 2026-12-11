@@ -13,6 +13,7 @@ urlpatterns = [
     path("chat/threads/<uuid:tid>/read", v.ThreadReadView.as_view()),
     path("admin/support", v.AdminSupportInboxView.as_view()),
     path("admin/support/<uuid:tid>", v.AdminThreadView.as_view()),
+    path("admin/orders/<uuid:oid>/chat", v.AdminOrderChatView.as_view()),
     path("admin/push-devices", v.AdminPushTokenStatusView.as_view()),
     path("admin/push/outbox", v.AdminPushOutboxView.as_view()),
 ]

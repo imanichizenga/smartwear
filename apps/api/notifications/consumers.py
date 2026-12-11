@@ -159,7 +159,10 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
             if kind == "order":
                 return p.admin.has_perm_key("orders.view")
             if kind == "thread":
-                return p.admin.has_perm_key("support.chat")
+                from .models import ChatThread
+
+                # Support agents, and dispatchers for order chats (Live Operations → Chat).
+                return p.admin.has_perm_key("support.chat") or (p.admin.has_perm_key("dispatch.view") and ChatThread.objects.filter(id=ident, kind="order").exists())
             if ch == "support":
                 return p.admin.has_perm_key("support.chat")
             if kind == "media":
@@ -178,7 +181,12 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
         if kind == "thread":
             from .models import ChatThread
 
-            return ChatThread.objects.filter(id=ident).filter(user=p.user).exists() or (p.kind == "rider" and ChatThread.objects.filter(id=ident, rider__user=p.user).exists())
+            if p.kind == "rider":
+                from . import order_chat
+
+                t = ChatThread.objects.select_related("order__delivery", "rider").filter(id=ident, kind="order").first()
+                return t is not None and order_chat.rider_may_read(t, p.user)
+            return ChatThread.objects.filter(id=ident, user=p.user).exists()
         return False
 
     @database_sync_to_async

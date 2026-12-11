@@ -94,5 +94,6 @@ def test_order_chat_rider_app_and_shopping_app(world, admin_user, django_capture
     to_rider = next(r for r in rows.values() if r.user_id == world["riderUser"].id and r.source == "chat")
     assert to_customer.app == "customer" and to_rider.app == "rider" and o["number"] in to_rider.title
     msgs = rc.get(f"/v1/chat/threads/{tid}/messages").json()["items"]
-    assert {m["body"] for m in msgs} == {"I'm at the gate", "Coming down"}
+    assert {m["body"] for m in msgs if m["kind"] != "event"} == {"I'm at the gate", "Coming down"}
+    assert [m["data"]["event"] for m in msgs if m["kind"] == "event"] == ["assigned"]  # M6: the chat opens at assignment
     assert rc.post("/v1/chat/threads", {"orderId": o["id"]}, format="json").json()["code"] == "wrong_app"
