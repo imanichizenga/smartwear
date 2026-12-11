@@ -55,7 +55,7 @@ def test_verify_webhook_rejects_forged_stale_and_unsigned(snippe_on):
         snippe.verify_webhook(raw, None, None)
 
 
-def _place(world, client):
+def _place(world, client):  # noqa: F811 — the imported fixture
     v = world["variant"]
     client.post("/v1/cart/items", {"variantId": str(v.id), "qty": 1}, format="json")
     q = client.post("/v1/checkout/quote", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()

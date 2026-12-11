@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from core import ratelimit, settings_service
 from core.audit import audit
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
@@ -18,7 +19,6 @@ from core.pagination import keyset, page_params
 from . import storage
 from .models import Media
 from .pipeline import sniff
-from core.brand import brand_name
 
 ALLOWED = {
     "IMAGE": {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"},

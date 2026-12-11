@@ -105,7 +105,7 @@ def _cache_get(key: str):
 def _cache_set(key: str, value: Any, ttl: int) -> None:
     try:
         settings_service.redis_client().set(key, json.dumps(value), ex=ttl)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -242,7 +242,7 @@ def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str |
     cfg = _cfg()
     mode = mode or cfg.routesTravelMode
     grid = lambda p: f"{round(p[0], 3)},{round(p[1], 3)}"  # noqa: E731
-    key = "sw:maps:route:" + hashlib.sha1(f"{grid(origin)}>{grid(dest)}:{mode}".encode()).hexdigest()
+    key = "sw:maps:route:" + hashlib.sha1(f"{grid(origin)}>{grid(dest)}:{mode}".encode(), usedforsecurity=False).hexdigest()
     if cache:
         hit = _cache_get(key)
         if hit:

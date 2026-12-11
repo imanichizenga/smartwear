@@ -1,10 +1,9 @@
 """End-to-end through the API: bag → quote → place (COD) → dispatch → rider steps → PIN → delivered."""
 from __future__ import annotations
 
-import pytest
 from datetime import timedelta
 
-from django.contrib.gis.geos import Point
+import pytest
 from django.utils import timezone
 
 from accounts.models import User

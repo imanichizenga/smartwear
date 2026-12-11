@@ -38,5 +38,5 @@ def enforce(bucket: str, identity: str, limit: int, window_seconds: int, message
 def reset(bucket: str, identity: str) -> None:
     try:
         redis_client().delete(f"sw:rl:{bucket}:{identity}")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass

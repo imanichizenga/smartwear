@@ -22,7 +22,17 @@ from django.conf import settings as dj
 from django.db import transaction
 from pydantic import BaseModel, ValidationError
 
-from .crypto import KeyRing, decrypt_secret, encrypt_secret, get_path, is_encrypted, mask_secret, parse_key_ring, random_token, set_path
+from .crypto import (
+    KeyRing,
+    decrypt_secret,
+    encrypt_secret,
+    get_path,
+    is_encrypted,
+    mask_secret,
+    parse_key_ring,
+    random_token,
+    set_path,
+)
 from .exceptions import ApiError
 from .settings_schema import PUBLIC_CONFIG_PICK, SECRET_FIELDS, SECRET_PLACEHOLDER, SETTINGS_GROUPS
 
@@ -127,12 +137,12 @@ def _load_raw(group: str) -> tuple[dict, int]:
     value, version = (row.value, row.version) if row else ({}, 0)
     try:
         redis_client().set(key, json.dumps({"value": value, "version": version}), ex=3600)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     return value, version
 
 
-def get(group: str, model: type[T] | None = None) -> T:  # type: ignore[type-var]
+def get(group: str, model: type[T] | None = None) -> T:  # type: ignore[type-var]  # noqa: UP047 — T is shared with other helpers
     _start_listener()
     now = time.monotonic()
     hit = _local.items.get(group)
@@ -262,7 +272,7 @@ def update(group: str, patch: dict[str, Any], *, admin=None, request=None, expec
     _local.clear(group)
     try:
         redis_client().delete(REDIS_KEY.format(group=group))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     return admin_view(group) | {"version": row.version}
 

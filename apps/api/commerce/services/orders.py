@@ -11,7 +11,6 @@ from django.utils import timezone
 
 from core import settings_service
 from core.crypto import decrypt_secret, encrypt_secret
-from core.exceptions import ApiError
 from core.media_urls import media_out
 from delivery import state
 from notifications.realtime import broadcast

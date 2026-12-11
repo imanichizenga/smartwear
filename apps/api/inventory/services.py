@@ -101,8 +101,8 @@ def commit_sale(order) -> None:
 
 
 def _touch_product(variant) -> None:
-    from catalog.services.products import stock_by_variant
     from catalog.models import Product, ProductVariant
+    from catalog.services.products import stock_by_variant
 
     ids = list(ProductVariant.objects.filter(product_id=variant.product_id, is_active=True).values_list("id", flat=True))
     in_stock = any(n > 0 for n in stock_by_variant(ids).values())

@@ -27,7 +27,7 @@ def s3(admin_user):
     c = boto3.client("s3", endpoint_url="http://localhost:9000", aws_access_key_id="smartwear", aws_secret_access_key="smartwear-secret", region_name="us-east-1")
     try:
         c.create_bucket(Bucket="smartwear-test")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     settings_service.update("storage.s3", {"provider": "s3_compatible", "bucket": "smartwear-test", "region": "us-east-1", "accessKeyId": "smartwear", "secretAccessKey": "smartwear-secret", "endpoint": "http://localhost:9000", "forcePathStyle": True}, admin=admin_user)
     return c

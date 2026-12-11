@@ -20,8 +20,21 @@ from core.media_urls import media_out
 from core.pagination import keyset, page_params
 
 from .models import (
-    AttributeDefinition, Badge, Brand, Category, Collection, CollectionProduct, CustomerGroup, PriceList, PriceListEntry, Product,
-    ProductTemplate, ProductVariant, ProductVersion, ScheduledPriceChange, SizeChart,
+    AttributeDefinition,
+    Badge,
+    Brand,
+    Category,
+    Collection,
+    CollectionProduct,
+    CustomerGroup,
+    PriceList,
+    PriceListEntry,
+    Product,
+    ProductTemplate,
+    ProductVariant,
+    ProductVersion,
+    ScheduledPriceChange,
+    SizeChart,
 )
 from .pricing import PricingContext, margin_bps
 from .services import categories as cat_svc
@@ -375,7 +388,7 @@ def collection_admin_out(c: Collection) -> dict:
 
 # ================================================================ products
 def _admin_row(p: Product, stock: dict) -> dict:
-    cover = next((l for l in p.media_links.all() if l.media.type == "IMAGE"), None)
+    cover = next((x for x in p.media_links.all() if x.media.type == "IMAGE"), None)
     vs = list(p.variants.all())
     return {
         "id": str(p.id), "slug": p.slug, "title": p.title, "status": p.status, "brand": p.brand.name if p.brand_id else None,
@@ -409,8 +422,9 @@ class AdminProductsView(APIView):
         if q.get("brandId"):
             qs = qs.filter(brand_id=q["brandId"])
         if q.get("lowStock") == "1":
-            from inventory.models import InventoryLevel
             from django.db.models import F
+
+            from inventory.models import InventoryLevel
 
             low = InventoryLevel.objects.filter(on_hand__lte=F("low_stock_threshold")).values("variant__product_id")
             qs = qs.filter(id__in=low)

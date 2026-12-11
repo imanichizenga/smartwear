@@ -18,7 +18,7 @@ from core.integrations import maps
 from delivery.fees import compute_fee, eta_window, match_zone
 from inventory.services import nearest_store_with_stock, reserve_for_order, store_choice
 
-from ..models import CartItem, Order, OrderItem, Payment, PromoRedemption, SavedPaymentMethod, SavedPlace
+from ..models import CartItem, Order, OrderItem, PromoRedemption, SavedPaymentMethod, SavedPlace
 from . import cart as cart_svc
 from .orders import add_event, new_pin, next_order_number, transition
 
@@ -230,7 +230,6 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
     priced = {str(r["id"]): r for r in q["cart"]["items"]}
     with transaction.atomic():
         pin, pin_enc = new_pin()
-        prep = settings_service.get("checkout").prepTimeMinutes
         order = Order.objects.create(
             number=next_order_number(), user=user, status="PENDING_PAYMENT", customer_type=user.customer_type if not (user.customer_type == "WHOLESALE" and not user.wholesale_approved) else "RETAIL",
             currency=q["cart"]["currency"], subtotal=q["cart"]["subtotal"], discount=q["cart"]["discount"], delivery_fee=q["cart"]["deliveryFee"], tax=q["cart"]["tax"], total=q["cart"]["total"], savings=q["cart"]["savings"],

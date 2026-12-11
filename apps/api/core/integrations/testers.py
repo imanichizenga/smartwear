@@ -89,9 +89,9 @@ def test_beem(params: dict) -> dict:
         checks.append(_check("OTP App ID", bool(cfg.otpAppId), cfg.otpAppId or "Enter the OTP App ID from the Beem OTP dashboard"))
     to = (params or {}).get("testPhone")
     if to:
-        from accounts.phone import normalize_phone
-
         from django.utils import timezone
+
+        from accounts.phone import normalize_phone
 
         # Use the admin's own text when given; otherwise build a plain-text (GSM-safe) message.
         text = str((params or {}).get("testMessage") or "").strip()

@@ -33,6 +33,7 @@ def reconcile_snippe_payments() -> int:
             sync_snippe(p)
             n += 1
         except Exception:  # noqa: BLE001 - one bad payment must not stop the sweep
+            logger.warning("Snippe sync failed for payment %s", p.id, exc_info=True)
             continue
     return n
 

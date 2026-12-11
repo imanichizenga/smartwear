@@ -20,7 +20,19 @@ from django.utils import timezone
 from slugify import slugify
 
 from catalog.seed.extra import (
-    BANNERS, BURST, COLLECTIONS, EXTRA, IMAGE_LOOKS, MIXKIT, MIXKIT_URLS, NEW_BRANDS, SPORT_CATEGORIES, SPORT_ROOT_NAME, SPORT_ROOT_NAME_SW, VIDEO_LOOKS, VIDEO_STORIES,
+    BANNERS,
+    BURST,
+    COLLECTIONS,
+    EXTRA,
+    IMAGE_LOOKS,
+    MIXKIT,
+    MIXKIT_URLS,
+    NEW_BRANDS,
+    SPORT_CATEGORIES,
+    SPORT_ROOT_NAME,
+    SPORT_ROOT_NAME_SW,
+    VIDEO_LOOKS,
+    VIDEO_STORIES,
 )
 
 from .seed import Command as BaseSeed
@@ -68,7 +80,6 @@ class Command(BaseSeed):
     def _sports_department(self, admin):
         from catalog.models import Category
         from catalog.services import categories as cat_svc
-
         from catalog.services.seed_taxonomy import ensure_root
 
         # Only the Activewear branch of the standard tree (Women, Men, Training shoes) — other optional departments stay off.

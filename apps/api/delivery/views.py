@@ -16,6 +16,7 @@ from accounts.permissions import AdminPerm, IsRider
 from accounts.phone import normalize_phone
 from core import settings_service
 from core.audit import audit
+from core.brand import brand_name
 from core.crypto import decrypt_secret, encrypt_secret
 from core.exceptions import ApiError
 from core.integrations import maps
@@ -24,9 +25,17 @@ from core.pagination import keyset, page_params
 from inventory.models import InventoryLevel, StockMovement, StockTransfer, Store
 
 from . import state
-from .models import DeliveryJob, DeliveryOffer, DeliveryZone, Rider, RiderDocument, RiderLocationPing, RiderPayout, Vehicle
+from .models import (
+    DeliveryJob,
+    DeliveryOffer,
+    DeliveryZone,
+    Rider,
+    RiderDocument,
+    RiderLocationPing,
+    RiderPayout,
+    Vehicle,
+)
 from .services import dispatch, payouts
-from core.brand import brand_name
 
 
 def _rider(request) -> Rider:
@@ -698,7 +707,7 @@ class AdminInventoryView(APIView):
         if q.get("q"):
             qs = qs.filter(Q(variant__sku__icontains=q["q"]) | Q(variant__product__title__icontains=q["q"]))
         rows, nxt = keyset(qs, ["variant__product__title", "id"], cursor, limit)
-        return Response({"items": [{"id": l.id, "store": {"id": str(l.store_id), "name": l.store.name}, "variantId": str(l.variant_id), "sku": l.variant.sku, "product": {"id": str(l.variant.product_id), "title": l.variant.product.title}, "options": " · ".join(o.value for o in l.variant.option_values.all()), "onHand": l.on_hand, "reserved": l.reserved, "available": l.available, "lowStockThreshold": l.low_stock_threshold, "low": l.on_hand <= l.low_stock_threshold, "updatedAt": l.updated_at.isoformat()} for l in rows], "nextCursor": nxt})
+        return Response({"items": [{"id": x.id, "store": {"id": str(x.store_id), "name": x.store.name}, "variantId": str(x.variant_id), "sku": x.variant.sku, "product": {"id": str(x.variant.product_id), "title": x.variant.product.title}, "options": " · ".join(o.value for o in x.variant.option_values.all()), "onHand": x.on_hand, "reserved": x.reserved, "available": x.available, "lowStockThreshold": x.low_stock_threshold, "low": x.on_hand <= x.low_stock_threshold, "updatedAt": x.updated_at.isoformat()} for x in rows], "nextCursor": nxt})
 
     def post(self, request):
         """Adjustment: {storeId, variantId, delta | setTo, reason, note}"""

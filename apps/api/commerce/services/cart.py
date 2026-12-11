@@ -36,9 +36,9 @@ def _variant_qs():
 def _image_for(v: ProductVariant):
     links = list(v.product.media_links.all())
     ov_ids = {o.id for o in v.option_values.all()}
-    for l in links:
-        if l.option_value_id and l.option_value_id in ov_ids:
-            return l.media
+    for x in links:
+        if x.option_value_id and x.option_value_id in ov_ids:
+            return x.media
     vm = [m for m in v.media.all() if m.type == "IMAGE" and m.status == "READY"]
     if vm:
         return vm[0]
@@ -182,7 +182,7 @@ def price_for_user(user, *, delivery_fee: int = 0, promo_code: str | None = None
         else:
             promo_info = {"code": code, "ok": False, "reason": res["reason"], "message": PROMO_MESSAGES.get(res["reason"], "Code can't be applied")}
     totals = price_cart(lines, ctx, delivery_fee=0 if free_delivery else delivery_fee, discount=discount)
-    by_line = {l["lineId"]: l for l in totals.lines}
+    by_line = {x["lineId"]: x for x in totals.lines}
 
     def render(i: CartItem, saved: bool) -> dict[str, Any] | None:
         v = variants.get(str(i.variant_id))

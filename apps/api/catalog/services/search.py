@@ -210,7 +210,7 @@ def vocab() -> nlp.Vocab:
     if r is not None:
         try:
             r.set(_VOCAB_KEY, json.dumps({"colors": colors, "sizes": sizes, "brands": brands, "categories": categories, "words": sorted(words)}), ex=300)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
     return v
 
@@ -218,7 +218,7 @@ def vocab() -> nlp.Vocab:
 def invalidate_vocab() -> None:
     try:
         settings_service.redis_client().delete(_VOCAB_KEY)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -455,7 +455,7 @@ def record_event(kind: str, q: str, *, results: int | None = None) -> None:
                 p.zincrby(z, 1, q)
                 p.expire(z, 40 * 86400)
         p.execute()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -476,7 +476,7 @@ def _window(kind: str, days: int) -> Counter:
         for rows in p.execute():
             for q, n in rows:
                 out[q] += int(n)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     return out
 
@@ -541,7 +541,7 @@ def suggest(q: str, *, limit: int = 4, locale: str = "en") -> dict[str, Any]:
             hit = r.get(key)
             if hit:
                 return json.loads(hit)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
     v = vocab()
     scored, _ = _text_search(published(), qn, min_ft=1)  # as you type: typo matches only when nothing matches
@@ -569,6 +569,6 @@ def suggest(q: str, *, limit: int = 4, locale: str = "en") -> dict[str, Any]:
     if r is not None:
         try:
             r.set(key, json.dumps(out), ex=60)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
     return out

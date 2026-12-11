@@ -47,7 +47,7 @@ class Command(BaseCommand):
         riders = list(Rider.objects.filter(status="ACTIVE").select_related("home_store", "user"))
         if not riders:
             raise CommandError("No active riders — run the seed first.")
-        rnd = random.Random(7)
+        rnd = random.Random(7)  # noqa: S311 — demo data, not security
         for r in riders:
             s = r.home_store
             lat, lng = s.location.y + rnd.uniform(-0.006, 0.006), s.location.x + rnd.uniform(-0.006, 0.006)

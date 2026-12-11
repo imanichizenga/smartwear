@@ -58,7 +58,7 @@ def _mark_revoked(session_ids: list[str]) -> None:
         for sid in session_ids:
             pipe.set(REVOKED_KEY.format(sid=sid), "1", ex=ttl)
         pipe.execute()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 

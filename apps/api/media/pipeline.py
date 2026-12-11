@@ -201,8 +201,8 @@ def process_image(m: Media, src: str, work: str) -> dict[str, Any]:
             variants.append({"width": im.width, "height": im.height, "format": fmt, "key": key, "bytes": len(buf), "label": f"w{w}"})
     # Placeholders + dominant colour from a tiny copy
     tiny = img.thumbnail_image(32)
-    from PIL import Image as PILImage
     import blurhash
+    from PIL import Image as PILImage
 
     pil = PILImage.open(io.BytesIO(tiny.write_to_buffer(".png")))
     bh = blurhash.encode(pil.convert("RGB"), 4, 5 if img.height > img.width else 3)
@@ -221,7 +221,7 @@ def process_image(m: Media, src: str, work: str) -> dict[str, Any]:
 # ---------------------------------------------------------------- video / audio helpers
 def _run(cmd: list[str], timeout: int = 900) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603 — fixed ffmpeg/ffprobe argv, no shell
     except subprocess.TimeoutExpired as e:
         raise PipelineError(f"{cmd[0]} timed out") from e
     if r.returncode != 0:
@@ -330,15 +330,16 @@ def process_video(m: Media, src: str, work: str) -> dict[str, Any]:
     storage.upload_file(prev, prkey, "video/mp4")
     variants.append({"width": 540 if w < h else round(540 * w / h), "height": round(540 * h / w) if w < h else 540, "format": "mp4", "key": prkey, "bytes": os.path.getsize(prev), "label": "preview"})
     tiny = pimg.thumbnail_image(32)
-    from PIL import Image as PILImage
     import blurhash
+    from PIL import Image as PILImage
 
     bh = blurhash.encode(PILImage.open(io.BytesIO(tiny.write_to_buffer(".png"))).convert("RGB"), 4, 3)
     return {"width": w, "height": h, "duration_ms": int(duration * 1000), "variants": variants, "blurhash": bh, "sha256": sha}
 
 
 def waveform_peaks(path: str, buckets: int = 96) -> list[float]:
-    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True, timeout=120).stdout
+    raw = subprocess.run(["ffmpeg",  # noqa: S603, S607 — fixed argv, no shell; ffmpeg is on PATH in the image
+         "-hide_banner", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True, timeout=120).stdout
     import array
 
     samples = array.array("h")
@@ -429,7 +430,7 @@ def _after_ready(m: Media) -> None:
         from notifications.realtime import broadcast
 
         broadcast("media", {"type": "media.ready", "mediaId": str(m.id), "status": m.status})
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     for pid in ProductMedia.objects.filter(media=m).values_list("product_id", flat=True):
         from catalog.models import Product

@@ -5,8 +5,19 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from catalog.pricing import (
-    CartLine, PriceListEntry, PricingContext, PromoRule, Tier, VariantPricing, WholesaleSettings, apply_rounding, evaluate_promo,
-    margin_bps, price_cart, tier_table, unit_price_for,
+    CartLine,
+    PriceListEntry,
+    PricingContext,
+    PromoRule,
+    Tier,
+    VariantPricing,
+    WholesaleSettings,
+    apply_rounding,
+    evaluate_promo,
+    margin_bps,
+    price_cart,
+    tier_table,
+    unit_price_for,
 )
 
 P = VariantPricing(retail_price=25000, compare_at_price=30000, tiers=[Tier(6, 21000), Tier(24, 18000)], moq=6, currency="TZS")

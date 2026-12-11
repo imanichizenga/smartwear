@@ -6,9 +6,8 @@ import time
 
 import pytest
 import respx
-from httpx import Response
-
 from django.contrib.gis.geos import Point
+from httpx import Response
 
 from accounts.models import User
 from commerce.models import Order

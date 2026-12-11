@@ -1,6 +1,7 @@
 import base64
 
 import pytest
+from cryptography.exceptions import InvalidTag
 
 from core.crypto import decrypt_secret, encrypt_secret, mask_secret, parse_key_ring, rotate_if_needed
 
@@ -19,7 +20,7 @@ def test_tamper_detected():
     ring = parse_key_ring(K1)
     c = encrypt_secret("x", ring)
     tampered = c[:-2] + ("B" if c[-2] == "A" else "A") + c[-1]
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidTag):
         decrypt_secret(tampered, ring)
 
 

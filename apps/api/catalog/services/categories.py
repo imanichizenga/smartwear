@@ -24,12 +24,12 @@ from slugify import slugify
 
 from core import settings_service
 from core.audit import audit
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 
 from ..models import AttributeDefinition, Category, Product, ProductCategory, SizeChart
 from ..taxonomy import CATEGORY_ICONS, MAX_DEPTH, ROOT_BY_KEY, ROOTS
-from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.catalog")
 TREE_KEY = "sw:catalog:tree:{v}:{scope}"
@@ -426,7 +426,7 @@ def public_tree(locale: str = "en", *, include_empty: bool = True) -> list[dict[
         cached = settings_service.redis_client().get(key)
         if cached:
             return json.loads(cached)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     qs = Category.objects.filter(is_active=True, archived_at__isnull=True, show_in_nav=True).select_related("image")
     if not include_empty:
@@ -434,7 +434,7 @@ def public_tree(locale: str = "en", *, include_empty: bool = True) -> list[dict[
     tree = build_tree(list(qs), lambda c: _public_node(c, locale))
     try:
         settings_service.redis_client().set(key, json.dumps(tree), ex=3600)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     return tree
 
@@ -477,7 +477,9 @@ def category_detail(cat: Category, locale: str = "en") -> dict[str, Any]:
     attr_keys = effective_attribute_keys(cat)
     defs = {d.key: d for d in AttributeDefinition.objects.filter(key__in=attr_keys, filterable=True)}
     chart = effective_size_chart(cat)
-    nm = (lambda c: c.name_sw if locale == "sw" and c.name_sw else c.name)
+    def nm(c):
+        return c.name_sw if locale == "sw" and c.name_sw else c.name
+
     return {
         **_public_node(cat, locale),
         "description": (cat.description_sw if locale == "sw" and cat.description_sw else cat.description) or None,

@@ -3,7 +3,7 @@ from .settings import *  # noqa: F403
 from .settings import REDIS_URL as _BASE_REDIS
 
 _base = _BASE_REDIS.rstrip("/").rsplit("/", 1)[0] if _BASE_REDIS.count("/") > 2 else _BASE_REDIS.rstrip("/")
-import os as _os
+import os as _os  # noqa: E402
 
 # Each pytest-xdist worker gets its own Redis DB (gw0 → 15, gw1 → 14, …) so per-test flushes never collide.
 _worker = _os.environ.get("PYTEST_XDIST_WORKER", "gw0")

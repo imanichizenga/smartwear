@@ -57,7 +57,7 @@ def cleanup_orphans() -> dict:
             storage.abort_multipart(m.original_key, m.multipart_upload_id)
         try:
             storage.delete([m.original_key])
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         m.delete()
     deleted = 0

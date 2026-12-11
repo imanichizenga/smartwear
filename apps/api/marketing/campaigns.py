@@ -14,9 +14,8 @@ def audience_queryset(aud: dict, channel: str):
         # exclude(prefs__key=False) alone would also drop users who never set the key (NULL in SQL), so match the opt-out explicitly.
         qs = qs.filter(phone__isnull=False).exclude(Q(notification_prefs__has_key="sms") & Q(notification_prefs__sms=False))
     else:
-        from notifications.models import PushToken
-
         from core import settings_service
+        from notifications.models import PushToken
 
         qs = qs.exclude(Q(notification_prefs__has_key="marketing") & Q(notification_prefs__marketing=False))
         # Only people with a live device token (a bare LEFT JOIN would also match users with no token at all) —

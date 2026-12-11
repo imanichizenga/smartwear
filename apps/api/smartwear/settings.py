@@ -123,7 +123,8 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
-import os as _os
+import os as _os  # noqa: E402
+
 STATIC_ROOT = _os.environ.get("STATIC_ROOT") or (BASE_DIR / "staticfiles")
 STORAGES = {"staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"}}
 

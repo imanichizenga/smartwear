@@ -23,7 +23,17 @@ from core.integrations import maps
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
 
-from .models import CartItem, Order, Review, ReturnRequest, SavedPaymentMethod, SavedPlace, WholesaleApplication, WishlistBoard, WishlistItem
+from .models import (
+    CartItem,
+    Order,
+    ReturnRequest,
+    Review,
+    SavedPaymentMethod,
+    SavedPlace,
+    WholesaleApplication,
+    WishlistBoard,
+    WishlistItem,
+)
 from .services import cart as cart_svc
 from .services import checkout as checkout_svc
 from .services import payments as pay_svc

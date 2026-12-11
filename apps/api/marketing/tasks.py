@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import logging
-
-from celery import shared_task
 from datetime import timedelta
 
+from celery import shared_task
 from django.utils import timezone
+
 from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.marketing")

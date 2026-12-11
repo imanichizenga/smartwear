@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.permissions import AdminPerm, require_perm
 from core.audit import audit
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
@@ -24,7 +25,6 @@ from delivery import state
 from .models import Order, OrderItem, PromoCode, ReturnRequest, Review, WholesaleApplication
 from .services import payments as pay_svc
 from .services.orders import STATUS_LABELS, add_event, number_q, order_out, order_queryset, sla, transition
-from core.brand import brand_name
 
 
 def _order(oid) -> Order:
@@ -526,7 +526,7 @@ class AdminDashboardView(APIView):
             "byStatus": by_status, "hourly": [{"hour": h["h"].isoformat(), "sales": h["s"], "orders": h["n"]} for h in hourly],
             "last14Days": [{"date": d["d"].isoformat(), "sales": d["s"], "orders": d["n"]} for d in days],
             "topProducts": [{"productId": str(t["product_id"]) if t["product_id"] else None, "title": t["title"], "qty": t["qty"], "revenue": t["revenue"]} for t in top],
-            "lowStock": [{"sku": l.variant.sku, "title": l.variant.product.title, "store": l.store.name, "onHand": l.on_hand, "threshold": l.low_stock_threshold, "productId": str(l.variant.product_id)} for l in low],
+            "lowStock": [{"sku": x.variant.sku, "title": x.variant.product.title, "store": x.store.name, "onHand": x.on_hand, "threshold": x.low_stock_threshold, "productId": str(x.variant.product_id)} for x in low],
             "riders": dict(Rider.objects.filter(status="ACTIVE").values("presence").annotate(n=Count("id")).values_list("presence", "n")),
             "needsRider": Order.objects.filter(delivery__status__in=["SEARCHING", "OFFERED", "NO_RIDER"]).count(),
             "pendingWholesale": WholesaleApplication.objects.filter(status="PENDING").count(), "pendingReviews": Review.objects.filter(status="PENDING").count(),

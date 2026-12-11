@@ -3,7 +3,7 @@ from __future__ import annotations
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.models import TimeStamped, UUIDModel
+from core.models import UUIDModel
 
 SECTION_TYPES = [
     ("category_bar", "Category bar"), ("stories", "Stories row"), ("hero", "Hero carousel"), ("new_in", "New in"), ("collections", "Curated collections"), ("for_you", "For you"),

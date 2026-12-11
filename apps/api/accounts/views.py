@@ -19,8 +19,20 @@ from .authentication import ADMIN_COOKIE
 from .models import AdminInvite, AdminSession, AdminUser, Role, Session, User
 from .permissions import AdminPerm, IsAdmin, IsAppUser
 from .serializers import (
-    AcceptInviteIn, AdminBootstrapIn, AdminCodeIn, AdminLoginIn, AdminReauthIn, GoogleIn, InviteIn, ProfileIn, RefreshIn,
-    RequestOtpIn, StyleProfileIn, VerifyOtpIn, admin_out, user_out,
+    AcceptInviteIn,
+    AdminBootstrapIn,
+    AdminCodeIn,
+    AdminLoginIn,
+    AdminReauthIn,
+    GoogleIn,
+    InviteIn,
+    ProfileIn,
+    RefreshIn,
+    RequestOtpIn,
+    StyleProfileIn,
+    VerifyOtpIn,
+    admin_out,
+    user_out,
 )
 
 

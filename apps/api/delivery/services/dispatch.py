@@ -17,19 +17,18 @@ from typing import Any
 
 from django.contrib.gis.geos import Point
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from core import settings_service
+from core.brand import brand_name
 from core.exceptions import ApiError
-from core.media_urls import media_out
 from core.integrations import maps
+from core.media_urls import media_out
 from notifications.realtime import broadcast
 
 from .. import state
 from ..fees import rider_earning
 from ..models import DeliveryJob, DeliveryOffer, Rider, RiderLocationPing
-from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.dispatch")
 GEO_KEY = "sw:riders:geo"
@@ -84,7 +83,7 @@ def go_offline(rider: Rider) -> Rider:
     try:
         _r().zrem(GEO_KEY, str(rider.id))
         _r().delete(RIDER_KEY.format(id=rider.id))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     rider.presence = "OFFLINE"
     rider.online_since = None
@@ -361,7 +360,7 @@ def _alert_dispatchers(title: str, body: str) -> None:
     for a in AdminUser.objects.filter(is_active=True, role__key__in=["SUPER_ADMIN", "MANAGER", "DISPATCHER"]):
         try:
             send_to_admin(a, title, body, {"kind": "dispatch_alert"})
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
 
@@ -634,7 +633,7 @@ def watchdog() -> dict[str, int]:
                 _r().zrem(GEO_KEY, rid)
                 Rider.objects.filter(id=rid, presence="IDLE").update(presence="OFFLINE", online_since=None)
                 stale += 1
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     if cfg.mode != "manual":
         for job in DeliveryJob.objects.filter(status="SEARCHING").values_list("id", flat=True)[:50]:

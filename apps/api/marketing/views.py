@@ -13,13 +13,26 @@ from catalog.models import Collection, Product
 from catalog.services.viewer import locale_of, request_user
 from core import settings_service
 from core.audit import audit
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
 
-from .models import SECTION_TYPES, Banner, Campaign, CampaignDelivery, DropSubscription, HomeSection, Look, LookProductTag, LookReaction, Story, StoryItem, StoryView
+from .models import (
+    SECTION_TYPES,
+    Banner,
+    Campaign,
+    CampaignDelivery,
+    DropSubscription,
+    HomeSection,
+    Look,
+    LookProductTag,
+    LookReaction,
+    Story,
+    StoryItem,
+    StoryView,
+)
 from .services import banner_out, look_out, render_home, story_out
-from core.brand import brand_name
 
 
 class HomeView(APIView):
@@ -30,7 +43,7 @@ class HomeView(APIView):
             from core import settings_service as ss
 
             ss.redis_client().pfadd(f"sw:metrics:sessions:{timezone.localtime():%Y%m%d}", request.headers.get("X-Device-Id") or (request.META.get("REMOTE_ADDR") or ""))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         resp = Response(render_home(request_user(request), locale_of(request)))
         resp["Cache-Control"] = "private, max-age=30"
@@ -74,8 +87,8 @@ class LookReactView(APIView):
             except IntegrityError:
                 pass
             if kind == "save" and request.data.get("saveProducts", True):
-                from commerce.views import _default_board
                 from commerce.models import WishlistItem
+                from commerce.views import _default_board
 
                 board = _default_board(request.user.user)
                 for t in lk.tags.all():
@@ -594,7 +607,7 @@ class CampaignOpenedView(APIView):
             from notifications.realtime import broadcast
 
             broadcast("admin.campaigns", {"type": "campaign.opened", "campaignId": str(c.id)})
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         return Response({"ok": True})
 

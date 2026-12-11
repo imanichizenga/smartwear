@@ -98,7 +98,7 @@ def test_s3_test_connection_against_local_store(admin_user):
         s3.create_bucket(Bucket="smartwear-test")
     except s3.exceptions.BucketAlreadyOwnedByYou:
         pass
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     s3.put_bucket_cors(Bucket="smartwear-test", CORSConfiguration={"CORSRules": [{"AllowedMethods": ["GET", "PUT", "POST"], "AllowedOrigins": ["*"], "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"]}]})
     settings_service.update("storage.s3", {"provider": "s3_compatible", "bucket": "smartwear-test", "region": "us-east-1", "accessKeyId": "smartwear", "secretAccessKey": "smartwear-secret", "endpoint": "http://localhost:9000", "forcePathStyle": True}, admin=admin_user)
@@ -155,6 +155,7 @@ def test_promo_code_entry_defaults_hidden_and_is_public(api, admin_user):
     settings_service.invalidate()
     assert api.get("/v1/config/public").json()["checkout"]["promoCodeEntry"] == "checkout"
     import pytest
+
     from core.exceptions import ApiError
 
     with pytest.raises(ApiError):

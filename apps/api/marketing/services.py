@@ -7,7 +7,7 @@ from typing import Any
 from django.db.models import Q
 from django.utils import timezone
 
-from catalog.models import Brand, Category, Collection, Product, ProductView
+from catalog.models import Brand, Category, Collection, ProductView
 from catalog.services.products import card_queryset, cards
 from catalog.services.search import collection_rule_q, published
 from catalog.services.viewer import context_for_user
@@ -57,7 +57,7 @@ def for_you_queryset(user):
     if deps:
         q |= Q(department__in=deps + ["unisex"])
     viewed_cats = list(Category.objects.filter(primary_products__in=ProductView.objects.filter(user=user).order_by("-viewed_at").values("product_id")[:30]).values_list("path", flat=True).distinct()[:6])
-    from commerce.models import OrderItem, WishlistItem
+    from commerce.models import OrderItem
 
     wish_cats = list(Category.objects.filter(primary_products__wishlist_items__board__user=user).values_list("path", flat=True).distinct()[:6])
     bought = list(Category.objects.filter(primary_products__in=OrderItem.objects.filter(order__user=user).values("product_id")).values_list("path", flat=True).distinct()[:6])

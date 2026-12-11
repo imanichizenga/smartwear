@@ -83,7 +83,7 @@ def _check_totp(admin: AdminUser, code: str) -> bool:
         try:
             if not settings_service.redis_client().set(key, step, nx=True, ex=120):
                 return False
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
     return ok
 

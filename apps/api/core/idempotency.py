@@ -27,7 +27,7 @@ def idempotent(request, scope: str, owner: str, fn: Callable[[], Response]) -> R
         if rec.request_hash != body_hash:
             raise ApiError.conflict("idempotency_mismatch", "This Idempotency-Key was used with a different request.") from None
         if rec.status_code is None:
-            raise ApiError.conflict("idempotency_in_progress", "The original request is still being processed.")
+            raise ApiError.conflict("idempotency_in_progress", "The original request is still being processed.") from None
         resp = Response(rec.response, status=rec.status_code)
         resp["Idempotent-Replay"] = "true"
         return resp

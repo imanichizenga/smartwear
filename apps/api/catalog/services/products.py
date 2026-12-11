@@ -6,25 +6,47 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Count, Prefetch
 from django.utils import timezone
 from slugify import slugify
 
 from core import settings_service
 from core.audit import audit
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 from inventory.models import InventoryLevel, Store
 from media.models import Media
 
 from ..models import (
-    AttributeDefinition, Badge, Brand, Category, Collection, CollectionProduct, OptionType, OptionValue, PriceTier, Product,
-    ProductCategory, ProductMedia, ProductRelation, ProductVariant, ProductVersion, SizeChart,
+    AttributeDefinition,
+    Badge,
+    Brand,
+    Category,
+    Collection,
+    CollectionProduct,
+    OptionType,
+    OptionValue,
+    PriceTier,
+    Product,
+    ProductCategory,
+    ProductMedia,
+    ProductRelation,
+    ProductVariant,
+    ProductVersion,
+    SizeChart,
 )
-from ..pricing import PricingContext, Tier, VariantPricing, apply_rounding, can_see_wholesale, tier_table, unit_price_for
+from ..pricing import (
+    PricingContext,
+    Tier,
+    VariantPricing,
+    apply_rounding,
+    can_see_wholesale,
+    tier_table,
+    unit_price_for,
+)
 from . import categories as cat_svc
-from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.catalog")
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -85,10 +107,10 @@ def _is_new(p: Product) -> bool:
 
 def product_card(p: Product, ctx: PricingContext, *, locale: str = "en", wishlisted: set | None = None) -> dict[str, Any]:
     variants = list(p.variants.all())
-    links = [l for l in p.media_links.all() if l.role in ("gallery", "hover")]
-    images = [l for l in links if l.media.type == "IMAGE"]
-    cover_link = next((l for l in images if l.role == "gallery"), images[0] if images else None)
-    hover_link = next((l for l in images if l.role == "hover"), None) or next((l for l in images if l is not cover_link), None)
+    links = [x for x in p.media_links.all() if x.role in ("gallery", "hover")]
+    images = [x for x in links if x.media.type == "IMAGE"]
+    cover_link = next((x for x in images if x.role == "gallery"), images[0] if images else None)
+    hover_link = next((x for x in images if x.role == "hover"), None) or next((x for x in images if x is not cover_link), None)
     swatches = []
     for ot in p.option_types.all():
         if ot.kind in ("color", "shade"):
@@ -144,8 +166,8 @@ def product_detail(p: Product, ctx: PricingContext, *, user=None, locale: str = 
     stock = stock_by_variant([v.id for v in variants])
     low_threshold = 3
     all_links = list(ProductMedia.objects.filter(product=p, media__status="READY").select_related("media", "option_value").order_by("sort_order", "id"))
-    gallery = [l for l in all_links if l.role in ("gallery", "hover", "video")]
-    audio = next((l for l in all_links if l.role in ("designer_note", "story") and l.media.type == "AUDIO"), None)
+    gallery = [x for x in all_links if x.role in ("gallery", "hover", "video")]
+    audio = next((x for x in all_links if x.role in ("designer_note", "story") and x.media.type == "AUDIO"), None)
     option_types = []
     for ot in p.option_types.all():
         option_types.append({
@@ -192,7 +214,7 @@ def product_detail(p: Product, ctx: PricingContext, *, user=None, locale: str = 
         "materials": p.materials or None, "countryOfOrigin": p.country_of_origin or None, "season": p.season or None, "tags": p.tags or [],
         "attributes": attributes, "rawAttributes": p.attributes or {},
         "beauty": p.beauty if p.is_beauty else None,
-        "media": [media_out(l.media, role=l.role, alt=l.alt or p.title) | {"optionValueId": str(l.option_value_id) if l.option_value_id else None} for l in gallery],
+        "media": [media_out(x.media, role=x.role, alt=x.alt or p.title) | {"optionValueId": str(x.option_value_id) if x.option_value_id else None} for x in gallery],
         "audioNote": media_out(audio.media, role=audio.role, alt=audio.alt) if audio else None,
         "optionTypes": option_types,
         "variants": [{
@@ -539,8 +561,8 @@ def sanitize_html(html: str) -> str:
     """Tiny allow-list sanitiser for the rich-text description (no attributes except safe hrefs)."""
     if not html:
         return ""
-    from html.parser import HTMLParser
     from html import escape
+    from html.parser import HTMLParser
 
     out: list[str] = []
 
@@ -635,9 +657,9 @@ def admin_product_out(p: Product) -> dict[str, Any]:
             "retailPrice": v.retail_price, "compareAtPrice": v.compare_at_price, "costPrice": v.cost_price,
             "wholesaleTiers": [{"minQty": t.min_qty, "unitPrice": t.unit_price} for t in v.tiers.all()], "wholesaleMoq": v.wholesale_moq,
             "weightGrams": v.weight_grams, "mediaIds": [str(m.id) for m in v.media.all()], "shadeHex": v.shade_hex or None, "isActive": v.is_active,
-            "stock": [{"storeId": str(l.store_id), "quantity": l.on_hand, "reserved": l.reserved, "lowStockThreshold": l.low_stock_threshold} for l in v.inventory.all()],
+            "stock": [{"storeId": str(x.store_id), "quantity": x.on_hand, "reserved": x.reserved, "lowStockThreshold": x.low_stock_threshold} for x in v.inventory.all()],
         } for v in variants],
-        "media": [{"mediaId": str(l.media_id), "sortOrder": l.sort_order, "role": l.role, "alt": l.alt or None, "optionValueId": str(l.option_value_id) if l.option_value_id else None, "media": media_out(l.media)} for l in links],
+        "media": [{"mediaId": str(x.media_id), "sortOrder": x.sort_order, "role": x.role, "alt": x.alt or None, "optionValueId": str(x.option_value_id) if x.option_value_id else None, "media": media_out(x.media)} for x in links],
         "sizeChartId": str(p.size_chart_id) if p.size_chart_id else None, "fitNote": p.fit_note,
         "badgeIds": [str(b) for b in p.badges.values_list("id", flat=True)], "featured": p.featured,
         "collectionIds": [str(c) for c in CollectionProduct.objects.filter(product=p).values_list("collection_id", flat=True)],
@@ -693,11 +715,11 @@ def duplicate(p: Product, *, admin, request=None) -> Product:
 def quality_hints(p: Product) -> list[dict[str, Any]]:
     hints: list[dict[str, Any]] = []
     links = list(p.media_links.select_related("media"))
-    images = [l for l in links if l.media.type == "IMAGE"]
+    images = [x for x in links if x.media.type == "IMAGE"]
     if not images:
         hints.append({"level": "error", "code": "no_images", "message": "Add at least one photo — products without images can't be published."})
-    for l in images:
-        m = l.media
+    for x in images:
+        m = x.media
         q = m.quality or {}
         if m.status == "FAILED":
             hints.append({"level": "error", "code": "media_failed", "message": f"Processing failed: {m.error[:120]}", "mediaId": str(m.id)})
@@ -709,7 +731,7 @@ def quality_hints(p: Product) -> list[dict[str, Any]]:
                 hints.append({"level": "info", "code": "aspect", "message": "Not 4:5 portrait — it will be cropped around the focal point. Check the focal point.", "mediaId": str(m.id)})
         if q.get("blurry"):
             hints.append({"level": "warning", "code": "blurry", "message": f"Looks soft or out of focus (sharpness {q.get('sharpness', 0):.0f}).", "mediaId": str(m.id)})
-        if not (l.alt or m.alt):
+        if not (x.alt or m.alt):
             hints.append({"level": "info", "code": "missing_alt", "message": "Add alt text so screen-reader users know what's in the photo.", "mediaId": str(m.id)})
     variants = list(p.variants.filter(is_active=True).prefetch_related("tiers", "option_values__option_type"))
     kinds = {ot.kind for ot in p.option_types.all()}

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import AdminPerm, IsAdmin, IsAppUser
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.media_urls import media_out
 from core.pagination import keyset, page_params
@@ -16,7 +17,6 @@ from core.pagination import keyset, page_params
 from .models import ChatMessage, ChatThread, Notification, PushToken
 from .realtime import broadcast
 from .service import notification_out
-from core.brand import brand_name
 
 
 class PushTokenView(APIView):
@@ -242,7 +242,7 @@ def _chat_push(t: ChatThread, m: ChatMessage) -> None:
             return
         title = f"{brand_name()} · {t.order.number}" if t.order_id and (t.kind == "support" or m.sender_type == "staff") else ("New message" if m.sender_type == "staff" else "Your rider")
         send_to_user(t.user, title, _preview(m), {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="orders" if t.kind == "order" else "default", app="customer")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 
@@ -278,7 +278,7 @@ def _staff_push(t: ChatThread, m: ChatMessage) -> None:
         for a in admins:
             who = (t.rider.user.name if m.sender_type == "rider" and t.rider_id else t.user.display_name) or ""
             send_to_admin(a, f"{who} · {t.order.number if t.order_id else 'Support'}", _preview(m), {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None})
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
 

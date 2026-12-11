@@ -18,12 +18,12 @@ from django.utils import timezone
 
 from core import ratelimit, settings_service
 from core.audit import audit, client_ip
+from core.brand import brand_name
 from core.exceptions import ApiError
 from core.integrations.beem import BeemClient, render_template
 
 from .models import BlockedPhone, OtpChallenge
 from .phone import mask_phone, normalize_phone
-from core.brand import brand_name
 
 logger = logging.getLogger("smartwear.otp")
 # Codes are short-lived and attempt-limited, so moderate argon2id cost keeps verification fast.

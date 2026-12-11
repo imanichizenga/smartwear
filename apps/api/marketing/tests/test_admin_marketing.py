@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 
 from accounts.models import User
-from notifications.models import PushToken
 from conftest import admin_client
 from marketing.models import Story
+from notifications.models import PushToken
 
 pytestmark = pytest.mark.django_db
 

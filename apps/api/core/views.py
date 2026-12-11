@@ -195,7 +195,7 @@ class MapTelemetryView(APIView):
 
         try:
             settings_service.redis_client().hset(MAP_TELEMETRY_KEY, platform, json.dumps(entry))
-        except Exception:  # noqa: BLE001 — telemetry must never break a map
+        except Exception:  # noqa: BLE001, S110 — telemetry must never break a map
             pass
         return Response(status=204)
 

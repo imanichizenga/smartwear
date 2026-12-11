@@ -25,7 +25,7 @@ from .services.viewer import locale_of, request_context, request_user
 
 
 def _etag_response(request, payload, max_age: int = 60, private: bool = False) -> Response:
-    tag = '"' + hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:20] + '"'
+    tag = '"' + hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()[:20] + '"'
     if request.headers.get("If-None-Match") == tag:
         resp = Response(status=304)
     else:
