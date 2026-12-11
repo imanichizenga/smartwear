@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 
 from celery import shared_task
+from datetime import timedelta
+
 from django.utils import timezone
 from core.brand import brand_name
 
@@ -37,10 +39,30 @@ def _send_campaign(campaign_id: str) -> dict:
     c = Campaign.objects.filter(id=campaign_id).first()
     if c is None or c.status in ("SENT", "CANCELLED"):
         return {"skipped": True}
+    if c.status == "SCHEDULED" and c.scheduled_at and c.scheduled_at > timezone.now() + timedelta(seconds=5):
+        return {"notYet": c.scheduled_at.isoformat()}  # an early delivery of the eta task (or eager mode in tests)
+    if c.channel == "push":
+        # Quiet hours (M8): a marketing push due now waits until they end.
+        from .product_push import quiet_until
+
+        until = quiet_until()
+        if until is not None:
+            c.status, c.scheduled_at = "SCHEDULED", until
+            c.stats = {**(c.stats or {}), "quietHoursDeferred": True}
+            c.save(update_fields=["status", "scheduled_at", "stats"])
+            send_campaign.apply_async((str(c.id),), eta=until)
+            return {"deferredUntil": until.isoformat()}
     c.status = "SENDING"
     c.save(update_fields=["status"])
     users = list(audience_queryset(c.audience, c.channel)[:200000])
-    ok = failed = 0
+    ok = failed = capped = 0
+    if c.channel == "push":
+        # Frequency caps (M8): skip people who already got enough marketing pushes today / this week.
+        from .product_push import capped_user_ids
+
+        over = capped_user_ids([u.id for u in users], exclude_campaign=c)
+        capped = len(over)
+        users = [u for u in users if u.id not in over]
     if c.channel == "push":
         from .models import CampaignDelivery
         from .views import campaign_image_url, campaign_route
@@ -86,7 +108,7 @@ def _send_campaign(campaign_id: str) -> dict:
                 ok += r.valid if r.ok else 0
                 failed += r.invalid + (0 if r.ok else len(phones[i : i + 500]))
     c.status, c.sent_at = "SENT", timezone.now()
-    c.stats = {**c.stats, "audience": len(users), "delivered": ok, "failed": failed}  # people, not devices
+    c.stats = {**c.stats, "audience": len(users) + capped, "delivered": ok, "failed": failed, "capped": capped}  # people, not devices
     c.save()
     return c.stats
 

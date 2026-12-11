@@ -21,6 +21,7 @@ urlpatterns = [
     path("admin/looks", v.AdminLooksView.as_view()),
     path("admin/looks/<uuid:lid>", v.AdminLookView.as_view()),
     path("admin/campaigns", v.AdminCampaignsView.as_view()),
+    path("admin/products/<uuid:pid>/push", v.AdminProductPushView.as_view()),
     path("admin/campaigns/estimate", v.AdminCampaignEstimateView.as_view()),
     path("admin/campaigns/<uuid:cid>/report", v.AdminCampaignReportView.as_view()),
     path("admin/campaigns/<uuid:cid>/<str:action>", v.AdminCampaignView.as_view()),

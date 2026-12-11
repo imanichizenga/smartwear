@@ -43,6 +43,17 @@ def audience_queryset(aud: dict, channel: str):
         for c in Category.objects.filter(id__in=aud["categoryIds"]):
             q |= Q(orders__items__product__category_links__category__path__startswith=c.path)
         qs = qs.filter(q).distinct()
+    if aud.get("storeIds"):
+        # "Region by nearest store" (M8): people whose home pin is inside one of these stores' delivery radius, or
+        # who have ordered from one of them.
+        from django.contrib.gis.measure import D
+
+        from inventory.models import Store
+
+        q = Q(orders__store_id__in=aud["storeIds"])
+        for s in Store.objects.filter(id__in=aud["storeIds"]):
+            q |= Q(places__is_default=True, places__location__dwithin=(s.location, D(m=s.serviceable_radius_m)))
+        qs = qs.filter(q).distinct()
     if aud.get("locale") in ("en", "sw"):
         qs = qs.filter(locale=aud["locale"])
     return qs

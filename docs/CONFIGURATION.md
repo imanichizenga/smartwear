@@ -56,6 +56,34 @@ Push stays in **Sandbox** until credentials pass **Test connection**: paste the 
 
 FCM sends retry 429/5xx up to 3 times (honouring `Retry-After`, else 0.5 s → 1 s). `UNREGISTERED` and invalid-token errors disable the token; an invalid *payload* never does. APNs 410 / `BadDeviceToken` / `DeviceTokenNotForTopic` disable the token.
 
+### Marketing send rules (Settings → Push notifications → Marketing)
+
+Campaigns and product pushes (never order, delivery, chat or call alerts) obey:
+- **Quiet hours** (`quietHoursStart`–`quietHoursEnd`, default 21:00–08:00, in `timezone`): a push due inside them
+  waits until they end (the campaign shows *Scheduled* with that time).
+- **Frequency caps**: people who already got `marketingMaxPerDay` (1) marketing pushes in the last 24 h or
+  `marketingMaxPerWeek` (3) in the last 7 days are skipped and counted as *capped* in the report. 0 = no cap.
+- **Opt-outs**: customers who switched off offers in the app never match an audience.
+
+### Push to customers (Admin → Products → a product → Push to customers, M8)
+
+A compact composer on a **published** product: title (the product name), message (tagline + price), the cover as
+the picture, audience (everyone · has ordered · wholesale · a custom segment · near a store), now or later, **Send
+test to me** (your own signed-in devices; the Push outbox in sandbox) and a phone preview in light and dark. It
+creates an ordinary push campaign with the product, so it appears in Marketing → Campaigns with sent / delivered /
+opened, and the last pushes are listed in the composer. A tap opens the product in the app (`/p/<slug>`) and on the
+web.
+
+**Rich push on iPhone** needs the notification service extension once (on a Mac; Android shows the picture
+without it):
+1. In Xcode, open `apps/mobile/ios/Runner.xcworkspace` → File → New → Target → *Notification Service Extension*,
+   name it `ImageNotification`, bundle ID `africa.smartwear.smartwear.ImageNotification`; when asked, don't activate
+   the scheme.
+2. Replace the generated files with `ios/ImageNotification/NotificationService.swift` and `Info.plist`.
+3. In `ios/Podfile` add `target 'ImageNotification' do use_frameworks! pod 'Firebase/Messaging' end`, run
+   `pod install`, and set the extension's deployment target to the app's.
+The API already sends `mutable-content: 1` and `fcm_options.image` on every push with a picture.
+
 ## Stores — register on site, delivery radius (Admin → Stores & offices)
 
 - **Register this location**: open the store on a phone or laptop *inside the shop* (HTTPS is required for GPS) and press

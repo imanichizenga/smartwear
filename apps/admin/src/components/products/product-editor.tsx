@@ -10,6 +10,7 @@ import {
 import { toast } from 'sonner';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
+import { PushToCustomersButton } from './product-push';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { RowsSkeleton, Section } from '@/components/ui/kit';
@@ -60,6 +61,7 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
   const qc = useQueryClient();
   const canManage = useCan('products.manage');
   const canPublish = useCan('products.publish');
+  const canPush = useCan('marketing.manage');
   const loaded = useQuery({
     queryKey: ['product', productId],
     enabled: !!productId,
@@ -240,6 +242,7 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
           </div>
           {canManage && (
             <div className="flex items-center gap-2 max-sm:ml-auto">
+              {productId && canPush && <PushToCustomersButton productId={productId} published={f.status === 'PUBLISHED'} />}
               <Button variant="secondary" icon={<Save strokeWidth={1.5} />} pending={saving === 'saving'} disabled={!dirty && !!productId} onClick={() => void save()}>Save</Button>
               {canPublish && f.status !== 'PUBLISHED' && (
                 <Button icon={<Sparkles strokeWidth={1.5} />} disabled={blocking.length > 0} pending={saving === 'saving'} onClick={() => void save({ status: f.publishAt && new Date(f.publishAt) > new Date() ? 'SCHEDULED' : 'PUBLISHED' })}>

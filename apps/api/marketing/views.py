@@ -454,13 +454,13 @@ class AdminCampaignsView(APIView):
             raise ApiError.bad_request("SMS campaigns are limited to 3 messages (459 characters)")
         product_ids = _clean_product_ids(d.get("productIds")) if d["channel"] == "push" else []
         if d.get("productIds") and d["channel"] == "push" and not product_ids:
-            raise ApiError.bad_request("Those products were not found", field="productIds")
+            raise ApiError.bad_request("Those products were not found", {"field": "productIds"})
         image_id = d.get("imageMediaId") or None
         if image_id:
             from media.models import Media
 
             if not Media.objects.filter(id=image_id, type="IMAGE", deleted_at__isnull=True).exists():
-                raise ApiError.bad_request("Picture not found", field="imageMediaId")
+                raise ApiError.bad_request("Picture not found", {"field": "imageMediaId"})
         c = Campaign.objects.create(channel=d["channel"], name=(d.get("name") or "Campaign")[:80], title=(d.get("title") or "")[:80], body=d["body"][:480], body_sw=(d.get("bodySw") or "")[:480], link=d.get("link") or {}, audience=d.get("audience") or {}, scheduled_at=parse_datetime(d["scheduledAt"]) if d.get("scheduledAt") else None, created_by=request.user.admin, product_ids=product_ids, image_id=image_id)
         c.stats = {"audience": audience_queryset(c.audience, c.channel).count()}
         c.save(update_fields=["stats"])
@@ -502,10 +502,10 @@ class AdminCampaignView(APIView):
             digits = "".join(ch for ch in phone if ch.isdigit())
             u = User.objects.filter(phone__endswith=digits[-9:]).first() if len(digits) >= 9 else None
             if u is None:
-                raise ApiError.bad_request("No customer with that phone number", field="phone")
+                raise ApiError.bad_request("No customer with that phone number", {"field": "phone"})
             tokens = list(PushToken.objects.filter(user=u, app="customer", disabled_at__isnull=True))
             if not tokens and settings_service.get("push").provider != "sandbox":
-                raise ApiError.bad_request("That customer has no device registered for notifications (they need the app, signed in, notifications allowed)", field="phone")
+                raise ApiError.bad_request("That customer has no device registered for notifications (they need the app, signed in, notifications allowed)", {"field": "phone"})
             res = send(tokens, c.title or brand_name(), c.body_sw if u.locale == "sw" and c.body_sw else c.body, {"type": "campaign", "campaignId": str(c.id), "route": campaign_route(c), "test": "1"}, channel="marketing", image=campaign_image_url(c), users=[u], app="customer")
             return Response({"devices": len(tokens), "delivered": res["ok"], "errors": res["errors"]})
         if action == "send":
@@ -597,3 +597,26 @@ class CampaignOpenedView(APIView):
         except Exception:  # noqa: BLE001
             pass
         return Response({"ok": True})
+
+
+# ------------------------------------------------------------------ M8 product push
+class AdminProductPushView(APIView):
+    """`GET /admin/products/<id>/push` — composer defaults, cover, send rules and this product's pushes with stats.
+    `POST` `{title, body, bodySw?, audience, scheduledAt?}` sends (or schedules) a push; `{test: true, …}` sends it
+    to your own devices only ("Send test to me")."""
+
+    permission_classes = [AdminPerm("marketing.manage")]
+
+    def get(self, request, pid):
+        from . import product_push
+
+        return Response(product_push.summary(pid))
+
+    def post(self, request, pid):
+        from . import product_push
+
+        d = request.data or {}
+        if d.get("test"):
+            return Response(product_push.send_test(request.user.admin, pid, d))
+        return Response(product_push.create(request, pid, d), status=201)
+

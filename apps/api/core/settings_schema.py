@@ -118,6 +118,14 @@ class Push(BaseModel):
     apnsTeamId: str = ""
     apnsBundleId: str = "africa.smartwear.app"
     apnsSandbox: bool = False
+    # Marketing pushes (campaigns, product pushes) only — order, delivery, chat and call alerts always go out (M8).
+    # A campaign due inside quiet hours waits until they end; people who already got the cap are skipped and counted.
+    quietHoursEnabled: bool = True
+    quietHoursStart: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    quietHoursEnd: str = Field("08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = "Africa/Dar_es_Salaam"
+    marketingMaxPerDay: int = Field(1, ge=0, le=10)  # 0 = no daily cap
+    marketingMaxPerWeek: int = Field(3, ge=0, le=30)  # 0 = no weekly cap
 
     @model_validator(mode="before")
     @classmethod

@@ -162,7 +162,7 @@ def test_apns_success_and_unregistered(apns, user):
 
 @pytest.fixture
 def sandbox():
-    settings_service.update("push", {"provider": "sandbox"})
+    settings_service.update("push", {"provider": "sandbox", "quietHoursEnabled": False})
 
 
 def test_sandbox_writes_the_outbox_and_sends_nothing(sandbox, user):
