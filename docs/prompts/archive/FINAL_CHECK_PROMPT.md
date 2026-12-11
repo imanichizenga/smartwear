@@ -1,3 +1,5 @@
+> **Archived — superseded, do not follow.** Written before the Room Of Jeans rebrand and the separate rider app; the current specs are in `docs/prompts/`.
+
 # SmartWear — Final Check & Fix Prompt
 
 > Run this **after** the work from `docs/FIX_PROMPT.md` has been done. Paste everything below the line into a new Claude Code session on this repository.

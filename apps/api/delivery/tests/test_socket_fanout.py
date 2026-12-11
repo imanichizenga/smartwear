@@ -22,6 +22,7 @@ class _Req:
     META = {"REMOTE_ADDR": "127.0.0.1"}
 
 
+@pytest.mark.perf
 def test_fifty_riders_fan_out_to_dispatch_without_backlog_or_leaks(monkeypatch):
     from channels.testing import WebsocketCommunicator
 

@@ -8,6 +8,8 @@ const config = [
   {
     // Lint arrived on web with the Room Of Jeans work. The React Compiler advisories below flag code that predates
     // it; they stay visible as warnings until those screens are revisited, instead of failing every build.
+    // Ratchet: package.json lints with --max-warnings 37 (the count on 2026-12-11), so a new warning fails CI.
+    // Lower the number whenever a screen is cleaned up.
     rules: {
       'react-hooks/refs': 'warn',
       'react-hooks/set-state-in-effect': 'warn',

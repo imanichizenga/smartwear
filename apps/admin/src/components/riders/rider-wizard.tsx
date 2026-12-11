@@ -326,7 +326,6 @@ function PhotoCapture({ value, onChange }: { value: MediaOut | null; onChange: (
         {stream ? (
           <video ref={video} autoPlay playsInline muted className="size-full -scale-x-100 object-cover" />
         ) : src ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt="Rider photo" className="size-full object-cover" />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2 text-subtle"><Camera className="size-7" strokeWidth={1.25} /><span className="text-xs">Rider photo</span></div>

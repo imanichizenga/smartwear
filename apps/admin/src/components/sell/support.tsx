@@ -183,8 +183,9 @@ function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }
   const [emoji, setEmoji] = useState(false);
   const [readAt, setReadAt] = useState<string | null>(thread.otherReadAt);
   const [presence, setPresence] = useState<Presence | null>(thread.presence);
-  const [typingUntil, setTypingUntil] = useState(0);
-  const [, tick] = useState(0);
+  // "typing…" for 4 s after the customer's last keystroke event (a counter, so a new event restarts the timer).
+  const [typingPing, setTypingPing] = useState(0);
+  const [typing, setTyping] = useState(false);
   const lastTyping = useRef(0);
   const emitter = useRef<RealtimeEmit | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -202,27 +203,27 @@ function Conversation({ thread, onBack }: { thread: Thread; onBack: () => void }
       const m = e.message as Msg;
       setMsgs((l) => merge(l, [m]));
       if (m.sender === 'customer') {
-        setTypingUntil(0);
+        setTyping(false);
         void api(`/chat/threads/${thread.id}/read`, { body: {} }).catch(() => {});
         void qc.invalidateQueries({ queryKey: ['support'] });
       }
     } else if (e.type === 'chat.read' && e.by === 'customer') {
       setReadAt(String(e.at));
     } else if (e.type === 'chat.typing' && e.by === 'customer') {
-      setTypingUntil(Date.now() + 4000);
+      setTyping(true);
+      setTypingPing((n) => n + 1);
     } else if (e.type === 'presence.changed' && e.who === 'customer') {
       setPresence({ online: Boolean(e.online), lastSeenAt: (e.lastSeenAt as string | null) ?? null });
     }
   }, { onPoll: () => void q.refetch(), pollMs: 6000, emitter });
   useEffect(() => {
-    if (!typingUntil) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, typingUntil - Date.now()) + 50);
+    if (!typingPing) return;
+    const t = setTimeout(() => setTyping(false), 4000);
     return () => clearTimeout(t);
-  }, [typingUntil]);
+  }, [typingPing]);
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); // scrollIntoView returns a Promise in current Chrome — never return it as the cleanup
   }, [msgs.length]);
-  const typing = typingUntil > Date.now();
 
   const send = async (body: string, retry?: Msg) => {
     const clean = body.trim();

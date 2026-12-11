@@ -119,7 +119,6 @@ export function PushOutboxWorkspace() {
                     className={cn('flex w-full items-start gap-4 px-5 py-3.5 text-left transition-colors hover:bg-ink/[0.025]', current?.id === r.id && 'bg-accent-soft/60 hover:bg-accent-soft/60')}
                   >
                     {r.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={r.image} alt="" className="size-11 shrink-0 rounded-sm bg-canvas object-cover" />
                     ) : (
                       <span className="flex size-11 shrink-0 items-center justify-center rounded-sm bg-canvas text-muted"><Inbox className="size-4" strokeWidth={1.5} /></span>

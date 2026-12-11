@@ -1,5 +1,4 @@
 /** The API is camelCase JSON; screens read it directly, like the app's JsonX helpers. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Json = Record<string, any>;
 
 export const str = (o: Json | null | undefined, k: string, d = ''): string => (typeof o?.[k] === 'string' ? (o[k] as string) : d);

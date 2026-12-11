@@ -88,7 +88,6 @@ function ProductView({ p }: { p: Json }) {
     if (Object.keys(selected).length < types.length) return null;
     const want = Object.values(selected);
     return variants.find((v) => want.every((w) => ids(v).includes(w))) ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, variants, types.length]);
 
   const colour = colourType ? selected[str(colourType, 'id')] : undefined;
@@ -100,7 +99,6 @@ function ProductView({ p }: { p: Json }) {
       if (!variants.some((x) => ids(x).includes(vid) && (!colour || ids(x).includes(colour)) && flag(x, 'inStock'))) out.add(vid);
     }
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sizeType, colour, variants]);
 
   const media = useMemo(() => {
@@ -326,10 +324,12 @@ function Gallery({ media, title, morph }: { media: Json[]; title: string; morph?
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
+  // A new set of pictures (another colour): back to the first one.
+  const firstId = str(media[0], 'id');
   useEffect(() => {
     ref.current?.scrollTo({ left: 0 });
     setI(0);
-  }, [str(media[0], 'id')]);
+  }, [firstId]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

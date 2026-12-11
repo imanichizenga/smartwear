@@ -29,6 +29,11 @@ import 'package:roj_flutter/ui/sw_map.dart';
 
 final _root = Directory.current.path; // apps/mobile
 final _only = (Platform.environment['SHOTS'] ?? '').split(',').where((e) => e.isNotEmpty).toList();
+
+/// The dev-fallback map shots (`sim-*-b-osm-track`) download real OpenStreetMap tiles, so they need the network.
+/// They run only with OSM_SHOTS=1: the manual "OSM screenshots" CI workflow, or locally. Otherwise they are
+/// reported as skipped (never silently missing).
+final _osm = Platform.environment['OSM_SHOTS'] == '1';
 final _out = Directory('$_root/../../docs/screenshots/mobile')..createSync(recursive: true);
 Json _fx(String name) => Map<String, dynamic>.from(jsonDecode(File('$_root/test/fixtures/$name.json').readAsStringSync()) as Map);
 final Map<String, String> _mediaIndex = Map<String, String>.from(jsonDecode(File('$_root/test/fixtures/media_index.json').readAsStringSync()) as Map);
@@ -418,7 +423,7 @@ void main() {
         await t.pumpWidget(const SizedBox());
         container.dispose();
         await t.pump(const Duration(seconds: 1));
-      });
+      }, skip: s.mapsProvider == 'simulation' && !_osm ? true : null);
     }
   }
 }

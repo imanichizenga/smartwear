@@ -41,6 +41,8 @@ jobs:
       - run: uv run python manage.py check --deploy --fail-level ERROR
       - run: uv run python manage.py makemigrations --check --dry-run
       - run: uv run pytest -n 4 -p no:warnings
+      - name: Performance budgets (wall-clock search timing, 50-rider socket fan-out; one process, nothing alongside)
+        run: uv run pytest -m perf -p no:xdist -p no:warnings
       - name: Dependency audit
         run: uvx pip-audit --strict -r <(uv export --frozen --no-dev --no-hashes) || echo "::warning::pip-audit reported issues"
         shell: bash
@@ -59,7 +61,7 @@ jobs:
       - run: pnpm audit --audit-level=high --prod
         continue-on-error: true
       - run: pnpm turbo run typecheck lint test
-      - run: pnpm turbo run build --filter=@smartwear/admin
+      - run: pnpm turbo run build --filter=@smartwear/admin --filter=@smartwear/web
         env: { NEXT_PUBLIC_API_URL: "http://localhost:4000" }
 
   flutter:
@@ -100,7 +102,7 @@ jobs:
 
       - name: Shopping app — analyze (warnings fail) + tests
         working-directory: apps/mobile
-        # Screenshot shots are run locally (they rewrite docs/screenshots/mobile).
+        # Screenshots run in the flutter-screenshots job.
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
@@ -111,6 +113,21 @@ jobs:
         run: |
           (cd apps/mobile && flutter build apk --debug --dart-define=API_URL=$API_URL)
           (cd apps/rider && flutter build apk --debug --dart-define=API_URL=$API_URL)
+
+  flutter-screenshots:
+    name: Shopping app screenshots (every screen, 360/390 × 1.0/1.3 × light/dark; any overflow fails)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.1, cache: true, pub-cache: true }
+      - name: Screenshots (the OSM map shots need the network; they run in the manual "OSM screenshots" workflow)
+        working-directory: apps/mobile
+        run: flutter pub get && flutter test test/screenshots_test.dart
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mobile-screenshots, path: docs/screenshots/mobile, retention-days: 14 }
 
   release-apks:
     name: Signed release bundles (both apps; main only, when the upload-key secrets are set)

@@ -6,6 +6,11 @@ const config = [
     ignores: ['.next/**', 'src/app/styles/tokens.css'],
   },
   {
+    // Admin is a signed-in tool: previews are signed S3/CDN URLs, blob: uploads and animated WebP that next/image
+    // would proxy or re-encode, and there's no LCP/SEO to win. Plain <img> is intended here.
+    rules: { '@next/next/no-img-element': 'off' },
+  },
+  {
     files: ['src/app/**/*.tsx', 'src/components/**/*.tsx'],
     ignores: ['src/components/ui/app-link.tsx'],
     rules: {

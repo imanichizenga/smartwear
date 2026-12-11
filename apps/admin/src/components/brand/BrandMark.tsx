@@ -11,7 +11,6 @@ import { cn } from '@/lib/cn';
 export function BrandMark({ size = 32, className }: { size?: number; className?: string }) {
   const b = useBrand();
   if (b.isRoj)
-    // eslint-disable-next-line @next/next/no-img-element -- static brand file, sized exactly
     return <img src={b.logo(size)} width={size} height={size} alt="" aria-hidden className={cn('shrink-0 select-none', size <= 40 && 'rounded-[22%]', className)} draggable={false} />;
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" className={className} aria-hidden>

@@ -37,7 +37,6 @@ export function LoaderA(props: LoaderAProps) {
       <span className="sw-loader-box" style={{ width: px, height: px }}>
         <picture>
           <source media="(prefers-reduced-motion: reduce)" srcSet={brand.markSrc} />
-          {/* eslint-disable-next-line @next/next/no-img-element -- animated WebP; next/image would re-encode it */}
           <img src={brand.loaderSrc(draw)} width={draw} height={draw} alt="" aria-hidden decoding="async" draggable={false} style={{ width: draw, height: draw }} />
         </picture>
       </span>

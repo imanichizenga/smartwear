@@ -90,7 +90,6 @@ function Preview({ active }: { active: boolean }) {
   return (
     <span className="relative flex h-[188px] items-center justify-center gap-6 bg-canvas text-ink" data-theme="dark" onMouseEnter={() => setRun((n) => n + 1)}>
       {b.isRoj ? (
-        // eslint-disable-next-line @next/next/no-img-element -- the intro is an animated WebP (plays once; hover replays)
         <img key={run} src={`${b.introSrc}${run ? `#r${run}` : ''}`} alt="" width={120} height={120} className="size-[120px]" draggable={false} />
       ) : (
         <BrandMark size={72} />
@@ -117,7 +116,6 @@ function OverrideRow({ spec, id, onChange }: { spec: (typeof OVERRIDES)[number];
   return (
     <li className="flex items-center gap-4 px-5 py-4">
       <span data-theme="dark" className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-canvas">
-        {/* eslint-disable-next-line @next/next/no-img-element -- preview of a static brand file */}
         {src ? <img src={src} alt="" className="size-full object-contain" /> : <LoaderA size="sm" />}
       </span>
       <span className="min-w-0 flex-1">

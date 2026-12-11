@@ -55,11 +55,15 @@ export function CustomersWorkspace({ currency }: { currency: string }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpenState] = useState<string | null>(() => params.get('open'));
-  useEffect(() => {
-    const want = params.get('open');
+  const want = params.get('open');
+  const [open, setOpenState] = useState<string | null>(want);
+  // A new `?open=` while mounted (another order's customer link) opens that sheet: adjust state during render,
+  // React's pattern for state that follows a changing input (no effect, no cascading render).
+  const [lastWant, setLastWant] = useState(want);
+  if (want !== lastWant) {
+    setLastWant(want);
     if (want) setOpenState(want);
-  }, [params]);
+  }
   const setOpen = (id: string | null) => {
     setOpenState(id);
     if (!id && params.get('open')) router.replace(pathname, { scroll: false });

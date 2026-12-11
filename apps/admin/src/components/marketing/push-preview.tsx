@@ -48,7 +48,6 @@ export function PushPhonePreview({ message, className, defaultDark = false }: { 
           className={cn('mt-6 overflow-hidden rounded-[18px] backdrop-blur-xl', dark ? 'bg-white/12' : 'bg-white/78')}
         >
           <div className="flex items-start gap-2.5 p-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={brand.logo(32)} alt="" className="size-7 shrink-0 rounded-[7px] bg-black object-contain" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[11px] opacity-70">
@@ -59,12 +58,10 @@ export function PushPhonePreview({ message, className, defaultDark = false }: { 
               <div className="line-clamp-3 text-[12.5px] leading-[17px] opacity-85">{message.body || 'Message'}</div>
             </div>
             {message.image && ios && (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={message.image} alt="" className="size-10 shrink-0 rounded-md object-cover" />
             )}
           </div>
           {message.image && !ios && (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={message.image} alt="" className="aspect-[2/1] w-full object-cover" />
           )}
         </motion.div>

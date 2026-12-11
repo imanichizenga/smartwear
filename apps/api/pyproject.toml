@@ -53,7 +53,8 @@ dev = [
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "smartwear.settings_test"
 python_files = ["test_*.py", "tests.py"]
-addopts = "-q --reuse-db -p no:cacheprovider"
+addopts = "-q --reuse-db -p no:cacheprovider -m 'not perf'"
+markers = ["perf: wall-clock and load budgets; run alone with `pytest -m perf -p no:xdist` (CI job api-perf)"]
 testpaths = ["."]
 
 [tool.ruff]

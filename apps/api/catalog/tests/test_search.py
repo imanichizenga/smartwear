@@ -224,8 +224,26 @@ def test_recent_searches_sync(customer, api):
     assert api.get("/v1/me/recent-searches").status_code in (401, 403)
 
 
-# ---------------------------------------------------------------- performance smoke
+# ---------------------------------------------------------------- performance
+def test_search_stays_within_its_query_budget(api, catalogue):
+    """Deterministic guard for the main suite: an N+1 or a lost prefetch shows up as extra queries, whatever the
+    machine's load. (Measured 15 / 33 on 2026-12-11; a little headroom.)"""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    api.get("/v1/search/suggest", {"q": "warm"})  # warm vocab + connection
+    with CaptureQueriesContext(connection) as suggest:
+        api.get("/v1/search/suggest", {"q": "jean"})
+    with CaptureQueriesContext(connection) as search:
+        api.get("/v1/products", {"q": "black jeans under 50k", "facets": "1", "view": "search"})
+    assert len(suggest) <= 18, [q["sql"][:120] for q in suggest.captured_queries]
+    assert len(search) <= 38, [q["sql"][:120] for q in search.captured_queries]
+
+
+@pytest.mark.perf
 def test_performance_smoke(api, catalogue):
+    """Wall-clock budget. Only in the `perf` job (`pytest -m perf`, one process): under -n 4 next to other suites
+    the timings measure the machine, not the code."""
     api.get("/v1/search/suggest", {"q": "warm"})  # warm vocab + connection
     t = time.perf_counter()
     api.get("/v1/search/suggest", {"q": "jean"})

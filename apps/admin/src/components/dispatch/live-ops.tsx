@@ -554,7 +554,6 @@ export function RiderAvatar({ r, size = 36 }: { r: { name: string; photo: { url:
   return (
     <span className="relative shrink-0" style={{ width: size, height: size }}>
       {r.photo ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={r.photo.url} alt="" className="size-full rounded-full object-cover" />
       ) : (
         <span className="flex size-full items-center justify-center rounded-full bg-blush font-display text-[15px]">{r.name.slice(0, 1)}</span>
