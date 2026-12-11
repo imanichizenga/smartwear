@@ -281,3 +281,16 @@ Play Console → App content → **Location permissions** declaration:
   - A nightly task (`delivery.tasks.finish_rider_offboarding`) catches any that were missed. An admin can also erase from the rider's page, or close without the final payout by giving a reason.
   - Completed deliveries and payouts are kept without the name.
 - Store forms (Data safety, privacy labels, background location): see `docs/STORE_LISTING.md`.
+
+## Monitoring & alerts (Settings → Monitoring, M10 §4)
+
+Sentry DSNs (API, web, admin, both apps), alert recipients (email + SMS), SMTP and thresholds. Live state and alert
+history: Admin → System health. Full setup, the external uptime monitor and the alert runbook: [MONITORING.md](MONITORING.md).
+
+| Value | Where |
+|---|---|
+| Sentry DSNs, sample rates, environment name | Settings → Monitoring (client DSNs are public: they reach the apps in `/v1/config/public`) |
+| SMTP password | Settings → Monitoring (encrypted secret) |
+| Release SHA | build time: `GIT_SHA` (API, Next.js servers), `NEXT_PUBLIC_GIT_SHA` (browsers), `--dart-define=GIT_SHA` (apps) |
+| Health endpoints | `/readyz` (database + Redis), `/readyz/scheduler` (Celery heartbeat); `/health` and `/ready` are unchanged |
+

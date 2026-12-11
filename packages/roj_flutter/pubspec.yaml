@@ -29,6 +29,7 @@ dependencies:
   url_launcher: ^6.3.3
   livekit_client: ^2.15.0
   flutter_callkit_incoming: ^3.1.6
+  sentry_flutter: ^10.8.0
 
 dev_dependencies:
   flutter_test:

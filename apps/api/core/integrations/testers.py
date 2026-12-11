@@ -423,3 +423,22 @@ def _test_calls(params: dict) -> dict:
 
 
 TESTERS.update({"calls": _test_calls, "meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp, "social.facebook": test_facebook})
+
+
+def test_monitoring(params: dict) -> dict:
+    """Settings → Monitoring → Test: sends a test alert by email and SMS to the people set to receive alerts."""
+    from monitoring import notify
+
+    cfg = settings_service.get("monitoring")
+    checks = [
+        _check("Error tracking (API)", bool(cfg.apiDsn), "DSN set: the API and Celery report errors" if cfg.apiDsn else "Add the API project's DSN from Sentry → Settings → Client keys", optional=True),
+        _check("Monitoring", cfg.enabled, "On: checks run every minute" if cfg.enabled else "Off: no checks run and nobody is alerted", optional=True),
+    ]
+    ok, msg = notify.email("[Test] Room Of Jeans alerts work", "This is a test alert from Admin → Settings → Monitoring. No action needed.")
+    checks.append(_check("Alert email", ok, msg))
+    ok, msg = notify.sms("Room Of Jeans: test alert from Admin → Settings → Monitoring. No action needed.")
+    checks.append(_check("Alert SMS", ok, msg, optional=not cfg.alertPhones))
+    return _result(checks)
+
+
+TESTERS["monitoring"] = test_monitoring

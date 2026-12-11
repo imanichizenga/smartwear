@@ -71,10 +71,15 @@ def _fcm(tokens: list[PushToken], title: str, body: str, data: dict, channel: st
             creds.refresh(Request(urllib3.PoolManager()))
     except Exception as e:  # noqa: BLE001 — bad JSON / revoked key: report it, never crash the caller
         logger.warning("FCM credentials rejected: %s", e)
+        from monitoring import metrics
+
+        metrics.incr("fcm.sent", len(tokens))
+        metrics.incr("fcm.failed", len(tokens))
         return {"sent": len(tokens), "ok": 0, "errors": [f"FCM credentials rejected — check Settings → Push ({str(e)[:60]})"], "okTokens": []}
     url = f"https://fcm.googleapis.com/v1/projects/{project}/messages:send"
     ok_tokens: list[int] = []
     errors: list[str] = []
+    failed = 0
     with httpx.Client(timeout=10, headers={"Authorization": f"Bearer {creds.token}"}, limits=httpx.Limits(max_connections=8)) as c:
 
         def one(t: PushToken) -> tuple[PushToken, str | None]:
@@ -89,6 +94,12 @@ def _fcm(tokens: list[PushToken], title: str, body: str, data: dict, channel: st
                     errors.append(code)
                     if bad_token:
                         PushToken.objects.filter(pk=t.pk).update(disabled_at=_now())
+                    else:
+                        failed += 1  # an uninstalled app is normal churn; anything else counts towards the alert
+    from monitoring import metrics
+
+    metrics.incr("fcm.sent", len(tokens))
+    metrics.incr("fcm.failed", failed)
     return {"sent": len(tokens), "ok": len(ok_tokens), "errors": errors[:5], "okTokens": ok_tokens}
 
 

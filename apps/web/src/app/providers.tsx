@@ -11,7 +11,8 @@ import { BrandProvider, type BrandSeed } from '@/lib/brand';
 import { Ic, Icon } from '@/components/ui/icons';
 import { SheetHost, toast, ToastHost } from '@/components/ui/overlay';
 import { apiHooks, refreshIfExpiring, refreshSession } from '@/lib/api';
-import { useT } from '@/lib/hooks';
+import { useConfig, useT } from '@/lib/hooks';
+import { startErrorTracking } from '@/lib/error-tracking';
 import { isAuthOnly, runIntent, takeIntent, trackNavigation } from '@/lib/nav';
 import { realtime } from '@/lib/realtime';
 import { clearEndedBy, queryClient, restorePrefs, restoreSession, revalidate, setOnline, useOnline, useSession } from '@/lib/session';
@@ -168,6 +169,14 @@ function OfflineBanner() {
 }
 
 /** Tells the boot splash (components/brand/boot-splash.tsx) that the app is interactive. */
+/** Starts browser error tracking once the public config says monitoring is on (Admin → Settings → Monitoring). */
+function ErrorTracking() {
+  const { data } = useConfig();
+  const monitoring = (data as { monitoring?: Parameters<typeof startErrorTracking>[0] } | undefined)?.monitoring;
+  useEffect(() => startErrorTracking(monitoring), [monitoring]);
+  return null;
+}
+
 function Hydrated() {
   useEffect(() => {
     (window as unknown as { __swHydrated?: boolean }).__swHydrated = true;
@@ -195,6 +204,7 @@ export function Providers({ children, brand }: { children: ReactNode; brand: Bra
       <ToastHost />
       <CallHost />
       <TermsSheetHost />
+      <ErrorTracking />
       <Hydrated />
       </BrandProvider>
     </QueryClientProvider>

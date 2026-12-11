@@ -15,6 +15,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@sentry/browser": "^10.78.0",
     "@smartwear/brand": "workspace:*",
     "@smartwear/design-tokens": "workspace:*",
     "@smartwear/shared": "workspace:*",

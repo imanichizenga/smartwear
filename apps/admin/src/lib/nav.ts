@@ -1,6 +1,6 @@
 import {
   AtSign, BarChart3, Boxes, ClipboardList, FolderTree, Gauge, Home, Image as ImageIcon, LayoutGrid, Map, MapPin, Megaphone, MessageCircle, Package,
-  RotateCcw, Ruler, ScrollText, Settings, Star, Store, Tag, Ticket, Users, UsersRound, Bike, HandCoins, Wallet, BellRing, type LucideIcon,
+  Activity, RotateCcw, Ruler, ScrollText, Settings, Star, Store, Tag, Ticket, Users, UsersRound, Bike, HandCoins, Wallet, BellRing, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -68,6 +68,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/settings', label: 'Settings', icon: Settings, perm: 'settings.view', keywords: 'integrations s3 beem google maps keys' },
       { href: '/team', label: 'Team & roles', icon: UsersRound, perm: 'team.manage', keywords: 'admins invite' },
+      { href: '/system', label: 'System health', icon: Activity, perm: 'system.view', keywords: 'monitoring alerts uptime errors sentry status queues backups' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, perm: 'audit.view', keywords: 'history changes' },
     ],
   },

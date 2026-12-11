@@ -3,6 +3,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, Spec
 
 urlpatterns = [
     path("", include("core.urls")),
+    path("", include("monitoring.urls")),
     path("docs/openapi.json", SpectacularAPIView.as_view(), name="openapi"),
     # Browsable index of every endpoint: /api/ (Swagger UI), /api/redoc/, raw schema at /api/schema/.
     path("api/", SpectacularSwaggerView.as_view(url_name="openapi"), name="api-docs"),

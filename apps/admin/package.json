@@ -20,6 +20,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^7.0.5",
+    "@sentry/browser": "^10.78.0",
     "@smartwear/brand": "workspace:*",
     "@smartwear/design-tokens": "workspace:*",
     "@smartwear/shared": "workspace:*",

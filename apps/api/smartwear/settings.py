@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "notifications",
     "social",
     "legal",
+    "monitoring",
 ]
 
 MIDDLEWARE = [

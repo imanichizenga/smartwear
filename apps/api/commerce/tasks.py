@@ -34,6 +34,9 @@ def reconcile_snippe_payments() -> int:
             n += 1
         except Exception:  # noqa: BLE001 - one bad payment must not stop the sweep
             logger.warning("Snippe sync failed for payment %s", p.id, exc_info=True)
+            from monitoring import metrics
+
+            metrics.incr("payments.reconcile_failed")
             continue
     return n
 
@@ -53,4 +56,7 @@ def reconcile_snippe_payouts() -> int:
             n += 1
         except Exception:  # noqa: BLE001
             logger.exception("payout reconcile failed for %s", p.id)
+            from monitoring import metrics
+
+            metrics.incr("payments.reconcile_failed")
     return n

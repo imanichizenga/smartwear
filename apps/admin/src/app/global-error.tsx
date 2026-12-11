@@ -2,12 +2,16 @@
 
 import { useEffect } from 'react';
 import { isChunkError } from '@/components/layout/route-error';
+import { reportError } from '@/lib/error-tracking';
 import './globals.css';
 
 /** Root-layout failures (rare): reload once for a stale deploy, otherwise offer a reload. */
 export default function GlobalError({ error }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    if (!isChunkError(error)) return;
+    if (!isChunkError(error)) {
+      reportError(error);
+      return;
+    }
     try {
       const at = Number(sessionStorage.getItem('sw.admin.chunkReloadAt') || 0);
       if (Date.now() - at < 30_000) return;

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/app_providers.dart';
 import 'package:roj_flutter/core/calls.dart';
+import 'package:roj_flutter/core/error_tracking.dart';
 import 'package:roj_flutter/core/push.dart';
 
 import 'app.dart';
@@ -42,5 +43,5 @@ Future<void> main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final prefs = await SharedPreferences.getInstance();
-  runApp(ProviderScope(overrides: riderOverrides(prefs), child: const RiderApp()));
+  await ErrorTracking.run(prefs, app: 'rider', appRunner: () => runApp(ProviderScope(overrides: riderOverrides(prefs), child: const RiderApp())));
 }

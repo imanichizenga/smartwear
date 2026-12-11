@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
 import { LoaderBlock } from '@/components/brand/LoaderA';
 import { Button } from '@/components/ui/button';
+import { reportError } from '@/lib/error-tracking';
 
 /** A deploy replaced the hashed JS chunks an open tab still points at. Only a full reload fixes that. */
 export function isChunkError(e: unknown): boolean {
@@ -53,6 +54,7 @@ export function RouteError({ error, reset, fullPage = false }: { error: Error & 
 
   useEffect(() => {
     console.error(error);
+    if (!isChunkError(error)) reportError(error);
     if (isChunkError(error)) {
       if (!recently(RELOAD_KEY, 30_000)) {
         mark(RELOAD_KEY);

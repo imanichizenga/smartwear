@@ -670,6 +670,56 @@ class Legal(BaseModel):
         return data
 
 
+class MonitoringClientDsns(BaseModel):
+    """Sentry DSNs for the clients. DSNs are not secrets (they only allow sending events); they reach the apps
+    through /config/public so a DSN can change without a new build."""
+
+    web: str = ""
+    admin: str = ""
+    mobile: str = ""
+    rider: str = ""
+
+
+class MonitoringThresholds(BaseModel):
+    beatStaleSeconds: int = Field(120, ge=30, le=3600)
+    queueBacklog: int = Field(200, ge=10, le=100000)
+    fcmFailureRate: float = Field(0.2, ge=0.01, le=1)
+    fcmMinFailures: int = Field(20, ge=1, le=10000)
+    riderSilentMinutes: int = Field(2, ge=1, le=60)
+    paymentReconcileFailuresPerHour: int = Field(5, ge=1, le=1000)
+    dbSizeGb: float = Field(20, ge=0.1, le=10000)
+    diskPercent: int = Field(85, ge=50, le=99)
+
+
+class Monitoring(BaseModel):
+    """M10 §4: error tracking (Sentry), operational alerts and who hears about them."""
+
+    enabled: bool = False
+    environment: str = Field("production", max_length=32)
+    apiDsn: str = ""  # Django API + Celery
+    clientDsns: MonitoringClientDsns = Field(default_factory=MonitoringClientDsns)
+    errorSampleRate: float = Field(1.0, ge=0, le=1)
+    tracesSampleRate: float = Field(0.0, ge=0, le=1)
+    # Alerts: email to everyone in alertEmails; SMS (Beem) to alertPhones for the severities in smsSeverities.
+    alertEmails: list[str] = Field(default_factory=list)
+    alertPhones: list[str] = Field(default_factory=list)
+    smsSeverities: list[Literal["warning", "critical"]] = Field(default_factory=lambda: ["critical"])
+    repeatHours: int = Field(6, ge=1, le=72)
+    smtpHost: str = ""
+    smtpPort: int = Field(587, ge=1, le=65535)
+    smtpUsername: str = ""
+    smtpPassword: str = ""
+    smtpUseTls: bool = True
+    smtpFrom: str = ""
+    thresholds: MonitoringThresholds = Field(default_factory=MonitoringThresholds)
+    integrationCheckMinutes: int = Field(15, ge=5, le=1440)
+    # Synthetic checks from the API's own network (the external monitor in docs/MONITORING.md is the real uptime check).
+    syntheticChecks: bool = True
+    # Written by the backup job (infra/backup); shown in System health and alerted when older than backupMaxAgeHours.
+    lastBackupAt: str = ""
+    backupMaxAgeHours: int = Field(30, ge=1, le=24 * 14)
+
+
 SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "storage.s3": StorageS3,
     "sms.beem": SmsBeem,
@@ -696,6 +746,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "social.whatsapp": SocialWhatsApp,
     "social.facebook": SocialFacebook,
     "legal": Legal,
+    "monitoring": Monitoring,
 }
 
 SECRET_FIELDS: dict[str, list[str]] = {
@@ -711,6 +762,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "social.whatsapp": ["accessToken"],
     "social.facebook": ["accessToken"],
     "calls": ["apiSecret"],
+    "monitoring": ["smtpPassword"],
 }
 
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
@@ -731,6 +783,8 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "social.instagram": ["enabled", "username", "showSourceLink"],
     "social.whatsapp": ["enabled"],
     "social.facebook": ["enabled", "pageName", "showSourceLink"],
+    # Sentry for the apps and websites (never the API DSN, SMTP or who gets alerts).
+    "monitoring": ["enabled", "environment", "clientDsns", "errorSampleRate", "tracesSampleRate"],
 }
 
 
@@ -756,4 +810,5 @@ INTEGRATIONS = [
     IntegrationMeta(group="social.instagram", title="Instagram", description="Posts → the Home posts rail (pink–orange frame), Reels → Discover, Stories → the Stories row (red ring).", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://developers.facebook.com/docs/instagram-platform", requiredFields=["igUserId", "accessToken"]),
     IntegrationMeta(group="social.facebook", title="Facebook Page", description="Page posts → the Home posts rail, videos and reels → Discover, Page stories → the Stories row (blue ring).", consoleUrl="https://business.facebook.com/settings/system-users", docsUrl="https://developers.facebook.com/docs/pages-api", requiredFields=["pageId", "accessToken"]),
     IntegrationMeta(group="social.whatsapp", title="WhatsApp Business", description="Photos and videos staff send to the shop's number become WhatsApp status (green ring) or Discover clips.", consoleUrl="https://business.facebook.com/settings/system-users", docsUrl="https://developers.facebook.com/docs/whatsapp/cloud-api", requiredFields=["phoneNumberId", "accessToken"]),
+    IntegrationMeta(group="monitoring", title="Monitoring & alerts", description="Error tracking (Sentry) for the API, websites and both apps, plus email and SMS alerts when something breaks. See Admin → System health.", consoleUrl="https://sentry.io/", docsUrl="https://docs.sentry.io/", requiredFields=["alertEmails", "smtpHost", "smtpFrom"]),
 ]

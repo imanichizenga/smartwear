@@ -2,6 +2,7 @@ import os
 
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import beat_init, worker_process_init
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "smartwear.settings")
 app = Celery("smartwear")
@@ -25,4 +26,22 @@ app.conf.beat_schedule = {
     "social-dispatch": {"task": "social.tasks.dispatch", "schedule": 60.0},
     "social-deleted": {"task": "social.tasks.detect_deleted", "schedule": crontab(minute=25)},
     "social-tokens": {"task": "social.tasks.refresh_tokens", "schedule": crontab(minute=10, hour=4)},
+    # Monitoring (M10 §4): the heartbeat proves beat + workers are alive; checks raise alerts.
+    "monitoring-heartbeat": {"task": "monitoring.tasks.heartbeat", "schedule": 30.0},
+    "monitoring-checks": {"task": "monitoring.tasks.run_checks", "schedule": 60.0},
+    "monitoring-integrations": {"task": "monitoring.tasks.run_integration_checks", "schedule": 300.0},
 }
+
+
+@worker_process_init.connect
+def _sentry_worker(**_):
+    from monitoring.sentry import init
+
+    init("celery-worker")
+
+
+@beat_init.connect
+def _sentry_beat(**_):
+    from monitoring.sentry import init
+
+    init("celery-beat")

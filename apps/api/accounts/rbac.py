@@ -15,6 +15,7 @@ PERMISSIONS = [
     "reports.view",
     "settings.view", "settings.manage", "settings.secrets.reveal",
     "team.manage", "audit.view",
+    "system.view",
 ]
 
 ROLE_PERMISSIONS: dict[str, tuple[str, str, list[str]]] = {
