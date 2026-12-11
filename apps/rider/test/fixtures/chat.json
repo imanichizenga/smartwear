@@ -1,0 +1,25 @@
+{
+ "thread": {
+  "id": "t-1",
+  "kind": "order",
+  "canReply": true,
+  "customer": {
+   "firstName": "Neema"
+  }
+ },
+ "items": [
+  {
+   "id": 1,
+   "sender": "customer",
+   "body": "Hi! I'm at home, the blue gate.",
+   "at": "2026-12-10T08:20:00+00:00"
+  },
+  {
+   "id": 2,
+   "sender": "rider",
+   "body": "Great \u2014 I'm 5 minutes away.",
+   "at": "2026-12-10T08:21:00+00:00"
+  }
+ ],
+ "nextCursor": null
+}

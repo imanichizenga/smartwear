@@ -136,8 +136,9 @@ class RiderApp(BaseModel):
     appStoreUrl: str = ""
     minVersion: str = "1.0.0"
     latestVersion: str = "1.0.0"
-    # Shown on the "waiting for approval" / "not registered" sign-in screens. The assignment sound lives in
-    # delivery.dispatch.assignmentSound.
+    # Which sound a new assignment plays in the Rider app (delivery.dispatch.assignmentSound turns it on/off).
+    assignmentSound: Literal["chime", "bell", "horn"] = "chime"
+    # Shown on the "waiting for approval" / "not registered" sign-in screens and in Profile → Support.
     supportPhone: str = ""
 
 

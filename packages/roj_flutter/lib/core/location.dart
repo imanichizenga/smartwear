@@ -91,17 +91,29 @@ class LocationService {
 
   /// Rider Mode: updates every ~10 m moved (or every few seconds via the OS), as an Android
   /// foreground service with a persistent notification / iOS background location.
-  Stream<LocFix> track({required String notificationTitle, required String notificationText}) {
+  Stream<LocFix> track({required String notificationTitle, required String notificationText, int distanceFilter = 10, Duration interval = const Duration(seconds: 4)}) {
     if (_testing) return Stream.value(testFix);
     final LocationSettings settings = Platform.isAndroid
         ? AndroidSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 10,
-            intervalDuration: const Duration(seconds: 4),
+            distanceFilter: distanceFilter,
+            intervalDuration: interval,
             foregroundNotificationConfig: ForegroundNotificationConfig(notificationTitle: notificationTitle, notificationText: notificationText, enableWakeLock: true, setOngoing: true),
           )
-        : AppleSettings(accuracy: LocationAccuracy.best, distanceFilter: 10, activityType: ActivityType.otherNavigation, pauseLocationUpdatesAutomatically: false, showBackgroundLocationIndicator: true, allowBackgroundLocationUpdates: true);
+        : AppleSettings(accuracy: LocationAccuracy.best, distanceFilter: distanceFilter, activityType: ActivityType.otherNavigation, pauseLocationUpdatesAutomatically: false, showBackgroundLocationIndicator: true, allowBackgroundLocationUpdates: true);
     return Geolocator.getPositionStream(locationSettings: settings).map((p) => _fix(p, precise: true));
+  }
+
+  /// The exact grant, for the Rider app's telemetry and its "Location off" warning:
+  /// 'always' | 'while_in_use' | 'denied' | 'off' (location services switched off).
+  Future<String> access() async {
+    if (_testing) return 'always';
+    if (!await Geolocator.isLocationServiceEnabled()) return 'off';
+    return switch (await Geolocator.checkPermission()) {
+      LocationPermission.always => 'always',
+      LocationPermission.whileInUse => 'while_in_use',
+      _ => 'denied',
+    };
   }
 
   Future<void> openSettings() => Geolocator.openAppSettings();

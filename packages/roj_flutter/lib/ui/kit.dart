@@ -1115,7 +1115,6 @@ class _OtpInputState extends State<OtpInput> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.sw;
     final v = widget.controller.text;
     final n = widget.length;
     return LayoutBuilder(builder: (context, box) {

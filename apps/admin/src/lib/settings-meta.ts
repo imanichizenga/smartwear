@@ -284,7 +284,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       arrivalDwellSeconds: { label: 'For at least', suffix: 'seconds' },
       proofPhotoRequired: { label: 'Require a photo at the door' },
       codRequiresCashConfirm: { label: 'Pay on delivery: rider confirms the cash', help: 'The rider ticks “Cash collected” before completing.' },
-      assignmentSound: { label: 'Sound on a new assignment' },
+      assignmentSound: { label: 'Play a sound on a new assignment', help: 'Which sound: Settings → Rider app.' },
       locationIntervalMovingSeconds: { label: 'Location every', suffix: 'seconds while moving' },
       locationIntervalIdleSeconds: { label: 'Location every', suffix: 'seconds while stopped' },
       chatReadOnlyAfterHours: { label: 'Order chat closes', suffix: 'hours after delivery' },
@@ -297,6 +297,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     layout: [
       { title: 'Store listings', fields: ['playStoreUrl', 'appStoreUrl'] },
       { title: 'Versions', description: 'Riders on a build older than the minimum see a full-screen “Update the app” page until they update.', fields: ['minVersion', 'latestVersion'] },
+      { title: 'Assignments', description: 'Turn the sound on or off in Dispatch rules → Rider app.', fields: ['assignmentSound'] },
       { title: 'Support', fields: ['supportPhone'] },
     ],
     fields: {
@@ -304,6 +305,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       appStoreUrl: { label: 'App Store link', help: 'Leave empty until the iPhone app is published.' },
       minVersion: { label: 'Minimum version', placeholder: '1.0.0' },
       latestVersion: { label: 'Latest version', placeholder: '1.0.0' },
+      assignmentSound: { label: 'Assignment sound', options: { chime: 'Chime', bell: 'Bell', horn: 'Scooter horn' } },
       supportPhone: { label: 'Rider support phone', help: 'Shown to riders waiting for approval and to numbers that aren\'t registered.', placeholder: '+255…' },
     },
   },

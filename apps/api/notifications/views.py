@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -198,8 +200,8 @@ def _rider_chat_push(t: ChatThread, m: ChatMessage) -> None:
             return
         title = f"{t.user.display_name} · {t.order.number}" if t.order_id else t.user.display_name
         send_to_user(t.rider.user, title, m.body[:120] or "Sent a photo", {"threadId": str(t.id), "orderId": str(t.order_id) if t.order_id else None, "type": "chat"}, channel="chat", app="rider")
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:  # noqa: BLE001 — a failed push must never fail the chat message
+        logging.getLogger(__name__).warning("rider chat push failed for thread %s", t.id, exc_info=True)
 
 
 def _staff_push(t: ChatThread, m: ChatMessage) -> None:

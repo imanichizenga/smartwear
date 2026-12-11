@@ -214,7 +214,8 @@ class SessionNotifier extends Notifier<SessionState> {
 
   Future<bool> verifyOtp(String phone, String code) async {
     final device = await _tokens.ensureDeviceId();
-    final r = await _api.post<Json>('/auth/otp/verify', {'phone': phone, 'code': code, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion});
+    final app = ref.read(appKindProvider);
+    final r = await _api.post<Json>('/auth/otp/verify', {'phone': phone, 'code': code, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion, if (app != 'customer') 'app': app});
     completingSignIn = true;
     return completeLogin(r);
   }

@@ -1,0 +1,353 @@
+{
+ "id": "87359460-c931-4fce-8e6b-155a885de926",
+ "status": "COMPLETED",
+ "orderId": "o-33628214-76d9-4a11-8dd4-06131d2a3ef1",
+ "orderNumber": "RJ-2322-22",
+ "earning": 3162,
+ "currency": "TZS",
+ "distanceMeters": 2714,
+ "store": {
+  "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
+  "name": "Room Of Jeans \u00b7 Mlimani City",
+  "address": "Mlimani City Mall, Sam Nujoma Rd",
+  "phone": "+255754100002",
+  "location": {
+   "lat": -6.7722,
+   "lng": 39.2213
+  }
+ },
+ "dropoff": {
+  "location": {
+   "lat": -6.7712,
+   "lng": 39.2399
+  },
+  "label": "Mikocheni B, Kinondoni",
+  "area": "Mikocheni",
+  "landmark": "Blue gate opposite the Total station",
+  "locationMode": "pin",
+  "locationDetails": null,
+  "deliveryNotes": "Call when you are at the gate"
+ },
+ "customer": {
+  "firstName": "Neema",
+  "name": "Neema Mushi",
+  "phone": "+255713000999",
+  "maskedPhone": "+255 71\u2022 \u2022\u2022\u2022 999"
+ },
+ "payment": {
+  "method": "CASH_ON_DELIVERY",
+  "status": "PENDING",
+  "collect": 210000
+ },
+ "items": [
+  {
+   "title": "Powder blue trench",
+   "options": "Size M \u00b7 Powder blue",
+   "qty": 1,
+   "unitPrice": 85000,
+   "lineTotal": 85000,
+   "image": {
+    "id": "b40ebb10-22b0-408d-a9f8-f1c02b868063",
+    "type": "IMAGE",
+    "status": "READY",
+    "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=3694c3fbeb9a0f24262f61c4336b1e4deedef790d5609f0d0ddc553774c0af72",
+    "sources": {
+     "avif": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w320.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=755c4796f7c90c07ff5148a4f617f2c5d87078c6a710c940a1e6ae83452237c2"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w640.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=e6522389568ec31592039b5f5ffa49340ba11df4d66c177aab2aa4ebdb2f1bde"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w960.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=f967a528202f8f7cff97e197412751f3831fbdc23d8031b30172d323d9f14d12"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1280.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=e3796dbd6512a3eb2ea2bc4d7c6ef1b445939a57c509cb23caddacd85452bdef"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1600.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=674fec0e873c835ac6e6d5a36cce078eb2125f7041a5a2792e6665eef0b2e1c8"
+      }
+     ],
+     "webp": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w320.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=2c75e2a6896d45b8120a1ef9adafa9a41953092620091fb9141dbf22475e1cba"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w640.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=c4799bfd1049a1fc74685d8929a227ff86c180b9834685388838e8eb2ba609d4"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w960.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=a9c717b7a7859db1bd17181398d6d9bfda6d176a70155c4e6536f9cdf64accd3"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1280.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=15d089de70d39976a885ec89d6d453cd44fe197c2afcdfab5ce3f24eaada2cc4"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1600.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=dc35538bc48928f1b4867523ad4b5f91e959411c3d6c2a2452af0f8114d4a0bd"
+      }
+     ],
+     "jpeg": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w320.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=e80e1cd107429b465be5827028f51667352f1515fd7fd46713303a1fb7084866"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w640.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=8478649bc39c32bd97a102b99f0e83ca4a883448c1950f18bb26e119e877dd41"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w960.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=596c6e00ebc98ab0aa4c48cf85f0674b44d2546856c6dfc493bb28ebf0d400bb"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=3694c3fbeb9a0f24262f61c4336b1e4deedef790d5609f0d0ddc553774c0af72"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/f65a64a48e29b40e/w1600.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=69b2cc807b2cb721d51b0e329a9cc9a30eaef0e8d4e074b03858a88011a3600e"
+      }
+     ]
+    },
+    "posterUrl": null,
+    "previewUrl": null,
+    "hlsUrl": null,
+    "blurhash": "dpG9aIt7s,t7_4fko#ofx^WBa~kCx]WBRiaxkCayWBWA",
+    "thumbhash": "ofcRFgKIiPeXd5h3eHl3h3d493J0Hzc=",
+    "dominantColor": "#80878C",
+    "width": 1600,
+    "height": 2000,
+    "durationMs": null,
+    "waveform": null,
+    "alt": "Woman in a powder blue trench coat",
+    "focalX": 0.5,
+    "focalY": 0.4,
+    "role": null
+   }
+  },
+  {
+   "title": "High-rise straight jeans",
+   "options": "Size 30 \u00b7 Indigo",
+   "qty": 2,
+   "unitPrice": 42000,
+   "lineTotal": 84000,
+   "image": {
+    "id": "48a2028b-fc4b-4c5c-a993-5bb24e7314da",
+    "type": "IMAGE",
+    "status": "READY",
+    "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=265ad2d03f4c6f045616a7588ca4017cf52fc497b1ed674aecf1e503024888e5",
+    "sources": {
+     "avif": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w320.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=9a58ed4bc74ed1e93796a930df368275c17dd7af7c2753f0fc591d4c7865886f"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w640.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=ac96341df420e283a1c432356ea1dc7848e52551ca6f9213a891f051b937f54c"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w960.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=20d442850be0b2fca66574768cbe6533bf75a4342a80773298fe34bceeedbda7"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1280.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=66e31fb82948136f55b4f92336f2700a4110558c1e7a1aa0f5adf380f89cb40a"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1600.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=616e4d4bc1c2b8369901b8e0e49768bea37b6f7db3cae93ca0b80573a8adaa8a"
+      }
+     ],
+     "webp": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w320.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=7fac01bf4c13572f487006e6ef1c19e46a2761d8695a701b71cf8f6315343e3b"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w640.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=5b78fab3dc03117afaca328e2728a264a5eff04e8ef44561cc744e727dac7f78"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w960.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=f427d394248ad3ff953374793ffa81b1e55c656067db09b8e72dedfa1df56243"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1280.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=31fa47574c929da147ab4713f5e0a6f3e4dd1e1b4f53e8f98403b39d24306aa6"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1600.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=016000fbc3fa0d1b4180f9232220248ecdda9c2c6259168f4986ab3eac0b41cc"
+      }
+     ],
+     "jpeg": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w320.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=afedb027f95e66c5d9a2ba3f0c964f27f7747d9f912541474133abf98f9f49d0"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w640.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=0cf35de74e6fc4894c80ad941f1c6c9666181438c0581cf6a0fc3b4bb3b7c40c"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w960.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=ad4776fe828cc97da716492ef978bfb97319506201043a9611767d8eb98d8b20"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=265ad2d03f4c6f045616a7588ca4017cf52fc497b1ed674aecf1e503024888e5"
+      },
+      {
+       "width": 1600,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/dc16bb02bda948a2/w1600.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=7ab9f407b364f621dcdf6915b4941b89272fcc9dcc07da5c119371e46882e48d"
+      }
+     ]
+    },
+    "posterUrl": null,
+    "previewUrl": null,
+    "hlsUrl": null,
+    "blurhash": "dKMQ*JRP-=.8~WRPIU%Nt6o#R-fkE2kD-;t8WAWBozxu",
+    "thumbhash": "7vcFDgLT+tpmWoV4iIOLeKd3e8+5+Jo=",
+    "dominantColor": "#BBBBBC",
+    "width": 1600,
+    "height": 2000,
+    "durationMs": null,
+    "waveform": null,
+    "alt": "Model in high-rise straight jeans",
+    "focalX": 0.5,
+    "focalY": 0.4,
+    "role": null
+   }
+  },
+  {
+   "title": "Colour-block knit sweater",
+   "options": "Size L",
+   "qty": 1,
+   "unitPrice": 38000,
+   "lineTotal": 38000,
+   "image": {
+    "id": "bfe29d89-75c3-4901-9913-5512e87d1b17",
+    "type": "IMAGE",
+    "status": "READY",
+    "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=843dffe2c364b0457241052bc8679e704a0658a99b30c4b512e3c9f54d7d91b0",
+    "sources": {
+     "avif": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w320.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=16d8d3f8809aad128d991951642cc962bfc6f76249d56ace6f77b58743f6eee2"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w640.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=bdd66a246378f2d56767117191a9df2540798b6722123a1e38b7d816d797e45e"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w960.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=03f306f6b1bfbca887144ad0ef81f7c1eec805b0d729264376e2417bfa375f3d"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1280.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=09ad8c01c48d675690f6ab1f41a0391052e3dc936eaad88c3161c79e06f8ea55"
+      },
+      {
+       "width": 1596,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1596.avif?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=820614710e6ec6720aaf496ba7bd3ee72cc600c9d7ba7f564bbc24564644a28c"
+      }
+     ],
+     "webp": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w320.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=5d52011b128008558fec4ddec87e092e43fb2a5dfc79eca93c29540f585f42fd"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w640.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=a2143d194134d8b5016543863e451f06f29b47b211455072837a179adbb099b4"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w960.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=9d954ca9df2c9957bbab3972c5afa35646dd52876471c84b19268bc568d484d6"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1280.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=4b535188fae6dd362dfb35251a23beed866377e9ba967930a2849a93bac295d5"
+      },
+      {
+       "width": 1596,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1596.webp?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=db6e4df876d2313ceb40250992704d2757e6cdcc95e0abe212d43b2388c5350f"
+      }
+     ],
+     "jpeg": [
+      {
+       "width": 256,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w320.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=3b3d78727ac59eef40c4ad0656a3cbfc70de6f8edf649ded1055cfdad4be5369"
+      },
+      {
+       "width": 512,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w640.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=dfbfe6c8d1788c3819f79c364a1ba0d538a886c1e8595d079447860046beec95"
+      },
+      {
+       "width": 768,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w960.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=943580a3492ac1bb2e90f3bb31da17dcacec9bede4186a0b03b35acc4892afeb"
+      },
+      {
+       "width": 1024,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1280.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=843dffe2c364b0457241052bc8679e704a0658a99b30c4b512e3c9f54d7d91b0"
+      },
+      {
+       "width": 1596,
+       "url": "http://localhost:9000/smartwear-media/media/2026/11/de1780eb50cbbfe2/w1596.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=smartwear%2F20261112%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261112T051249Z&X-Amz-Expires=21600&X-Amz-SignedHeaders=host&X-Amz-Signature=491cccd888f76c99b52a4b5aef29c2628ccb4c5d00f0672d5dad9ce21259a1f2"
+      }
+     ]
+    },
+    "posterUrl": null,
+    "previewUrl": null,
+    "hlsUrl": null,
+    "blurhash": "dWKx0XV@x]g3_NbHxuRj?cxuxts:bbxuRPaeMxM{M{kC",
+    "thumbhash": "KQgKDgK1VfiYdfmqeJV1ReVlCXSFcHc=",
+    "dominantColor": "#A9A6A1",
+    "width": 1596,
+    "height": 1995,
+    "durationMs": null,
+    "waveform": null,
+    "alt": "Woman in a rust and ivory colour-block sweater",
+    "focalX": 0.5,
+    "focalY": 0.4,
+    "role": null
+   }
+  }
+ ],
+ "totals": {
+  "subtotal": 207000,
+  "discount": 0,
+  "deliveryFee": 3000,
+  "total": 210000
+ },
+ "createdAt": "2026-12-10T08:02:33+00:00",
+ "route": "fuih@clknFbGs]rNoPoFc[sIsS{JkR",
+ "routeLeg": "to_client",
+ "etaSeconds": 420,
+ "pinRequired": true,
+ "cashConfirmRequired": true,
+ "photoRequired": false,
+ "nextStep": null,
+ "timeline": {
+  "accepted": "2026-12-10T08:02:33+00:00",
+  "started": "2026-12-10T08:04:10+00:00",
+  "at_store": "2026-12-10T08:12:40+00:00",
+  "picked_up": "2026-12-10T08:15:02+00:00",
+  "en_route": "2026-12-10T08:15:05+00:00",
+  "arrived": "2026-12-10T06:40:10+00:00",
+  "completed": "2026-12-10T06:43:30+00:00"
+ },
+ "navigationUrl": "https://www.google.com/maps/dir/?api=1&destination=-6.7712,39.2399&travelmode=driving"
+}

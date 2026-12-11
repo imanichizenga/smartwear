@@ -1,0 +1,28 @@
+{
+ "items": [
+  {
+   "id": 1,
+   "kind": "licence",
+   "number": "4821",
+   "expiresAt": "2026-12-28",
+   "verified": true,
+   "media": null
+  },
+  {
+   "id": 2,
+   "kind": "insurance",
+   "number": null,
+   "expiresAt": "2026-11-30",
+   "verified": true,
+   "media": null
+  },
+  {
+   "id": 3,
+   "kind": "national_id",
+   "number": "7710",
+   "expiresAt": null,
+   "verified": true,
+   "media": null
+  }
+ ]
+}

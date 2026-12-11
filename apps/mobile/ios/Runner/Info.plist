@@ -70,15 +70,12 @@
 	<string>$(MAPS_API_KEY)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>SmartWear uses your location to deliver to your door and show your rider on the map.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>In Rider Mode, SmartWear shares your location while you are online so customers can follow their delivery — even when the app is in the background.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo for your profile, a review, or proof of delivery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for your profile, a review, or your wholesale licence.</string>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>location</string>
 		<string>remote-notification</string>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>

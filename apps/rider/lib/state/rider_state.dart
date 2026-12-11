@@ -1,0 +1,331 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/app_providers.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/location.dart';
+import 'package:roj_flutter/core/realtime.dart';
+import 'package:roj_flutter/l10n/strings.dart';
+
+import 'app_state.dart';
+import 'location_sender.dart';
+
+bool get _testing => !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
+
+/// Everything Home and the order screen show: the rider (profile, today), the stores, every job assigned to them,
+/// a pending offer (automatic dispatch) and where they are.
+class RiderState {
+  const RiderState({required this.me, this.jobs = const [], this.offer, this.here, this.heading, this.fresh = const {}, this.justCompleted});
+  final Json me;
+  final List<Json> jobs;
+  final Json? offer, justCompleted;
+  final LatLngD? here;
+  final double? heading;
+
+  /// Job ids that arrived in realtime and haven't been opened yet (their cards slide in with a gold edge).
+  final Set<String> fresh;
+
+  Json get rider => me.obj('rider') ?? const {};
+  bool get online => rider.str('presence', 'OFFLINE') != 'OFFLINE';
+  List<Json> get stores => me.list('stores');
+  String get currency => rider.str('currency', 'TZS');
+  Json? job(String id) => jobs.where((j) => j.str('id') == id).firstOrNull;
+
+  /// The job past "assigned" (or the oldest one) — the one location sharing is for.
+  Json? get active => jobs.where((j) => j.str('status') != 'ACCEPTED').firstOrNull ?? jobs.firstOrNull;
+
+  RiderState copy({Json? me, List<Json>? jobs, Object? offer = _keep, LatLngD? here, double? heading, Set<String>? fresh, Object? justCompleted = _keep}) =>
+      RiderState(
+        me: me ?? this.me,
+        jobs: jobs ?? this.jobs,
+        offer: identical(offer, _keep) ? this.offer : offer as Json?,
+        here: here ?? this.here,
+        heading: heading ?? this.heading,
+        fresh: fresh ?? this.fresh,
+        justCompleted: identical(justCompleted, _keep) ? this.justCompleted : justCompleted as Json?,
+      );
+}
+
+const _keep = Object();
+
+final riderProvider = sessionScoped(AsyncNotifierProvider<RiderNotifier, RiderState>(RiderNotifier.new));
+
+/// The job the server marked ARRIVED (or the rider did by hand): the arrival banner shows until dismissed or completed.
+final arrivalProvider = sessionScoped(NotifierProvider<ArrivalNotifier, Json?>(ArrivalNotifier.new));
+
+class ArrivalNotifier extends Notifier<Json?> {
+  @override
+  Json? build() => null;
+  void show(Json job) {
+    if (state?.str('id') == job.str('id')) return;
+    state = job;
+    HapticFeedback.heavyImpact();
+    ref.read(assignmentAlertProvider).play();
+  }
+
+  void dismiss() => state = null;
+}
+
+class RiderNotifier extends AsyncNotifier<RiderState> {
+  StreamSubscription<LocFix>? _loc;
+  StreamSubscription<RtEvent>? _rt;
+  StreamSubscription<bool>? _conn;
+  Timer? _flushTimer, _batteryTimer;
+  LocationSender? _sender;
+  double? _battery;
+  String _trackingFor = '';
+
+  Api get _api => ref.read(apiProvider);
+  Realtime get _realtime => ref.read(realtimeProvider);
+
+  @override
+  Future<RiderState> build() async {
+    ref.onDispose(_stopTracking);
+    ref.onDispose(() {
+      _rt?.cancel();
+      _conn?.cancel();
+    });
+    final me = await _api.get<Json>('/rider/me');
+    final st = RiderState(me: me, jobs: _jobsOf(me), offer: me.obj('pendingOffer'));
+    final rt = _realtime..ensure();
+    _rt = rt.events.listen(_onEvent);
+    _conn = rt.connected.listen((up) {
+      if (up) {
+        _sender?.flush();
+        refresh().ignore(); // events may have been missed while the socket was down
+      }
+    });
+    // Sharing starts after the first frame has the state.
+    Future.microtask(_syncTracking);
+    return st;
+  }
+
+  static List<Json> _jobsOf(Json me) {
+    final jobs = me.list('jobs');
+    if (jobs.isNotEmpty) return jobs;
+    final a = me.obj('activeJob');
+    return a == null ? const [] : [a];
+  }
+
+  RiderState get _s => state.requireValue;
+
+  Future<void> refresh() async {
+    final me = await _api.get<Json>('/rider/me');
+    final s = state.value;
+    if (s == null) return;
+    state = AsyncData(s.copy(me: me, jobs: _jobsOf(me), offer: me.obj('pendingOffer')));
+    _syncTracking();
+  }
+
+  void _onEvent(RtEvent e) {
+    final s = state.value;
+    if (s == null) return;
+    final jobId = e['jobId']?.toString();
+    switch (e['type']) {
+      case 'job.assigned':
+        final job = e['job'] is Map ? Map<String, dynamic>.from(e['job'] as Map) : null;
+        if (job != null && s.job(job.str('id')) == null) {
+          state = AsyncData(s.copy(jobs: [job, ...s.jobs], offer: null, fresh: {...s.fresh, job.str('id')}));
+          ref.read(assignmentAlertProvider).play();
+        }
+        refresh().ignore();
+      case 'job.offer':
+        ref.read(assignmentAlertProvider).play();
+        state = AsyncData(s.copy(offer: Map<String, dynamic>.from(e['offer'] as Map)));
+      case 'job.offer_expired' || 'job.offer_taken':
+        if (s.offer?['id'] == e['offerId']) state = AsyncData(s.copy(offer: null));
+      case 'job.route':
+        if (jobId != null && s.job(jobId) != null) {
+          _patchJob(jobId, {'route': e['polyline'], 'routeLeg': e['routeLeg'], if (e['etaSeconds'] != null) 'etaSeconds': e['etaSeconds']});
+        }
+      case 'job.arrived':
+        if (jobId != null) {
+          _patchJob(jobId, {'status': 'ARRIVED'});
+          final j = state.value?.job(jobId);
+          if (j != null) ref.read(arrivalProvider.notifier).show(j);
+        }
+        refresh().ignore();
+      case 'job.cancelled' || 'job.reassigned':
+        if (jobId != null) state = AsyncData(s.copy(jobs: s.jobs.where((j) => j.str('id') != jobId).toList()));
+        if (ref.read(arrivalProvider)?.str('id') == jobId) ref.read(arrivalProvider.notifier).dismiss();
+        refresh().ignore();
+      case 'job.status' || 'job.started' || 'job.completed':
+        if (jobId != null && e['status'] != null) _patchJob(jobId, {'status': e['status']});
+        refresh().ignore();
+    }
+  }
+
+  void _patchJob(String id, Json patch) {
+    final s = state.value;
+    if (s == null) return;
+    state = AsyncData(
+      s.copy(
+        jobs: [
+          for (final j in s.jobs) j.str('id') == id ? {...j, ...patch} : j,
+        ],
+      ),
+    );
+  }
+
+  void markSeen(String id) {
+    final s = state.value;
+    if (s == null || !s.fresh.contains(id)) return;
+    state = AsyncData(s.copy(fresh: {...s.fresh}..remove(id)));
+  }
+
+  /* ---------------------------------------------------------------- presence + location */
+
+  /// Returns a strings key when going online isn't possible (location off / denied).
+  Future<String?> setOnline(bool on) async {
+    final loc = ref.read(locationServiceProvider);
+    if (on) {
+      var p = await loc.permission();
+      if (p != LocPermission.granted) p = await loc.request();
+      if (p != LocPermission.granted) return p == LocPermission.serviceOff ? 'rapp.locationOff.title' : 'rider.locationNeeded';
+      LatLngD? here;
+      await for (final f in loc.fixes()) {
+        here = f.point;
+      }
+      if (here == null) return 'rider.locationNeeded';
+      final r = await _api.post<Json>('/rider/presence', {'online': true, 'lat': here.lat, 'lng': here.lng});
+      state = AsyncData(_s.copy(me: {..._s.me, 'rider': r}, here: here));
+    } else {
+      final r = await _api.post<Json>('/rider/presence', {'online': false});
+      state = AsyncData(_s.copy(me: {..._s.me, 'rider': r}));
+    }
+    HapticFeedback.mediumImpact();
+    _syncTracking();
+    unawaited(reportAppState(ref));
+    return null;
+  }
+
+  /// Share location while Online or holding a job; stop everything otherwise. Restarts when the notification text
+  /// changes (online ↔ sharing for an order).
+  void _syncTracking() {
+    final s = state.value;
+    if (s == null) return;
+    final active = s.active;
+    final want = s.online || active != null;
+    final key = !want ? '' : (active != null ? 'job:${active.str('orderNumber')}' : 'online');
+    if (key == _trackingFor) return;
+    _stopTracking();
+    _trackingFor = key;
+    if (!want) return;
+    final str = S(ref.read(localeProvider));
+    final cfg = ref.read(configProvider).value?.obj('delivery_dispatch') ?? const {};
+    final moving = Duration(seconds: cfg.integer('locationIntervalMovingSeconds', 3).clamp(2, 3));
+    final idle = Duration(seconds: cfg.integer('locationIntervalIdleSeconds', 15));
+    _sender = LocationSender(
+      sendSocket: _realtime.sendLocation,
+      postBatch: (pts) => _api.post<Json>('/rider/location', {'points': pts}),
+      moving: moving,
+      idle: idle,
+    );
+    _loc = ref
+        .read(locationServiceProvider)
+        .track(
+          notificationTitle: str('rapp.name'),
+          notificationText: active != null ? str('rapp.fgs.order', {'number': active.str('orderNumber')}) : str('rapp.fgs.online'),
+          distanceFilter: LocationSender.distanceFilter,
+          interval: moving,
+        )
+        .listen(_onFix, onError: (_) {});
+    _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) => _sender?.flush());
+    _readBattery();
+    _batteryTimer = Timer.periodic(const Duration(minutes: 1), (_) => _readBattery());
+  }
+
+  Future<void> _readBattery() async {
+    if (_testing) return;
+    try {
+      _battery = (await Battery().batteryLevel) / 100;
+    } catch (_) {}
+  }
+
+  void _stopTracking() {
+    _loc?.cancel();
+    _loc = null;
+    _flushTimer?.cancel();
+    _batteryTimer?.cancel();
+    _sender?.flush();
+    _sender = null;
+    _trackingFor = '';
+  }
+
+  void _onFix(LocFix f) {
+    final s = state.value;
+    if (s != null) state = AsyncData(s.copy(here: f.point, heading: f.heading));
+    _sender?.onFix(f, battery: _battery);
+  }
+
+  /* ---------------------------------------------------------------- offers + job steps */
+
+  Future<void> accept(int offerId) async {
+    final r = await _api.post<Json>('/rider/offers/$offerId/accept');
+    HapticFeedback.heavyImpact();
+    final job = r.obj('job');
+    state = AsyncData(_s.copy(jobs: [?job, ..._s.jobs.where((j) => j.str('id') != job?.str('id'))], offer: null));
+    _syncTracking();
+  }
+
+  Future<void> decline(int offerId, [String reason = '']) async {
+    try {
+      await _api.post<Json>('/rider/offers/$offerId/decline', {'reason': reason});
+    } finally {
+      state = AsyncData(_s.copy(offer: null));
+    }
+  }
+
+  void offerExpired() {
+    if (state.value?.offer != null) state = AsyncData(_s.copy(offer: null));
+  }
+
+  /// One step of a job. Returns the updated job (COMPLETED jobs leave the list and show the celebration).
+  Future<Json> step(String jobId, String step, {String? pin, bool cashCollected = false, String? photoId}) async {
+    final here = state.value?.here;
+    final r = await _api.post<Json>('/rider/jobs/$jobId', {
+      'step': step,
+      'pin': ?pin,
+      if (cashCollected) 'cashCollected': true,
+      'photoMediaId': ?photoId,
+      if (here != null) 'lat': here.lat,
+      if (here != null) 'lng': here.lng,
+    });
+    HapticFeedback.mediumImpact();
+    if (r.str('status') == 'COMPLETED') {
+      if (ref.read(arrivalProvider)?.str('id') == jobId) ref.read(arrivalProvider.notifier).dismiss();
+      state = AsyncData(_s.copy(jobs: _s.jobs.where((j) => j.str('id') != jobId).toList(), justCompleted: r));
+      unawaited(refresh());
+    } else {
+      state = AsyncData(_s.copy(jobs: [for (final j in _s.jobs) j.str('id') == jobId ? r : j]));
+      if (r.str('status') == 'ARRIVED') ref.read(arrivalProvider.notifier).show(r);
+    }
+    _syncTracking();
+    return r;
+  }
+
+  Future<void> release(String jobId, String reason) async {
+    await _api.post<Json>('/rider/jobs/$jobId', {'release': reason});
+    state = AsyncData(_s.copy(jobs: _s.jobs.where((j) => j.str('id') != jobId).toList()));
+    unawaited(refresh());
+  }
+
+  void dismissCompleted() => state = AsyncData(_s.copy(justCompleted: null));
+}
+
+/// History (`?status=` all | completed | cancelled | released).
+final historyProvider = FutureProvider.autoDispose.family<Json, String>(
+  (ref, status) => ref.read(apiProvider).get<Json>('/rider/history', query: {'status': status.isEmpty ? null : status}),
+);
+
+final jobDetailProvider = FutureProvider.autoDispose.family<Json, String>((ref, id) => ref.read(apiProvider).get<Json>('/rider/jobs/$id'));
+
+final jobRouteProvider = FutureProvider.autoDispose.family<Json, String>((ref, id) => ref.read(apiProvider).get<Json>('/rider/jobs/$id/route'));
+
+final documentsProvider = FutureProvider.autoDispose<Json>((ref) => ref.read(apiProvider).get<Json>('/rider/documents'));

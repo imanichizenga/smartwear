@@ -34,6 +34,44 @@ fun mapsApiKey(): String {
     return ""
 }
 
+/**
+ * Release signing (the Play upload key). Read from android/key.properties (git-ignored, for a local machine) or the
+ * environment (CI secrets — see docs/CONFIGURATION.md):
+ *   storeFile     | ANDROID_KEYSTORE_PATH      (path to the .jks; CI decodes it from a base64 secret)
+ *   storePassword | ANDROID_KEYSTORE_PASSWORD
+ *   keyAlias      | ANDROID_KEY_ALIAS
+ *   keyPassword   | ANDROID_KEY_PASSWORD
+ * Debug builds keep the debug key. A release build without all four stops with a clear error, unless
+ * ALLOW_DEBUG_SIGNED_RELEASE=true is set (local QA APKs only — such a build can never be uploaded to Play).
+ * Keys are never committed.
+ */
+val releaseSigning: Map<String, String> = run {
+    val props = Properties()
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { props.load(it) }
+    fun pick(key: String, env: String): String? = (props.getProperty(key) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+    mapOf(
+        "storeFile" to pick("storeFile", "ANDROID_KEYSTORE_PATH"),
+        "storePassword" to pick("storePassword", "ANDROID_KEYSTORE_PASSWORD"),
+        "keyAlias" to pick("keyAlias", "ANDROID_KEY_ALIAS"),
+        "keyPassword" to pick("keyPassword", "ANDROID_KEY_PASSWORD"),
+    ).filterValues { it != null }.mapValues { it.value!! }
+}
+val hasReleaseKey = releaseSigning.size == 4
+val allowDebugSignedRelease = System.getenv("ALLOW_DEBUG_SIGNED_RELEASE") == "true"
+
+gradle.taskGraph.whenReady {
+    val releaseTask = allTasks.any { t -> t.project == project && t.name.contains("Release") && (t.name.startsWith("assemble") || t.name.startsWith("bundle") || t.name.startsWith("package")) }
+    if (releaseTask && !hasReleaseKey && !allowDebugSignedRelease) {
+        throw GradleException(
+            "Release signing is not configured for ${android.namespace}. Missing: " +
+                listOf("storeFile", "storePassword", "keyAlias", "keyPassword").filter { it !in releaseSigning }.joinToString() +
+                ". Add android/key.properties or the ANDROID_KEYSTORE_* / ANDROID_KEY_* environment variables " +
+                "(docs/CONFIGURATION.md → Release signing). For a local test APK only: ALLOW_DEBUG_SIGNED_RELEASE=true.",
+        )
+    }
+}
+
 android {
     namespace = "africa.smartwear.smartwear"
     // sms_autofill needs to compile against API 37+ (targetSdk is unchanged).
@@ -63,11 +101,20 @@ android {
         manifestPlaceholders["mapsApiKey"] = mapsApiKey()
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getValue("storeFile"))
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }

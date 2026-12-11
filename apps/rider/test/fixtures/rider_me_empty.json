@@ -1,0 +1,81 @@
+{
+ "rider": {
+  "id": "53bb99ef-cc00-4cc2-a93f-d8433e34cc5e",
+  "status": "ACTIVE",
+  "presence": "IDLE",
+  "name": "Juma Mwinyi",
+  "phone": "+255754000101",
+  "photo": null,
+  "rating": 4.8,
+  "ratingCount": 42,
+  "deliveries": 128,
+  "vehicle": {
+   "type": "MOTORBIKE",
+   "plate": "MC 482 DKT",
+   "color": "Red",
+   "make": "TVS HLX 150"
+  },
+  "today": {
+   "earnings": 9150,
+   "deliveries": 3,
+   "distanceMeters": 12400,
+   "onlineMinutes": 214
+  },
+  "homeStore": {
+   "id": "89171354-6a1d-4eb7-8b89-cb39c8de72ba",
+   "name": "Room Of Jeans \u00b7 Masaki"
+  },
+  "currency": "TZS",
+  "offerTimeoutSeconds": 20,
+  "payout": {
+   "method": "mobile_money",
+   "provider": "M-Pesa",
+   "account": "\u2022\u2022\u20220101"
+  }
+ },
+ "stores": [
+  {
+   "id": "89171354-6a1d-4eb7-8b89-cb39c8de72ba",
+   "name": "Room Of Jeans \u00b7 Masaki",
+   "location": {
+    "lat": -6.7486,
+    "lng": 39.2789
+   }
+  },
+  {
+   "id": "a4292db2-9e9a-472d-8ab9-12f46f38157c",
+   "name": "Room Of Jeans \u00b7 Mlimani City",
+   "location": {
+    "lat": -6.7722,
+    "lng": 39.2213
+   }
+  },
+  {
+   "id": "bd7e27cc-a99b-4fe6-ae4c-b54eb488f0e6",
+   "name": "Room Of Jeans \u00b7 Kariakoo",
+   "location": {
+    "lat": -6.8183,
+    "lng": 39.2733
+   }
+  },
+  {
+   "id": "286b3e3e-b903-4ec7-9592-4ea27c8b6f66",
+   "name": "Room Of Jeans \u00b7 Mbezi Beach",
+   "location": {
+    "lat": -6.7262,
+    "lng": 39.2135
+   }
+  },
+  {
+   "id": "c9db83ff-8caa-4d0e-98e8-88f012bc2eed",
+   "name": "Kurasini Warehouse",
+   "location": {
+    "lat": -6.855,
+    "lng": 39.29
+   }
+  }
+ ],
+ "pendingOffer": null,
+ "jobs": [],
+ "activeJob": null
+}

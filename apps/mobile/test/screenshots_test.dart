@@ -46,8 +46,6 @@ class FixtureApi extends Api {
     final orderId = RegExp(r'^/me/orders/([0-9a-f-]{36})$').firstMatch(path)?.group(1);
     final Object body = switch (path) {
       _ when orderId != null && _orders[orderId] != null => _fx(_orders[orderId]!),
-      '/rider/me' => _fx('rider_me_idle'),
-      '/rider/history' || '/rider/earnings' => _fx('rider_history'),
       '/config/public' => _fx('config'),
       '/home' => _fx('home'),
       '/categories' => _fx('categories'),
@@ -91,7 +89,7 @@ class _FixedLoc extends LocationService {
   @override
   Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) => Stream.value(fix);
   @override
-  Stream<LocFix> track({required String notificationTitle, required String notificationText}) => Stream.value(fix);
+  Stream<LocFix> track({int distanceFilter = 10, Duration interval = const Duration(seconds: 4), required String notificationTitle, required String notificationText}) => Stream.value(fix);
 }
 
 class _SignedIn extends SessionNotifier {
@@ -235,24 +233,17 @@ final shots = <Shot>[
     ],
   Shot('m2-390-10-3-out-of-range', '/checkout', height: 1100, overrides: {'POST /checkout/quote': _outOfRange}),
   const Shot('m2-390-10-4-sw-auto', '/checkout', locale: 'sw'),
-  // M3 — an assigned job waits for the rider's Start (customer live sharing begins there), 390 / 360 × 1.0 / 1.3.
-  for (final w in [390.0, 360.0])
-    for (final ts in [1.0, 1.3])
-      Shot('m3-${w.round()}-${(ts * 10).round()}-rider-start', '/rider', width: w, height: w == 390 ? 844 : 780, textScale: ts, overrides: {'/rider/me': _riderAssigned}, fix: const LocFix(LatLngD(-6.7722, 39.2216), heading: 75, precise: true)),
   const Shot('85-orders', '/orders'),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
   const Shot('92-track-delivered', '/orders/a0900983-b389-4416-87ea-7aedc07199c1/track'),
-  const Shot('95-rider-offline', '/rider'),
-  Shot('96-rider-offer', '/rider', overrides: {'/rider/me': () => {..._fx('rider_me_idle'), 'rider': {...?_fx('rider_me_idle').obj('rider'), 'presence': 'ONLINE'}, 'pendingOffer': _fx('rider_offer')}}),
-  Shot('97-rider-job', '/rider', overrides: {'/rider/me': () => _fx('rider_me_job')}, fix: const LocFix(LatLngD(-6.7738, 39.2302), heading: 75, precise: true)),
-  const Shot('98-rider-earnings', '/rider/earnings'),
+  // M4 — Rider Mode moved to the Rider app; /rider is now the install page.
+  const Shot('95-get-rider-app', '/rider'),
   // Milestone 1 — maps simulation: before = plan view (no key), after = OSM tiles in debug builds. 390/360 × 1.0/1.3.
   for (final w in [390.0, 360.0])
     for (final ts in [1.0, 1.3])
       for (final prov in ['google', 'simulation']) ...[
         Shot('sim-${w.round()}-${(ts * 10).round()}-${prov == 'google' ? 'a-plan' : 'b-osm'}-track', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', width: w, height: w == 390 ? 844 : 780, textScale: ts, mapsProvider: prov, rounds: 14),
-        Shot('sim-${w.round()}-${(ts * 10).round()}-${prov == 'google' ? 'a-plan' : 'b-osm'}-rider', '/rider', width: w, height: w == 390 ? 844 : 780, textScale: ts, mapsProvider: prov, rounds: 14, overrides: {'/rider/me': () => _fx('rider_me_job')}, fix: const LocFix(LatLngD(-6.7738, 39.2302), heading: 75, precise: true)),
       ],
 ];
 
@@ -288,14 +279,6 @@ Future<void> _submitDress(WidgetTester t) async {
   await t.enterText(find.byType(TextField).first, 'dress');
   await t.testTextInput.receiveAction(TextInputAction.search);
   await _settle(t, rounds: 4);
-}
-
-Json _riderAssigned() {
-  final me = _fx('rider_me_job');
-  final key = me.containsKey('activeJob') ? 'activeJob' : 'job';
-  final j = Map<String, dynamic>.from(me[key] as Map);
-  me[key] = {...j, 'status': 'ACCEPTED', 'nextStep': 'STARTED', 'routeLeg': 'to_store', 'etaSeconds': 240};
-  return me;
 }
 
 Json _outOfRange() {

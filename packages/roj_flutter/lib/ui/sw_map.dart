@@ -65,7 +65,7 @@ void reportMapLoad(WidgetRef ref, MapRenderer r, {String? error}) {
 enum PinKind { client, rider, store }
 
 class SwMarker {
-  const SwMarker(this.id, this.kind, this.point, {this.heading, this.label, this.speed, this.track});
+  const SwMarker(this.id, this.kind, this.point, {this.heading, this.label, this.speed, this.track, this.merged = false, this.chip = false});
   final String id;
   final PinKind kind;
   final LatLngD point;
@@ -77,13 +77,26 @@ class SwMarker {
 
   /// Rider markers: the route they are on — the dot moves along it between fixes, never across buildings.
   final List<LatLngD>? track;
+
+  /// Store / client markers: the rider is right here (within ~30 m), drawn as a blue ring around this marker
+  /// instead of a second dot on top of it.
+  final bool merged;
+
+  /// Show [label] as a name chip under the marker (the store on the rider's order map).
+  final bool chip;
 }
 
 class SwRoute {
-  const SwRoute(this.id, this.points, {this.dashed = false});
+  const SwRoute(this.id, this.points, {this.dashed = false, this.color, this.faded = false});
   final String id;
   final List<LatLngD> points;
   final bool dashed;
+
+  /// Overrides the default colour (dashed = gold, solid = route ink).
+  final Color? color;
+
+  /// The part already travelled: drawn soft, without the white casing.
+  final bool faded;
 
   /// Identity of the line's shape: a new route (or new endpoints) re-plays the draw-on.
   String get signature => points.isEmpty ? id : '$id:${points.length}:${points.first.lat.toStringAsFixed(4)},${points.first.lng.toStringAsFixed(4)}:${points.last.lat.toStringAsFixed(4)},${points.last.lng.toStringAsFixed(4)}';
@@ -327,6 +340,8 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
       _paintPin(PinKind.client, c, dpr).then((b) => MapEntry('client', b)),
       _paintPin(PinKind.rider, c, dpr).then((b) => MapEntry('rider', b)),
       _paintPin(PinKind.store, c, dpr).then((b) => MapEntry('store', b)),
+      _paintPin(PinKind.client, c, dpr, merged: true).then((b) => MapEntry('client-merged', b)),
+      _paintPin(PinKind.store, c, dpr, merged: true).then((b) => MapEntry('store-merged', b)),
     ]);
     if (!mounted) return;
     setState(() => _icons.addEntries(entries.map((e) => MapEntry(e.key, gm.BitmapDescriptor.bytes(e.value, imagePixelRatio: dpr)))));
@@ -392,7 +407,7 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
             gm.Marker(
               markerId: gm.MarkerId(m.id),
               position: _ll(shown(m)),
-              icon: _icons[m.kind.name]!,
+              icon: _icons[m.merged ? '${m.kind.name}-merged' : m.kind.name] ?? _icons[m.kind.name]!,
               anchor: const Offset(0.5, 0.5),
               flat: m.kind == PinKind.rider,
               rotation: shownHeading(m) ?? 0,
@@ -405,8 +420,9 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
           gm.Polyline(
             polylineId: gm.PolylineId(r.id),
             points: partialRoute(r.points, drawT).map(_ll).toList(),
-            color: r.dashed ? c.mapRouteSecondary : (context.isDark ? c.ink : c.mapRoute),
-            width: r.dashed ? 3 : 5,
+            color: _routeColor(r, c, context.isDark),
+            width: r.dashed || r.faded ? 3 : 5,
+            zIndex: r.faded ? 0 : 1,
             patterns: r.dashed ? [gm.PatternItem.dot, gm.PatternItem.gap(12)] : const [],
             jointType: gm.JointType.round,
             startCap: gm.Cap.roundCap,
@@ -420,8 +436,13 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
 }
 
 /// Paints a marker bitmap with exactly the plan-view visuals (no external assets).
-Future<Uint8List> _paintPin(PinKind kind, SwColors c, double dpr) async {
-  final logical = kind == PinKind.store ? 34.0 : kind == PinKind.rider ? 40.0 : 26.0;
+Color _routeColor(SwRoute r, SwColors c, bool dark) {
+  final base = r.color ?? (r.dashed ? c.mapRouteSecondary : (dark ? c.ink : c.mapRoute));
+  return r.faded ? base.withValues(alpha: 0.3) : base;
+}
+
+Future<Uint8List> _paintPin(PinKind kind, SwColors c, double dpr, {bool merged = false}) async {
+  final logical = (kind == PinKind.store ? 34.0 : kind == PinKind.rider ? 40.0 : 26.0) + (merged ? 18 : 0);
   final size = logical * dpr;
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec)..scale(dpr);
@@ -429,6 +450,14 @@ Future<Uint8List> _paintPin(PinKind kind, SwColors c, double dpr) async {
   final shadow = Paint()
     ..color = const Color(0x40000000)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+  if (merged) {
+    final r = kind == PinKind.store ? 21.0 : 16.0;
+    canvas.drawCircle(o, r + 2, Paint()..color = c.mapRider.withValues(alpha: 0.18));
+    canvas.drawCircle(o, r, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = c.mapRider);
+  }
   switch (kind) {
     case PinKind.client:
       canvas.drawCircle(o.translate(0, 1), 9, shadow);
@@ -572,9 +601,9 @@ class _TileMapState extends ConsumerState<_TileMap> with TickerProviderStateMixi
             if (r.points.length > 1)
               fm.Polyline(
                 points: partialRoute(r.points, drawT).map(_ll).toList(),
-                strokeWidth: r.dashed ? 3 : 5,
-                color: r.dashed ? c.mapRouteSecondary : (dark ? c.ink : c.mapRoute),
-                borderStrokeWidth: r.dashed ? 0 : 2,
+                strokeWidth: r.dashed || r.faded ? 3 : 5,
+                color: _routeColor(r, c, dark),
+                borderStrokeWidth: r.dashed || r.faded ? 0 : 2,
                 borderColor: c.surface,
                 pattern: r.dashed ? const fm.StrokePattern.dotted(spacingFactor: 3) : const fm.StrokePattern.solid(),
               ),
@@ -584,9 +613,9 @@ class _TileMapState extends ConsumerState<_TileMap> with TickerProviderStateMixi
             fm.Marker(
               key: ValueKey('pin-${m.id}'),
               point: _ll(shown(m)),
-              width: 60,
-              height: 60,
-              child: IgnorePointer(child: Center(child: MapPin(kind: m.kind, heading: shownHeading(m)))),
+              width: m.chip ? 180 : 60,
+              height: m.chip ? 124 : 60,
+              child: IgnorePointer(child: _PinWithChip(m: m, heading: shownHeading(m))),
             ),
         ]),
         // OSM policy: attribution always visible — kept above any sheet covering the map.
@@ -675,11 +704,11 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
         ),
         for (final m in w.markers)
           Positioned(
-            left: at(shown(m)).dx - 30,
-            top: at(shown(m)).dy - 30,
-            width: 60,
-            height: 60,
-            child: IgnorePointer(child: Center(child: MapPin(kind: m.kind, heading: shownHeading(m)))),
+            left: at(shown(m)).dx - (m.chip ? 90 : 30),
+            top: at(shown(m)).dy - (m.chip ? 62 : 30),
+            width: m.chip ? 180 : 60,
+            height: m.chip ? 124 : 60,
+            child: IgnorePointer(child: _PinWithChip(m: m, heading: shownHeading(m))),
           ),
       ]);
       if (!w.interactive) return body;
@@ -770,9 +799,16 @@ class _PlanPainter extends CustomPainter {
         final o = at(p);
         path.lineTo(o.dx, o.dy);
       }
-      if (r.dashed) {
+      if (r.faded) {
+        canvas.drawPath(path, Paint()
+          ..color = _routeColor(r, c, dark)
+          ..strokeWidth = 3.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
+      } else if (r.dashed) {
         final paint = Paint()
-          ..color = c.mapRouteSecondary
+          ..color = _routeColor(r, c, dark)
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke;
@@ -790,7 +826,7 @@ class _PlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round);
         canvas.drawPath(path, Paint()
-          ..color = dark ? c.ink : c.mapRoute
+          ..color = _routeColor(r, c, dark)
           ..strokeWidth = 4.5
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
@@ -820,10 +856,47 @@ class _PlanPainter extends CustomPainter {
 
 /* ================================================================== pins (shared visuals) */
 
+/// A pin, optionally with its name chip underneath (the pin stays centred in the box, so the map anchor is right).
+class _PinWithChip extends StatelessWidget {
+  const _PinWithChip({required this.m, this.heading});
+  final SwMarker m;
+  final double? heading;
+  @override
+  Widget build(BuildContext context) {
+    final pin = Center(child: MapPin(kind: m.kind, heading: heading, merged: m.merged));
+    if (!m.chip || m.label == null) return pin;
+    final c = context.sw;
+    return Stack(clipBehavior: Clip.none, children: [
+      pin,
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 62 + (m.merged ? 26 : 18),
+        child: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 176),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(SwRadius.full),
+              border: Border.all(color: c.mapOffice.withValues(alpha: 0.6)),
+              boxShadow: [BoxShadow(color: c.ink.withValues(alpha: 0.16), blurRadius: 8, offset: const Offset(0, 2))],
+            ),
+            child: Text(m.label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption.copyWith(fontWeight: FontWeight.w700, color: c.ink, height: 1.2)),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
 class MapPin extends StatefulWidget {
-  const MapPin({super.key, required this.kind, this.heading});
+  const MapPin({super.key, required this.kind, this.heading, this.merged = false});
   final PinKind kind;
   final double? heading;
+
+  /// Rider is here: a blue ring around this (store / client) marker.
+  final bool merged;
   @override
   State<MapPin> createState() => _MapPinState();
 }
@@ -851,6 +924,20 @@ class _MapPinState extends State<MapPin> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final c = context.sw;
     final ring = [BoxShadow(color: c.ink.withValues(alpha: 0.28), blurRadius: 8, offset: const Offset(0, 2))];
+    final pin = _pin(c, ring);
+    if (!widget.merged || widget.kind == PinKind.rider) return pin;
+    final d = widget.kind == PinKind.store ? 46.0 : 36.0;
+    return Stack(alignment: Alignment.center, children: [
+      Container(
+        width: d,
+        height: d,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: c.mapRider.withValues(alpha: 0.14), border: Border.all(color: c.mapRider, width: 3)),
+      ),
+      pin,
+    ]);
+  }
+
+  Widget _pin(SwColors c, List<BoxShadow> ring) {
     return switch (widget.kind) {
       PinKind.client => Stack(alignment: Alignment.center, children: [
           AnimatedBuilder(

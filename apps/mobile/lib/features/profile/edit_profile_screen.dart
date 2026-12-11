@@ -13,37 +13,10 @@ import 'package:roj_flutter/core/upload.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/rows.dart';
 import 'sub_page.dart';
 
-/// Initials for an avatar placeholder ("Neema Mushi" → "NM").
-String initialsOf(String name) {
-  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-  return parts.isEmpty ? 'SW' : parts.map((p) => p.characters.first).take(2).join().toUpperCase();
-}
-
-/// Avatar photo, or initials on ink.
-class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.user, this.size = 96, this.border = 4, this.overlay});
-  final Json? user;
-  final double size, border;
-  final Widget? overlay;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.sw;
-    final name = user?.str('displayName', user?.str('name') ?? '') ?? '';
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: c.ink, border: border > 0 ? Border.all(color: c.canvas, width: border) : null),
-      clipBehavior: Clip.antiAlias,
-      alignment: Alignment.center,
-      child: Stack(fit: StackFit.expand, children: [
-        if (user?.obj('avatar') != null) SwImage(user!.obj('avatar'), aspectRatio: null, radius: 0) else Center(child: Text(initialsOf(name), style: context.type.displayS.copyWith(color: c.onInk, fontSize: size * 0.32))),
-        ?overlay,
-      ]),
-    );
-  }
-}
+export 'package:roj_flutter/ui/rows.dart' show Avatar, initialsOf;
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});

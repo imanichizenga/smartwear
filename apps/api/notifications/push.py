@@ -41,7 +41,7 @@ def _fcm_message(t: PushToken, title: str, body: str, data: dict, channel: str, 
     note: dict[str, Any] = {"title": title, "body": body}
     if image:
         note["image"] = image
-    android: dict[str, Any] = {"priority": "HIGH" if priority == "high" else "NORMAL", "notification": {"channel_id": channel, "sound": "default", "default_vibrate_timings": True}}
+    android: dict[str, Any] = {"priority": "HIGH" if priority == "high" else "NORMAL", "notification": {"channel_id": channel, "sound": "job" if channel == "assignments" else "default", "default_vibrate_timings": True}}
     if image:
         android["notification"]["image"] = image
     apns = {"headers": {"apns-priority": "10" if priority == "high" else "5"}, "payload": {"aps": {"sound": "default", "mutable-content": 1}}, **({"fcm_options": {"image": image}} if image else {})}

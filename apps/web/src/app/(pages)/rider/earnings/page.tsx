@@ -1,7 +1,6 @@
-import type { Metadata } from 'next';
-import { RiderEarningsScreen } from '@/screens/rider';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Earnings', robots: { index: false, follow: false } };
+/** Rider earnings moved to the Room Of Jeans Rider app. */
 export default function Page() {
-  return <RiderEarningsScreen />;
+  redirect('/rider');
 }

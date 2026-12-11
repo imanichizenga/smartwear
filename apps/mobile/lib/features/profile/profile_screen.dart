@@ -53,7 +53,7 @@ class ProfileScreen extends ConsumerWidget {
           ProfileRow(icon: Ic.sunMoon, label: s('profile.theme'), trailing: Text(s('profile.theme.${ref.watch(themeModeProvider).name}'), style: context.type.bodyS.copyWith(color: c.muted)), onTap: () => _theme(context, ref)),
           ProfileRow(icon: Ic.messageCircle, label: s('profile.help'), onTap: () => context.push('/support')),
           if (u != null) ProfileRow(icon: Ic.shield, label: s('profile.privacy'), onTap: () => context.push('/privacy')),
-          if (session.isRider) ProfileRow(icon: Ic.bike, label: s('profile.riderMode'), onTap: () => context.go('/rider')),
+          if (session.isRider) ProfileRow(icon: Ic.bike, label: s('rapp.promo.cta'), onTap: () => context.push('/rider')),
         ])),
         if (u != null) ...[
           const SizedBox(height: SwSpace.s6),

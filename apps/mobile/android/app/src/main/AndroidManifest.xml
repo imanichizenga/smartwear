@@ -1,15 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Network (release builds don't get INTERNET implicitly). -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Delivery: customer location at checkout/tracking; Rider Mode shares location while online,
-         including in the background through geolocator's foreground service (persistent notification). -->
+    <!-- Delivery: the shopper's location at checkout and on tracking, while the app is open. No background
+         location: riders share theirs from the separate Room Of Jeans Rider app (apps/rider). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- geolocator ships a location foreground service; the shopping app never starts it, so it isn't declared. -->
     <application
         android:label="Room Of Jeans"
         android:name="${applicationName}"
@@ -54,6 +53,7 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <service android:name="com.baseflow.geolocator.GeolocatorLocationService" tools:node="remove" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

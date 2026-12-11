@@ -51,6 +51,8 @@ def rider_self_out(r: Rider) -> dict:
         "today": {"earnings": done.aggregate(s=Sum("earning"))["s"] or 0, "deliveries": done.count(), "distanceMeters": done.aggregate(d=Sum("distance_m"))["d"] or 0, "onlineMinutes": int((timezone.now() - r.online_since).total_seconds() // 60) if r.online_since else 0},
         "homeStore": {"id": str(r.home_store_id), "name": r.home_store.name} if r.home_store_id else None,
         "currency": settings_service.get("delivery.pricing").currency, "offerTimeoutSeconds": settings_service.get("delivery.dispatch").offerTimeoutSeconds,
+        # Rider app → Profile: how they are paid (account masked to the last 4; changed by support only).
+        "payout": {"method": r.payout_method, **{k: v for k, v in (_decrypt_json(r.payout_details, settings_service.key_ring()) or {}).items() if k in ("account", "provider", "bank", "name")}} if r.payout_method else None,
     }
 
 

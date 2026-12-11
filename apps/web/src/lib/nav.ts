@@ -11,7 +11,7 @@ import { str, type Json } from './json';
 import { getSession } from './session';
 
 /** Pages that need an account. Guests are sent to Welcome with `from`, and land back here after signing in. */
-const AUTH_ONLY = ['/orders', '/checkout', '/chat/', '/wishlist', '/places', '/payments', '/wholesale', '/notifications', '/support', '/privacy', '/profile/edit', '/rider'];
+const AUTH_ONLY = ['/orders', '/checkout', '/chat/', '/wishlist', '/places', '/payments', '/wholesale', '/notifications', '/support', '/privacy', '/profile/edit'];
 export const isAuthOnly = (loc: string) => AUTH_ONLY.some((p) => loc === p || loc.startsWith(p.endsWith('/') ? p : `${p}/`));
 
 /** An action a guest started; it runs right after they sign in and come back (like the app's requireSignIn). */

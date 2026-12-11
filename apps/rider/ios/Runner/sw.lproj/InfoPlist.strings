@@ -1,0 +1,6 @@
+/* GENERATED with apps/rider — keep in step with Info.plist */
+"CFBundleDisplayName" = "ROJ Rider";
+"NSLocationWhenInUseUsageDescription" = "Room Of Jeans Rider inatumia mahali ulipo kukuongoza hadi dukani na kwa mteja, na kumwonyesha mteja oda yake ilipo.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Ukiwa mtandaoni au kwenye safari, Room Of Jeans Rider inashiriki mahali ulipo — hata programu ikiwa nyuma — ili duka na mteja wafuatilie safari. Inasimama ukitoka mtandaoni.";
+"NSCameraUsageDescription" = "Piga picha ya oda unapoichukua au kama uthibitisho wa kufikisha.";
+"NSPhotoLibraryUsageDescription" = "Chagua picha kama uthibitisho wa kufikisha.";

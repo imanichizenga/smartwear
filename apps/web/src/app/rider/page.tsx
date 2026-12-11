@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import { RiderHomeScreen } from '@/screens/rider';
+import { GetRiderAppScreen } from '@/screens/get-rider-app';
 
-export const metadata: Metadata = { title: 'Rider Mode', robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'Get the Rider app', robots: { index: false, follow: false } };
 export default function Page() {
-  return <RiderHomeScreen />;
+  return <GetRiderAppScreen />;
 }

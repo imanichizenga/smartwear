@@ -19,7 +19,7 @@ def deliver_push(self, user_id: str, title: str, body: str, data: dict, notifica
     if user is None:
         return {"sent": 0}
     try:
-        res = send_to_user(user, title, body, data, channel=channel, sound="job.wav" if channel == "jobs" else "default", app=app)
+        res = send_to_user(user, title, body, data, channel=channel, sound="job.wav" if channel in ("jobs", "assignments") else "default", app=app)
     except Exception as e:  # noqa: BLE001
         raise self.retry(exc=e) from e
     if notification_id and res.get("ok"):

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen (Android 11 and below): black, with the static Room Of Jeans logo in the same 152 dp box the
+     Flutter intro plays in, so the hand-off to the intro has no jump. Android 12+: see values-v31/styles.xml. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item
+        android:width="152dp"
+        android:height="152dp"
+        android:gravity="center"
+        android:drawable="@drawable/launch_logo" />
+</layer-list>

@@ -17,6 +17,10 @@ const productionApiUrl = 'https://smartwearapi.smartwear.co.tz';
 String get apiUrl => _apiUrlDefine.isNotEmpty ? _apiUrlDefine : (kReleaseMode ? productionApiUrl : 'http://10.0.2.2:4000');
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 
+/// Which app this build is: 'customer' (Room Of Jeans) or 'rider' (Room Of Jeans Rider). The rider app overrides
+/// it in main(); the server issues app-scoped sessions and push tokens from it.
+final appKindProvider = Provider<String>((ref) => 'customer');
+
 /// Consistent error envelope from the API: {code, message, details}.
 class ApiException implements Exception {
   ApiException(this.status, this.code, this.message, [this.details = const {}]);

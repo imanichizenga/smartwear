@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "gen:assets": "tsx scripts/generate-assets.ts",
-    "gen:roomofjeans": "tsx scripts/generate-roomofjeans.ts"
+    "gen:roomofjeans": "tsx scripts/generate-roomofjeans.ts",
+    "gen:rider": "tsx scripts/generate-rider.ts"
   },
   "devDependencies": {
     "@smartwear/design-tokens": "workspace:*",

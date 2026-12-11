@@ -19,8 +19,15 @@ import 'api.dart';
 ///    reports the open (`POST /campaigns/<id>/opened`) so the admin sees who opened it.
 ///  * Without the Firebase config files the app runs normally with push switched off.
 class PushService {
-  PushService(this._api);
+  PushService(this._api, {this.channels = customerChannels, this.app = 'customer', this.androidIcon = 'ic_notification'});
   final Api _api;
+
+  /// Android notification channels this app creates (the rider app has its own set).
+  final List<AndroidNotificationChannel> channels;
+
+  /// 'customer' | 'rider' — sent with the token (the server also takes it from the session).
+  final String app;
+  final String androidIcon;
 
   bool _ready = false;
   bool _initialising = false;
@@ -40,7 +47,7 @@ class PushService {
     return p;
   }
 
-  static const _channels = [
+  static const customerChannels = [
     AndroidNotificationChannel('default', 'General', description: 'Account and app messages', importance: Importance.defaultImportance),
     AndroidNotificationChannel('orders', 'Orders', description: 'Order confirmations, rider and delivery updates', importance: Importance.high),
     AndroidNotificationChannel('marketing', 'New arrivals & offers', description: 'Drops, new products and offers', importance: Importance.defaultImportance),
@@ -60,7 +67,7 @@ class PushService {
       return;
     }
     await _local.initialize(
-      const InitializationSettings(android: AndroidInitializationSettings('ic_notification'), iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false)),
+      InitializationSettings(android: AndroidInitializationSettings(androidIcon), iOS: const DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false)),
       onDidReceiveNotificationResponse: (r) {
         final p = r.payload;
         if (p == null || p.isEmpty) return;
@@ -70,7 +77,7 @@ class PushService {
       },
     );
     final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    for (final c in _channels) {
+    for (final c in channels) {
       await android?.createNotificationChannel(c);
     }
     final fm = FirebaseMessaging.instance;
@@ -88,6 +95,34 @@ class PushService {
     }
     _ready = true;
     _initialising = false;
+  }
+
+  /// Whether notifications are allowed (Rider app telemetry). Null when push isn't set up in this build.
+  Future<bool?> enabled() async {
+    if (!_ready) return null;
+    try {
+      final s = await FirebaseMessaging.instance.getNotificationSettings();
+      return s.authorizationStatus == AuthorizationStatus.authorized || s.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Shows a local notification now (Profile → "Test notification sound").
+  Future<void> showLocal({required String channel, required String title, required String body, Map<String, dynamic>? data}) async {
+    await init();
+    if (!_ready || kIsWeb) return;
+    final c = channels.firstWhere((x) => x.id == channel, orElse: () => channels.first);
+    await _local.show(
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      title,
+      body,
+      NotificationDetails(
+        android: AndroidNotificationDetails(c.id, c.name, channelDescription: c.description, importance: c.importance, priority: Priority.high, icon: androidIcon, sound: c.sound),
+        iOS: const DarwinNotificationDetails(presentSound: true),
+      ),
+      payload: data == null ? null : jsonEncode(data),
+    );
   }
 
   /// Signed in: ask for permission (first time only on iOS / Android 13+) and register the token.
@@ -110,7 +145,7 @@ class PushService {
   Future<void> _send(String token, String locale) async {
     _token = token;
     try {
-      await _api.post<Json>('/push-tokens', {'token': token, 'provider': 'fcm', 'platform': Platform.isIOS ? 'ios' : 'android', 'locale': locale});
+      await _api.post<Json>('/push-tokens', {'token': token, 'provider': 'fcm', 'platform': Platform.isIOS ? 'ios' : 'android', 'locale': locale, if (app != 'customer') 'app': app});
     } on ApiException catch (e) {
       debugPrint('push: register failed ($e)');
     }
@@ -133,13 +168,13 @@ class PushService {
     final n = m.notification;
     if (n == null || kIsWeb || !Platform.isAndroid) return; // iOS presents it natively (options above)
     final channel = m.notification?.android?.channelId ?? 'default';
-    final c = _channels.firstWhere((x) => x.id == channel, orElse: () => _channels.first);
+    final c = channels.firstWhere((x) => x.id == channel, orElse: () => channels.first);
     await _local.show(
       m.messageId.hashCode,
       n.title,
       n.body,
       NotificationDetails(
-        android: AndroidNotificationDetails(c.id, c.name, channelDescription: c.description, importance: c.importance, priority: Priority.high, icon: 'ic_notification', styleInformation: BigTextStyleInformation(n.body ?? '')),
+        android: AndroidNotificationDetails(c.id, c.name, channelDescription: c.description, importance: c.importance, priority: Priority.high, icon: androidIcon, sound: c.sound, styleInformation: BigTextStyleInformation(n.body ?? '')),
       ),
       payload: jsonEncode(m.data),
     );
@@ -175,8 +210,11 @@ class PushService {
   }
 }
 
+/// The notification channels this app creates; the rider app overrides it.
+final pushChannelsProvider = Provider<List<AndroidNotificationChannel>>((ref) => PushService.customerChannels);
+
 final pushServiceProvider = Provider<PushService>((ref) {
-  final p = PushService(ref.watch(apiProvider));
+  final p = PushService(ref.watch(apiProvider), channels: ref.watch(pushChannelsProvider), app: ref.watch(appKindProvider));
   ref.onDispose(p.dispose);
   return p;
 });

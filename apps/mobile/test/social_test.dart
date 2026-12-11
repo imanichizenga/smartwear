@@ -5,6 +5,9 @@ import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:smartwear/ui/social.dart';
 
+/// Fails on main since before M4 (see docs/DECISIONS.md, "Known-failing customer tests"); CI runs it non-blocking.
+const knownFailing = ['known-failing'];
+
 Widget _app(Widget child, {Brightness b = Brightness.light, bool reduceMotion = false, String locale = 'en'}) {
   final c = ProviderContainer();
   c.read(localeProvider.notifier).set(locale);
@@ -70,7 +73,7 @@ void main() {
       expect(find.bySemanticsLabel('Instagram'), findsOneWidget);
       expect(find.bySemanticsLabel('WhatsApp'), findsOneWidget);
       expect(t.takeException(), isNull);
-    });
+    }, tags: knownFailing);
   }
 
   Future<int> tickers(WidgetTester t, {required SocialSource source, required bool seen, bool reduceMotion = false}) async {

@@ -12,7 +12,7 @@ import 'features/checkout/checkout_screen.dart';
 import 'features/checkout/payment_wait_screen.dart';
 import 'features/orders/orders_screen.dart';
 import 'features/orders/tracking_screen.dart';
-import 'features/rider/rider_screens.dart';
+import 'features/profile/rider_app_screen.dart';
 import 'features/discover/discover_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/product/product_list_screen.dart';
@@ -28,20 +28,20 @@ import 'features/profile/wishlist_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/social/posts.dart';
 import 'features/shell/shell.dart';
-import 'features/shell/splash.dart';
+import 'package:roj_flutter/ui/splash.dart';
 
 /// Root navigator; also the context for app-level toasts (e.g. "you were signed out").
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 /// Pages that need an account. Guests are redirected to Welcome with `from`, and land back here after signing in.
-const _authOnlyPrefixes = ['/orders', '/checkout', '/chat/', '/wishlist', '/places', '/payments', '/wholesale', '/notifications', '/support', '/privacy', '/profile/edit', '/rider'];
+const _authOnlyPrefixes = ['/orders', '/checkout', '/chat/', '/wishlist', '/places', '/payments', '/wholesale', '/notifications', '/support', '/privacy', '/profile/edit'];
 bool isAuthOnly(String loc) => _authOnlyPrefixes.any((p) => loc == p || loc.startsWith(p.endsWith('/') ? p : '$p/'));
 
 final routerProvider = Provider<GoRouter>((ref) {
   final session = ValueNotifier(ref.read(sessionProvider));
   ref.listen(sessionProvider, (_, n) => session.value = n);
   ref.onDispose(session.dispose);
-  // The splash also waits for the brand intro to finish (features/shell/splash.dart).
+  // The splash also waits for the brand intro to finish (package:roj_flutter/ui/splash.dart).
   final splashDone = ValueNotifier(ref.read(splashDoneProvider));
   ref.listen(splashDoneProvider, (_, n) => splashDone.value = n);
   ref.onDispose(splashDone.dispose);
@@ -129,8 +129,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/notifications', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const NotificationsScreen()),
       GoRoute(path: '/privacy', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const PrivacyScreen()),
       GoRoute(path: '/privacy/delete', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const DeleteAccountScreen()),
-      GoRoute(path: '/rider', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const RiderHomeScreen()),
-      GoRoute(path: '/rider/earnings', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const RiderEarningsScreen()),
+      // Rider Mode moved to the Room Of Jeans Rider app (apps/rider); old links and pushes land on the install page.
+      GoRoute(path: '/rider', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => const GetRiderAppScreen(), routes: [GoRoute(path: 'earnings', redirect: (c, s) => '/rider')]),
       GoRoute(path: '/campaign/:id', parentNavigatorKey: rootNavigatorKey, builder: (c, s) => CampaignScreen(id: s.pathParameters['id']!)),
       GoRoute(
         path: '/c/:slug',

@@ -54,6 +54,7 @@ flutter:
   assets:
     - assets/brand/
     - assets/brand/roomofjeans/
+    - assets/rider/
   fonts:
     - family: Lucide300
       fonts:

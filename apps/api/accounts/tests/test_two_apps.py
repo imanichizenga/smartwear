@@ -121,7 +121,7 @@ def test_pushes_reach_only_the_right_app(django_capture_on_commit_callbacks):
         notify(rider.user, "order.delivered", {}, data={"orderId": "o1"})
     by_title = {o.title: o for o in PushOutbox.objects.select_related("token")}
     assigned, delivered = by_title["New delivery assigned"], by_title["Delivered"]
-    assert assigned.app == "rider" and assigned.token.token == "rider-token" and assigned.channel == "jobs"
+    assert assigned.app == "rider" and assigned.token.token == "rider-token" and assigned.channel == "assignments"
     assert delivered.app == "customer" and delivered.token.token == "shop-token"
     assert PushOutbox.objects.count() == 2
     rows = admin_client(_admin()).get("/v1/admin/push/outbox").json()["items"]
