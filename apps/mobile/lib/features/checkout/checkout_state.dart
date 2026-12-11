@@ -9,37 +9,97 @@ enum PointSource { gps, saved, search, map }
 
 /// Where the order goes. Comes from GPS by default, or the place picker — never a form.
 class DeliveryPoint {
-  const DeliveryPoint(this.point, {this.label, this.area, this.landmark, this.source = PointSource.gps, this.accuracy, this.placeId});
+  const DeliveryPoint(this.point, {this.label, this.area, this.landmark, this.source = PointSource.gps, this.accuracy, this.placeId, this.fix});
   final LatLngD point;
   final String? label, area, landmark, placeId;
   final PointSource source;
   final double? accuracy;
 
+  /// The phone's own reading behind a GPS point (quality report for the order; the pin may move from it).
+  final LocFix? fix;
+
   DeliveryPoint copyWith({String? label, String? area, String? landmark}) =>
-      DeliveryPoint(point, label: label ?? this.label, area: area ?? this.area, landmark: landmark ?? this.landmark, source: source, accuracy: accuracy, placeId: placeId);
+      DeliveryPoint(point, label: label ?? this.label, area: area ?? this.area, landmark: landmark ?? this.landmark, source: source, accuracy: accuracy, placeId: placeId, fix: fix);
 }
 
-/// How the server judged the GPS fix (`GET /maps/reverse?accuracy=`): accurate enough to confirm on its own, or
-/// the shopper should check the pin (the drag-the-map sheet with an accuracy ring opens once).
+/// How the server judged the GPS fix (`GET /maps/reverse?accuracy=&samples=&mocked=&approximate=&source=`):
+/// accurate enough to confirm on its own, or the shopper should check the pin (the drag-the-map sheet with an
+/// accuracy ring opens once).
 enum LocConfirm { none, auto, pin }
 
 class DeliveryPointState {
-  const DeliveryPointState({this.point, this.permission = LocPermission.unknown, this.locating = false, this.confirm = LocConfirm.none, this.nearSaved});
+  const DeliveryPointState({
+    this.point,
+    this.permission = LocPermission.unknown,
+    this.locating = false,
+    this.confirm = LocConfirm.none,
+    this.nearSaved,
+    this.approximate = false,
+    this.landmarkHint,
+    this.fromWifi = false,
+    this.lastFix,
+    this.sawStreetView = false,
+  });
   final DeliveryPoint? point;
   final LocPermission permission;
   final bool locating;
   final LocConfirm confirm;
 
-  /// A saved Home/Work within `checkout.savedPlaceNearMeters` of the fix — offered first.
+  /// A saved Home/Work within `checkout.savedPlaceNearMeters` of the fix — offered first. May carry
+  /// `lastHandover` (where riders actually handed over last time).
   final Json? nearSaved;
 
-  DeliveryPointState copyWith({DeliveryPoint? point, LocPermission? permission, bool? locating, LocConfirm? confirm, Json? nearSaved, bool clearNearSaved = false}) => DeliveryPointState(
+  /// Location access is "approximate" only (Android 12+ / iOS 14+): ask for precise, explain why.
+  final bool approximate;
+
+  /// "Across the road from Shoppers Plaza" (address descriptors) — pre-fills the landmark note.
+  final String? landmarkHint;
+
+  /// The point came from nearby Wi-Fi (Geolocation API), not GPS: it only centres the map.
+  final bool fromWifi;
+
+  /// The final refined GPS reading (quality report: how far the shopper moved the pin from it).
+  final LocFix? lastFix;
+
+  /// Street View of the pin was shown while confirming (quality report).
+  final bool sawStreetView;
+
+  DeliveryPointState copyWith({DeliveryPoint? point, LocPermission? permission, bool? locating, LocConfirm? confirm, Json? nearSaved, bool clearNearSaved = false, bool? approximate, String? landmarkHint, bool? fromWifi}) => DeliveryPointState(
     point: point ?? this.point,
     permission: permission ?? this.permission,
     locating: locating ?? this.locating,
     confirm: confirm ?? this.confirm,
     nearSaved: clearNearSaved ? null : (nearSaved ?? this.nearSaved),
+    approximate: approximate ?? this.approximate,
+    landmarkHint: landmarkHint ?? this.landmarkHint,
+    fromWifi: fromWifi ?? this.fromWifi,
+    lastFix: lastFix,
+    sawStreetView: sawStreetView,
   );
+
+  /// The location-quality report sent with the order (`locationMeta`, Maps §8).
+  Json locationMeta() {
+    final p = point;
+    final f = lastFix;
+    return {
+      'source': fromWifi ? 'geolocation' : (p?.source.name ?? 'none'),
+      'permission': approximate ? 'approximate' : permission.name,
+      'autoConfirmed': confirm == LocConfirm.auto && p?.source == PointSource.gps && f != null && distanceMeters(f.point, p!.point) < 1,
+      if (landmarkHint != null) 'landmarkFromDescriptor': p?.landmark == landmarkHint,
+      'streetViewShown': sawStreetView,
+      if (f != null) ...{
+        'accuracy': f.accuracy,
+        'confidence': f.confidence.name,
+        'samples': f.samples,
+        'mocked': f.mocked,
+        'approximate': f.approximate,
+        'fixLat': f.point.lat,
+        'fixLng': f.point.lng,
+        if (f.elapsed != null) 'secondsToFix': f.elapsed!.inMilliseconds / 1000,
+        if (p != null) 'pinMovedMeters': distanceMeters(f.point, p.point),
+      },
+    };
+  }
 }
 
 final deliveryPointProvider = NotifierProvider<DeliveryPointNotifier, DeliveryPointState>(DeliveryPointNotifier.new);
@@ -84,33 +144,97 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
     if (p == LocPermission.granted) await locate();
   }
 
-  /// Coarse fix first (instant), refined until `checkout.locateTargetAccuracyMeters` (30 m) or
-  /// `locateTimeoutSeconds` (8 s). Labels come from reverse geocoding, which also says whether the fix is good enough
-  /// to confirm the address on its own (`autoConfirmAccuracyMeters`, 50 m) and offers a nearby saved place.
+  /// "Turn on" for location services that are switched off (Android: the system dialog; iOS: Settings).
+  Future<void> turnOnAndLocate() async {
+    if (!await _loc.turnOnServices()) return;
+    await requestAndLocate();
+  }
+
+  /// Approximate location only: ask for precise once (the shopper has just read why), then locate again.
+  /// False when the shopper said no: the caller lets them place the pin instead.
+  Future<bool> askPrecise() async {
+    if (!await _loc.requestPrecise()) return false;
+    await locate();
+    return true;
+  }
+
+  /// Last known position first (centres the map at once), then refined GPS until
+  /// `checkout.locateTargetAccuracyMeters` (15 m) or `locateTimeoutSeconds` (10 s) — see core/location_refiner.dart.
+  /// Reverse geocoding labels it and judges it with the fix's confidence (auto-confirm or check the pin), offers a
+  /// nearby saved place and a landmark hint. Indoors on Android with a weak fix, nearby Wi-Fi centres the map
+  /// instead (approximate: the pin is always checked).
   Future<void> locate() async {
-    final ck = ref.read(configProvider).value?.obj('checkout') ?? const <String, dynamic>{};
-    final target = ck.dbl('locateTargetAccuracyMeters', 30);
-    final timeout = Duration(seconds: ck.integer('locateTimeoutSeconds', 8));
-    state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: true);
-    await for (final f in _loc.fixes(targetAccuracy: target, timeout: timeout)) {
-      state = DeliveryPointState(permission: LocPermission.granted, point: DeliveryPoint(f.point, accuracy: f.accuracy, label: state.point?.source == PointSource.gps ? state.point?.label : null, area: state.point?.source == PointSource.gps ? state.point?.area : null), locating: !f.precise);
+    final ck = ref.read(configProvider).value?.obj('checkout');
+    final config = RefinerConfig.fromCheckout(ck);
+    final approximate = await _loc.isApproximate();
+    state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: true, approximate: approximate);
+    LocFix? last;
+    await for (final f in _loc.fixes(config: config)) {
+      last = f;
+      final keep = state.point?.source == PointSource.gps;
+      state = DeliveryPointState(
+        permission: LocPermission.granted,
+        point: DeliveryPoint(f.point, accuracy: f.accuracy, fix: f, label: keep ? state.point?.label : null, area: keep ? state.point?.area : null),
+        locating: !f.precise,
+        approximate: approximate,
+      );
       if (f.precise) break;
     }
-    state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: false);
+    state = DeliveryPointState(permission: LocPermission.granted, point: state.point, approximate: approximate, lastFix: last);
+    if ((last == null || (last.accuracy ?? 999) > config.mediumAccuracy) && ck?['geolocationFallback'] != false) {
+      if (await _wifiFallback(last)) return;
+    }
     final pt = state.point;
     if (pt != null) await _label(pt, judge: true);
   }
 
-  Future<void> _label(DeliveryPoint pt, {bool judge = false}) async {
+  /// Wi-Fi positioning when GPS stays weak (indoors). Used only when it beats the GPS reading.
+  Future<bool> _wifiFallback(LocFix? gps) async {
+    final aps = await _loc.nearbyAccessPoints();
+    if (aps.length < 2) return false;
     try {
-      final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {'lat': pt.point.lat, 'lng': pt.point.lng, if (judge && pt.accuracy != null) 'accuracy': pt.accuracy!.toStringAsFixed(1)});
+      final r = await ref.read(apiProvider).post<Json>('/maps/geolocate', {'wifiAccessPoints': [for (final a in aps) a.toJson()]});
+      final at = LatLngD.fromJson(r);
+      final acc = r.dbl('accuracy', 999);
+      if (!r.flag('found') || at == null || (gps != null && acc >= (gps.accuracy ?? 999))) return false;
+      final pt = DeliveryPoint(at, accuracy: acc);
+      state = DeliveryPointState(permission: state.permission, point: pt, approximate: state.approximate, fromWifi: true, lastFix: state.lastFix);
+      await _label(pt, judge: true);
+      return true;
+    } on ApiException {
+      return false;
+    }
+  }
+
+  Future<void> _label(DeliveryPoint pt, {bool judge = false}) async {
+    final f = pt.fix ?? state.lastFix;
+    final fromWifi = state.fromWifi;
+    try {
+      final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {
+        'lat': pt.point.lat,
+        'lng': pt.point.lng,
+        if (judge && pt.accuracy != null) 'accuracy': pt.accuracy!.toStringAsFixed(1),
+        if (judge && f != null && !fromWifi) 'samples': f.samples,
+        if (judge && (f?.mocked ?? false)) 'mocked': 'true',
+        if (judge && (state.approximate || fromWifi)) 'approximate': 'true',
+        if (judge && fromWifi) 'source': 'geolocation',
+      });
       if (state.point?.point != pt.point) return;
       final confirm = !judge ? state.confirm : (r.str('confirm') == 'auto' ? LocConfirm.auto : LocConfirm.pin);
-      state = state.copyWith(point: pt.copyWith(label: r.strN('address'), area: r.strN('area')), confirm: confirm, nearSaved: judge ? r.obj('nearSaved') : null, clearNearSaved: judge && r.obj('nearSaved') == null);
+      state = state.copyWith(
+        point: pt.copyWith(label: r.strN('address'), area: r.strN('area')),
+        confirm: confirm,
+        nearSaved: judge ? r.obj('nearSaved') : null,
+        clearNearSaved: judge && r.obj('nearSaved') == null,
+        landmarkHint: r.strN('landmarkHint'),
+      );
     } on ApiException {
       // Maps not configured / offline: the map pin is still exact; the label stays generic. Without the server's
-      // judgement a rough fix still asks for the pin.
-      if (judge && state.point?.point == pt.point) state = state.copyWith(confirm: (pt.accuracy ?? 999) <= 50 ? LocConfirm.auto : LocConfirm.pin);
+      // judgement only a confident fix confirms on its own.
+      if (judge && state.point?.point == pt.point) {
+        final ok = !fromWifi && !state.approximate && f != null && f.confidence != FixConfidence.low;
+        state = state.copyWith(confirm: ok ? LocConfirm.auto : LocConfirm.pin);
+      }
     }
   }
 
@@ -119,8 +243,13 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
 
   void set(DeliveryPoint p) {
     // A place chosen by the shopper (search, saved place, pin) is confirmed by definition.
-    state = DeliveryPointState(permission: state.permission, point: p, confirm: p.source == PointSource.gps ? state.confirm : LocConfirm.auto);
+    // The GPS reading and the hints stay for the quality report (how far the pin moved from the fix).
+    state = DeliveryPointState(permission: state.permission, point: p, confirm: p.source == PointSource.gps ? state.confirm : LocConfirm.auto, approximate: state.approximate, landmarkHint: state.landmarkHint, fromWifi: p.source == PointSource.gps && state.fromWifi, lastFix: state.lastFix, sawStreetView: state.sawStreetView);
     if (p.label == null) _label(p);
+  }
+
+  void streetViewShown() {
+    if (!state.sawStreetView) state = DeliveryPointState(point: state.point, permission: state.permission, locating: state.locating, confirm: state.confirm, nearSaved: state.nearSaved, approximate: state.approximate, landmarkHint: state.landmarkHint, fromWifi: state.fromWifi, lastFix: state.lastFix, sawStreetView: true);
   }
 
   void setLandmark(String v) {

@@ -117,7 +117,7 @@ class DrivenLoc extends LocationService {
   }
 
   @override
-  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) => Stream.value(fix);
+  Stream<LocFix> fixes({RefinerConfig config = const RefinerConfig()}) => Stream.value(fix);
   @override
   Stream<LocFix> track({
     required String notificationTitle,
@@ -134,7 +134,7 @@ class FixedLoc extends LocationService {
   FixedLoc([this.fix = LocationService.testFix]);
   final LocFix fix;
   @override
-  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) => Stream.value(fix);
+  Stream<LocFix> fixes({RefinerConfig config = const RefinerConfig()}) => Stream.value(fix);
   @override
   Stream<LocFix> track({
     required String notificationTitle,

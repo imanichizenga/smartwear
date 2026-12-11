@@ -25,7 +25,7 @@ from core import settings_service
 from core.exceptions import ApiError
 
 from . import polyline
-from .google_maps import haversine_m, is_plus_code, offline_place, plus_code
+from .google_maps import clean_cells, clean_wifi, haversine_m, is_plus_code, landmark_hint, offline_place, plus_code
 
 ROUTE_FACTOR = 1.3
 # City speeds (km/h) per Routes travel mode — a motorbike threads Dar traffic faster than a car.
@@ -113,8 +113,41 @@ def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, A
     if d <= 2500:
         near = "Karibu na" if language == "sw" else "Near"
         address = p["name"] if d <= 60 else f"{near} {p['name']}"
-        return {"lat": lat, "lng": lng, "address": address, "area": p["area"], "plusCode": off["plusCode"], "placeId": p["id"] if d <= 60 else ""}
-    return off
+        return {"lat": lat, "lng": lng, "address": address, "area": p["area"], "plusCode": off["plusCode"], "placeId": p["id"] if d <= 60 else "", **_descriptor(lat, lng, language)}
+    return {**off, "landmarks": [], "areas": [], "landmarkHint": None}
+
+
+def _descriptor(lat: float, lng: float, language: str) -> dict[str, Any]:
+    """Address descriptors like Google's: gazetteer places within 400 m as landmarks (nearest first, ≤5), the
+    nearest place's area as the containing area."""
+    if not settings_service.get("maps.google").addressDescriptors:
+        return {"landmarks": [], "areas": [], "landmarkHint": None}
+    near = sorted(((haversine_m((lat, lng), (p["lat"], p["lng"])), p) for p in places()), key=lambda x: x[0])
+    lms = [{"placeId": p["id"], "name": p["name"], "relation": "WITHIN" if d <= 25 else ("BESIDE" if d <= 80 else "NEAR"), "distanceMeters": round(d), "travelMeters": round(d * ROUTE_FACTOR), "types": ["point_of_interest"]} for d, p in near if d <= 400][:5]
+    areas = [{"placeId": f"sim:area:{_slug(near[0][1]['area'])}", "name": near[0][1]["area"], "containment": "WITHIN"}] if near and near[0][0] <= 2500 else []
+    return {"landmarks": lms, "areas": areas, "landmarkHint": landmark_hint(lms[0]["name"], lms[0]["relation"], language) if lms else None}
+
+
+def geolocate(wifi: list[dict] | None, cells: list[dict] | None = None, *, radio_type: str | None = None, mcc: int | None = None, mnc: int | None = None) -> dict[str, Any] | None:
+    """Same contract as Google: ≥2 usable access points (or a cell) → a deterministic estimate near a gazetteer
+    place, 40–120 m accuracy; otherwise None (Google's notFound)."""
+    aps, towers = clean_wifi(wifi), clean_cells(cells)
+    if len(aps) < 2 and not towers:
+        return None
+    seed = hashlib.sha256("|".join(sorted(a["macAddress"] for a in aps) + [str(t.get("cellId") or t.get("newRadioCellId")) for t in towers]).encode()).digest()
+    p = places()[seed[0] % len(places())]
+    dlat, dlng = (seed[1] - 128) / 128 * 0.0004, (seed[2] - 128) / 128 * 0.0004
+    return {"lat": round(p["lat"] + dlat, 6), "lng": round(p["lng"] + dlng, 6), "accuracy": float(40 + seed[3] % 80 if aps else 900), "source": "geolocation"}
+
+
+def streetview_metadata(lat: float, lng: float, *, radius: int = 50) -> dict[str, Any]:
+    """No imagery in simulation (Street View coverage in Dar es Salaam is patchy; the UI must cope without it)."""
+    return {"available": False}
+
+
+def streetview_image(pano_id: str, *, heading: int, width: int = 640, height: int = 400, fov: int = 80) -> tuple[bytes, str] | None:
+    return None
+
 
 
 def _olc_decode(code: str) -> tuple[float, float, float]:

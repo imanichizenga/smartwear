@@ -37,9 +37,13 @@ To skip the intro (for example, for screenshots), add `?nosplash=1` to any websi
 | Setting | What it does |
 |---|---|
 | Maps provider | **Simulation** (default with no server key): place search, addresses and routes come from a built-in list of ~210 real Dar es Salaam places (`apps/api/core/fixtures/dar_places.json`, coordinates ±300 m) and road-like simulated routes. Nothing is called or billed. **Google**: Places API (New), Geocoding API and Routes API through the server key. |
-| Server API key | Google Cloud → APIs & Services → Credentials. Restrict to *Places API (New)*, *Geocoding API*, *Routes API*, and to the server's IP. |
+| Server API key | Google Cloud → APIs & Services → Credentials. Restrict to *Places API (New)*, *Geocoding API*, *Routes API*, *Geolocation API*, *Street View Static API*, and to the server's IP. |
+| Address descriptors | On by default: reverse geocoding asks for landmarks ("Across the road from Shoppers Plaza") to pre-fill the landmark note. Google marks this *Experimental* outside India; Tanzania results may be sparse, and the app works the same without them. |
+| URL signing secret | Optional (Google Cloud → Google Maps Platform → Credentials → *URL signing secret*). When set, Street View requests are signed, so the key alone can't be used for them past the unsigned quota. Stored encrypted. |
 
 **Test connection** calls Geocoding, Places Autocomplete and Routes and explains every failure in plain words ("Routes API is not enabled for this key — enable it in Google Cloud → APIs & Services", invalid key, key restricted, billing off, quota). When all three pass while the provider is Simulation, it switches the provider to Google by itself. Installs that already had a key keep Google.
+
+**Accurate location (Settings → Checkout):** the app refines GPS until `locateTargetAccuracyMeters` (15 m) or `locateTimeoutSeconds` (10 s), ignoring fixes older than `maxFixAgeSeconds` and outliers, and averages the best recent fixes. A fix is **high** confidence at ≤ `highConfidenceAccuracyMeters` (15 m) from ≥ `highConfidenceMinSamples` (2) agreeing fixes, **medium** at ≤ `autoConfirmAccuracyMeters` (50 m), otherwise **low**. High and medium confirm the address on their own. Low, mock-location, approximate-only permission and Wi-Fi positions always ask the shopper to check the pin. `geolocationFallback` (Android, indoors: nearby Wi-Fi → Geolocation API, only to centre the map) and `streetViewPreview` (a Street View photo of the pin's street in the confirm-pin sheet) can be switched off. Each order stores a location-quality report (`Order.location_meta`), and each completed delivery records the rider's handover point on the customer's saved place.
 
 **Last map load** (same page) shows, per platform (Android, iPhone, Web shop, Admin), whether the map last rendered and the error if not. Apps report to `POST /v1/telemetry/map` (one report per session, rate-limited).
 

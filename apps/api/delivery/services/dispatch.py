@@ -110,7 +110,7 @@ def _store_location(rider: Rider, lat: float, lng: float, heading: float | None,
         Rider.objects.filter(pk=rider.pk).update(last_location=rider.last_location, last_heading=heading, last_seen_at=at, **(extra or {}))
 
 
-def update_location(rider: Rider, *, lat: float, lng: float, heading: float | None = None, speed: float | None = None, accuracy: float | None = None, battery: float | None = None, recorded_at=None) -> dict[str, Any]:
+def update_location(rider: Rider, *, lat: float, lng: float, heading: float | None = None, speed: float | None = None, accuracy: float | None = None, battery: float | None = None, recorded_at=None, mocked: bool = False) -> dict[str, Any]:
     """One fix from the rider app (socket `rider.location`, or the HTTP batch fallback). Validates (accuracy cap,
     impossible speed), stores Redis GEO + a sampled ping, broadcasts to dispatch and — from Start on — to the
     customer's order room, refreshes the ETA (≤ every 20 s) and applies the arrival rule."""
@@ -143,16 +143,18 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     last = RiderLocationPing.objects.filter(rider=rider).order_by("-recorded_at").only("recorded_at", "location", "job_id").first()
     job_id = jobs[0].id if jobs else None
     moved = maps.haversine_m((last.location.y, last.location.x), (lat, lng)) if last else 1e9
-    if last is None or last.job_id != job_id or abs((at - last.recorded_at).total_seconds()) >= PING_SAMPLE_SECONDS or moved >= PING_SAMPLE_METERS:
-        RiderLocationPing.objects.create(rider=rider, job=jobs[0] if jobs else None, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at)
+    if mocked or last is None or last.job_id != job_id or abs((at - last.recorded_at).total_seconds()) >= PING_SAMPLE_SECONDS or moved >= PING_SAMPLE_METERS:
+        # Mocked fixes are always kept (Maps §2): Live Operations and History can show where a fake location began.
+        RiderLocationPing.objects.create(rider=rider, job=jobs[0] if jobs else None, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at, mocked=bool(mocked))
     throttled = gap is not None and gap < MIN_BROADCAST_GAP_S
     payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "accuracy": accuracy, "at": at.isoformat()}
     if not throttled:
-        # Dispatch also gets the battery (Live Operations → Rider); the customer's order room never does.
-        broadcast("dispatch", payload | {"battery": battery})
+        # Dispatch also gets the battery and the mock-location flag (Live Operations → Rider); the customer never does.
+        broadcast("dispatch", payload | {"battery": battery, **({"mocked": True} if mocked else {})})
     for job in jobs:
         _refresh_eta(job, lat, lng, at=at)
-        _arrival_rule(job, lat, lng, accuracy, at)
+        if not mocked:  # a mock-location app must never be able to "arrive" a delivery
+            _arrival_rule(job, lat, lng, accuracy, at)
         if not throttled and job.status in state.SHARES_LOCATION:
             broadcast(f"order.{job.order_id}", payload | {"orderId": str(job.order_id), "etaSeconds": job.eta_seconds, "routeLeg": job.route_leg})
     return {"ok": True, **hint}
@@ -487,6 +489,8 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
         job.pickup_photo_id = photo_id
     if to == "COMPLETED" and photo_id:
         job.proof_photo_id = photo_id
+    if to == "COMPLETED" and actor == "rider":
+        _record_handover(job, lat, lng)
     job.status = to
     job.save()
     order_to = state.DELIVERY_TO_ORDER.get(to)
@@ -513,6 +517,38 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
         payload["riderLocation"] = {"lat": job.rider.last_location.y, "lng": job.rider.last_location.x, "heading": job.rider.last_heading}
     transaction.on_commit(lambda: (broadcast("dispatch", payload), broadcast(f"order.{order.id}", payload), broadcast(f"rider.{job.rider_id}", payload)))
     return job
+
+
+HANDOVER_MAX_FIX_AGE_S = 120
+HANDOVER_MAX_FROM_PIN_M = 300
+
+
+def _record_handover(job: DeliveryJob, lat: float | None, lng: float | None) -> None:
+    """Maps §2 "learn from deliveries": the rider's position at completion is where the order really changed hands.
+    Kept on the job, and on the customer's saved place nearest the order's pin (within savedPlaceNearMeters) so
+    checkout can offer it next time. Ignored when it is far from the pin (a rider completing later, elsewhere)."""
+    from django.contrib.gis.db.models.functions import Distance
+    from django.contrib.gis.measure import D
+
+    from commerce.models import SavedPlace
+
+    rider = job.rider
+    if lat is None or lng is None:
+        fresh = rider and rider.last_location and rider.last_seen_at and (timezone.now() - rider.last_seen_at).total_seconds() <= HANDOVER_MAX_FIX_AGE_S
+        if not fresh:
+            return
+        lat, lng = rider.last_location.y, rider.last_location.x
+    dest = job.order.destination
+    if dest is None or maps.haversine_m((lat, lng), (dest.y, dest.x)) > HANDOVER_MAX_FROM_PIN_M:
+        return
+    at = Point(lng, lat, srid=4326)
+    job.handover_location = at
+    near_m = settings_service.get("checkout").savedPlaceNearMeters
+    if job.order.user_id and near_m > 0:
+        sp = (SavedPlace.objects.filter(user_id=job.order.user_id, kind__in=["home", "work", "other"], location__distance_lte=(dest, D(m=near_m)))
+              .annotate(d=Distance("location", dest)).order_by("d").first())
+        if sp is not None:
+            SavedPlace.objects.filter(pk=sp.pk).update(last_handover=at, last_handover_at=timezone.now())
 
 
 def _assert_near_store(job: DeliveryJob, lat: float | None, lng: float | None, max_m: int) -> None:

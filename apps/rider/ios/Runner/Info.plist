@@ -67,6 +67,12 @@
 	<key>GMSApiKey</key>
 	<string>$(MAPS_API_KEY)</string>
 	<!-- English here; Swahili in sw.lproj/InfoPlist.strings (en.lproj mirrors these). -->
+	<!-- Maps §2: iOS 14+ "Precise: Off" — one-time full-accuracy request (LocationService.requestPrecise). -->
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>DeliveryAddress</key>
+		<string>Precise location confirms arrivals and handovers, so customers and the store see exactly where you are.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Room Of Jeans Rider uses your location to guide you to the store and the customer, and to show the customer where their order is.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

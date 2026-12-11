@@ -21,6 +21,8 @@ logger = logging.getLogger("smartwear.maps")
 PLACES = "https://places.googleapis.com/v1"
 GEOCODE = "https://maps.googleapis.com/maps/api/geocode/json"
 ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
+GEOLOCATE = "https://www.googleapis.com/geolocation/v1/geolocate"
+STREETVIEW = "https://maps.googleapis.com/maps/api/streetview"
 PLUS_CODE_RE = re.compile(r"^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}(\s.+)?$", re.I)
 DETOUR_FACTOR = 1.32  # urban road distance vs straight line, Dar es Salaam average
 
@@ -39,7 +41,7 @@ def _require():
 
 
 # Admin-facing names of each Google API (as they appear in Google Cloud → APIs & Services).
-API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API"}
+API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API", "geolocation": "Geolocation API", "streetview": "Street View Static API"}
 
 
 def explain(api: str, *, status: str | int | None = None, message: str = "", reason: str = "") -> str:
@@ -185,18 +187,22 @@ def _area(components: list[dict], new_api: bool = False) -> str:
 def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, Any]:
     """Readable label for a dropped pin. Cached on a ~11m grid."""
     _require()
-    key = f"sw:maps:rev:{round(lat, 4)}:{round(lng, 4)}:{language}"
+    descriptors = _cfg().addressDescriptors
+    key = f"sw:maps:rev2:{round(lat, 4)}:{round(lng, 4)}:{language}:{int(descriptors)}"
     hit = _cache_get(key)
     if hit:
         return hit
+    params = {"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language, "result_type": "street_address|premise|point_of_interest|route|sublocality|neighborhood"}
+    if descriptors:
+        params["extra_computations"] = "ADDRESS_DESCRIPTORS"
     try:
-        r = httpx.get(GEOCODE, params={"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language, "result_type": "street_address|premise|point_of_interest|route|sublocality|neighborhood"}, timeout=6)
+        r = httpx.get(GEOCODE, params=params, timeout=6)
         d = r.json()
     except (httpx.HTTPError, ValueError) as e:
         raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") == "ZERO_RESULTS":
         try:
-            d = httpx.get(GEOCODE, params={"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language}, timeout=6).json()
+            d = httpx.get(GEOCODE, params={k: v for k, v in params.items() if k != "result_type"}, timeout=6).json()
         except (httpx.HTTPError, ValueError) as e:
             raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") not in ("OK", "ZERO_RESULTS"):
@@ -210,8 +216,37 @@ def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, A
         parts = [p.strip() for p in label.split(",")]
         label = ", ".join(p for p in parts[:2] if p and not p.isdigit())
     out = {"lat": lat, "lng": lng, "address": label or (d.get("plus_code") or {}).get("compound_code", "Dropped pin"), "area": area, "plusCode": (d.get("plus_code") or {}).get("global_code", ""), "placeId": best.get("place_id", "")}
+    out.update(address_descriptor(d.get("address_descriptor"), language))
     _cache_set(key, out, 86400 * 30)
     return out
+
+
+# Address descriptors (Geocoding `extra_computations=ADDRESS_DESCRIPTORS`): how a landmark relates to the point.
+_RELATION = {
+    "en": {"NEAR": "Near {x}", "WITHIN": "Inside {x}", "BESIDE": "Next to {x}", "ACROSS_THE_ROAD": "Across the road from {x}", "DOWN_THE_ROAD": "Down the road from {x}", "AROUND_THE_CORNER": "Around the corner from {x}", "BEHIND": "Behind {x}"},
+    "sw": {"NEAR": "Karibu na {x}", "WITHIN": "Ndani ya {x}", "BESIDE": "Kando ya {x}", "ACROSS_THE_ROAD": "Ng'ambo ya barabara kutoka {x}", "DOWN_THE_ROAD": "Mbele kidogo ya {x}", "AROUND_THE_CORNER": "Kona ya karibu na {x}", "BEHIND": "Nyuma ya {x}"},
+}
+
+
+def landmark_hint(name: str, relation: str, language: str) -> str:
+    phrases = _RELATION.get(language, _RELATION["en"])
+    return phrases.get(relation, phrases["NEAR"]).format(x=name)
+
+
+def address_descriptor(desc: dict | None, language: str) -> dict[str, Any]:
+    """Landmarks (≤5) and areas (≤3) around a point, plus one ready-made hint for the landmark note. Empty in
+    sparse areas and outside Google's coverage; callers treat every field as optional."""
+    desc = desc or {}
+    landmarks = [
+        {"placeId": lm.get("place_id", ""), "name": (lm.get("display_name") or {}).get("text", ""), "relation": lm.get("spatial_relationship") or "NEAR",
+         "distanceMeters": round(lm["straight_line_distance_meters"]) if lm.get("straight_line_distance_meters") is not None else None,
+         "travelMeters": round(lm["travel_distance_meters"]) if lm.get("travel_distance_meters") is not None else None, "types": (lm.get("types") or [])[:3]}
+        for lm in desc.get("landmarks") or []
+        if (lm.get("display_name") or {}).get("text")
+    ][:5]
+    areas = [{"placeId": a.get("place_id", ""), "name": (a.get("display_name") or {}).get("text", ""), "containment": a.get("containment") or "NEAR"} for a in desc.get("areas") or [] if (a.get("display_name") or {}).get("text")][:3]
+    hint = landmark_hint(landmarks[0]["name"], landmarks[0]["relation"], language) if landmarks else None
+    return {"landmarks": landmarks, "areas": areas, "landmarkHint": hint}
 
 
 def is_plus_code(text: str) -> bool:
@@ -270,6 +305,151 @@ def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str |
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("routes error: %s", e)
     return fallback
+
+
+# ------------------------------------------------------------------ Geolocation API (Wi-Fi / cell estimate)
+
+_MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def clean_wifi(aps: list[dict] | None) -> list[dict[str, Any]]:
+    """Access points the Geolocation API can use: valid, universally administered MACs (the locally administered
+    bit set means a randomised / phone-hotspot MAC), never Google's ignored 00:00:5E range, one entry per MAC,
+    strongest first, at most 20."""
+    seen: dict[str, dict[str, Any]] = {}
+    for ap in aps or []:
+        if not isinstance(ap, dict):
+            continue
+        mac = str(ap.get("macAddress") or "").strip().lower().replace("-", ":")
+        if not _MAC_RE.match(mac) or mac.startswith("00:00:5e") or mac == "ff:ff:ff:ff:ff:ff" or int(mac[1], 16) & 0x2:
+            continue
+        item: dict[str, Any] = {"macAddress": mac}
+        for k in ("signalStrength", "channel", "age"):
+            if isinstance(ap.get(k), (int, float)):
+                item[k] = int(ap[k])
+        if mac not in seen or item.get("signalStrength", -200) > seen[mac].get("signalStrength", -200):
+            seen[mac] = item
+    return sorted(seen.values(), key=lambda a: -a.get("signalStrength", -200))[:20]
+
+
+def clean_cells(cells: list[dict] | None) -> list[dict[str, Any]]:
+    keep = ("cellId", "newRadioCellId", "locationAreaCode", "mobileCountryCode", "mobileNetworkCode", "age", "signalStrength", "timingAdvance")
+    out = []
+    for c in cells or []:
+        if isinstance(c, dict) and (isinstance(c.get("cellId"), int) or isinstance(c.get("newRadioCellId"), int)):
+            out.append({k: int(c[k]) for k in keep if isinstance(c.get(k), (int, float))})
+    return out[:10]
+
+
+def geolocate(wifi: list[dict] | None, cells: list[dict] | None = None, *, radio_type: str | None = None, mcc: int | None = None, mnc: int | None = None) -> dict[str, Any] | None:
+    """Approximate position from nearby Wi-Fi access points / cell towers, for phones with weak GPS indoors.
+    `considerIp` is off: the server's own IP says nothing about the phone. None when Google finds nothing.
+    Never cached and never logged: access point MACs are personal data."""
+    _require()
+    aps, towers = clean_wifi(wifi), clean_cells(cells)
+    if len(aps) < 2 and not towers:
+        return None  # Google needs two or more distinct access points (or a cell tower)
+    body: dict[str, Any] = {"considerIp": False}
+    if len(aps) >= 2:
+        body["wifiAccessPoints"] = aps
+    if towers:
+        body["cellTowers"] = towers
+        if radio_type in ("gsm", "cdma", "wcdma", "lte", "nr"):
+            body["radioType"] = radio_type
+        if mcc is not None:
+            body["homeMobileCountryCode"] = int(mcc)
+        if mnc is not None:
+            body["homeMobileNetworkCode"] = int(mnc)
+    try:
+        r = httpx.post(GEOLOCATE, params={"key": _cfg().serverApiKey}, json=body, timeout=6)
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Geolocation", explain("geolocation", status="NETWORK")) from e
+    d = _json(r)
+    if r.is_success and d.get("location"):
+        return {"lat": d["location"]["lat"], "lng": d["location"]["lng"], "accuracy": float(d.get("accuracy") or 0), "source": "geolocation"}
+    err = d.get("error") or {}
+    reason = next((x.get("reason", "") for x in err.get("errors") or [] if isinstance(x, dict)), "")
+    if reason == "notFound" or r.status_code == 404:
+        return None
+    rpc = {"keyInvalid": "API_KEY_INVALID", "dailyLimitExceeded": "RATE_LIMIT_EXCEEDED", "userRateLimitExceeded": "RATE_LIMIT_EXCEEDED"}.get(reason, "")
+    logger.warning("geolocate %s: %s", r.status_code, reason or err.get("message"))
+    raise ApiError.upstream("Google Geolocation", explain("geolocation", status=r.status_code, message=err.get("message", ""), reason=rpc))
+
+
+# ------------------------------------------------------------------ Street View Static API
+
+
+def sign_url(path_and_query: str, secret: str) -> str:
+    """Google's URL signing for the static APIs: HMAC-SHA1 over path + query with the url-safe base64 secret."""
+    import base64
+    import hmac
+
+    key = base64.urlsafe_b64decode(secret + "=" * (-len(secret) % 4))
+    sig = base64.urlsafe_b64encode(hmac.new(key, path_and_query.encode(), hashlib.sha1).digest()).decode()
+    return f"{path_and_query}&signature={sig}"
+
+
+def _static_get(path: str, params: dict[str, Any]) -> httpx.Response:
+    from urllib.parse import urlencode, urlparse
+
+    cfg = _cfg()
+    base = urlparse(STREETVIEW)
+    qs = urlencode({**params, "key": cfg.serverApiKey})
+    pq = f"{base.path}{path}?{qs}"
+    if cfg.urlSigningSecret:
+        pq = sign_url(pq, cfg.urlSigningSecret)
+    return httpx.get(f"{base.scheme}://{base.netloc}{pq}", timeout=6)
+
+
+def bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lat2 = math.radians(a[0]), math.radians(b[0])
+    dl = math.radians(b[1] - a[1])
+    y = math.sin(dl) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dl)
+    return (math.degrees(math.atan2(y, x)) + 360) % 360
+
+
+def streetview_metadata(lat: float, lng: float, *, radius: int = 50) -> dict[str, Any]:
+    """Is there outdoor Street View imagery within `radius` m of the pin? Metadata requests are free. The camera
+    heading points from the panorama to the pin, so the thumbnail shows the place, not the road. Cached a day."""
+    _require()
+    key = f"sw:maps:sv:{round(lat, 4)}:{round(lng, 4)}:{radius}"
+    hit = _cache_get(key)
+    if hit:
+        return hit
+    try:
+        r = _static_get("/metadata", {"location": f"{lat},{lng}", "radius": radius, "source": "outdoor"})
+        d = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise ApiError.upstream("Google Street View", explain("streetview", status="NETWORK")) from e
+    st = d.get("status")
+    if st in ("ZERO_RESULTS", "NOT_FOUND"):
+        out: dict[str, Any] = {"available": False}
+    elif st == "OK":
+        loc = d.get("location") or {}
+        plat, plng = loc.get("lat", lat), loc.get("lng", lng)
+        out = {"available": True, "panoId": d.get("pano_id", ""), "lat": plat, "lng": plng, "date": d.get("date"), "copyright": d.get("copyright", ""),
+               "heading": round(bearing_deg((plat, plng), (lat, lng))), "distanceMeters": round(haversine_m((plat, plng), (lat, lng)))}
+    else:
+        logger.warning("streetview metadata %s: %s", st, d.get("error_message"))
+        raise ApiError.upstream("Google Street View", explain("streetview", status=st, message=d.get("error_message", "")))
+    _cache_set(key, out, 86400)
+    return out
+
+
+def streetview_image(pano_id: str, *, heading: int, width: int = 640, height: int = 400, fov: int = 80) -> tuple[bytes, str] | None:
+    """The thumbnail bytes for our image proxy (keys and signatures never reach the apps). None when Google has no
+    image (`return_error_code=true` makes that a 404 instead of a grey placeholder)."""
+    _require()
+    try:
+        r = _static_get("", {"pano": pano_id, "size": f"{min(width, 640)}x{min(height, 640)}", "heading": heading % 360, "fov": fov, "pitch": 0, "return_error_code": "true", "source": "outdoor"})
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Street View", explain("streetview", status="NETWORK")) from e
+    if r.status_code == 404:
+        return None
+    if not r.is_success:
+        raise ApiError.upstream("Google Street View", explain("streetview", status=r.status_code, message=r.text[:200]))
+    return r.content, r.headers.get("content-type", "image/jpeg")
 
 
 # ------------------------------------------------------------------ offline fallback (no Maps key / Google down)

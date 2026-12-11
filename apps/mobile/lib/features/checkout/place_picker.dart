@@ -13,6 +13,7 @@ import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
+import '../../state/providers.dart';
 import 'checkout_state.dart';
 
 String _session() {
@@ -214,9 +215,11 @@ class _Row extends StatelessWidget {
 /// when the map settles, with an optional one-line landmark note. Optionally save as Home/Work.
 class SetOnMapScreen extends ConsumerStatefulWidget {
   /// [accuracy]: opened because the GPS fix was too rough to auto-confirm — shows the accuracy ring around the
-  /// fix (until the map is moved) and asks "Is the pin on your door?".
-  const SetOnMapScreen({super.key, this.accuracy});
+  /// fix (until the map is moved) and asks "Is the pin on your door?". [approximate]: the point is approximate
+  /// (approximate-only permission, or Wi-Fi positioning) — badged, never trusted as the door.
+  const SetOnMapScreen({super.key, this.accuracy, this.approximate = false});
   final double? accuracy;
+  final bool approximate;
   @override
   ConsumerState<SetOnMapScreen> createState() => _SetOnMapScreenState();
 }
@@ -229,13 +232,28 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   String? _saveAs;
   final _landmark = TextEditingController();
   int _seq = 0;
+  SwMapType _mapType = SwMapType.normal;
+
+  /// Street View at the pin (Maps §2): the closest outdoor panorama, looking at the pin — "is this your gate?".
+  Json? _sv;
+
+  /// The landmark text we filled in from address descriptors; replaced as the pin moves until the shopper types.
+  String? _autoLandmark;
 
   @override
   void initState() {
     super.initState();
-    _landmark.text = ref.read(deliveryPointProvider).point?.landmark ?? '';
+    final d = ref.read(deliveryPointProvider);
+    final own = d.point?.landmark;
+    if (own != null && own.isNotEmpty) {
+      _landmark.text = own;
+    } else if (d.landmarkHint != null) {
+      _landmark.text = _autoLandmark = d.landmarkHint!;
+    }
     _resolve(_start);
   }
+
+  bool get _streetViewOn => ref.read(configProvider).value?.obj('checkout')?['streetViewPreview'] != false; // on unless switched off
 
   @override
   void dispose() {
@@ -248,11 +266,32 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
     setState(() { _resolving = true; _moving = false; });
     try {
       final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {'lat': p.lat, 'lng': p.lng});
-      if (mounted && n == _seq) setState(() { _label = r.strN('address'); _area = r.strN('area'); });
+      if (mounted && n == _seq) {
+        setState(() {
+          _label = r.strN('address');
+          _area = r.strN('area');
+          final hint = r.strN('landmarkHint');
+          if (_landmark.text.isEmpty || _landmark.text == _autoLandmark) {
+            _landmark.text = hint ?? '';
+            _autoLandmark = hint;
+          }
+        });
+      }
+      if (_streetViewOn) unawaited(_streetView(p, n));
     } on ApiException {
       if (mounted && n == _seq) setState(() { _label = null; _area = null; });
     } finally {
       if (mounted && n == _seq) setState(() => _resolving = false);
+    }
+  }
+
+  Future<void> _streetView(LatLngD p, int n) async {
+    try {
+      final r = await ref.read(apiProvider).get<Json>('/maps/streetview', query: {'lat': p.lat, 'lng': p.lng});
+      if (mounted && n == _seq) setState(() => _sv = r.flag('available') && r.strN('imageUrl') != null ? r : null);
+      if (_sv != null) ref.read(deliveryPointProvider.notifier).streetViewShown();
+    } on ApiException {
+      if (mounted && n == _seq) setState(() => _sv = null);
     }
   }
 
@@ -275,7 +314,8 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final c = context.sw;
-    const sheetH = 300.0;
+    final sheetH = 300.0 + (_sv != null ? 76 : 0) + (widget.approximate ? 30 : 0);
+    final provider = ref.watch(configProvider).value?.obj('maps_google')?['provider']?.toString();
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
@@ -284,6 +324,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
             child: SwMap(
               center: _start,
               zoom: 17,
+              mapType: _mapType,
               padding: EdgeInsets.only(top: context.safe.top + 56, bottom: sheetH + context.safe.bottom),
               onCameraIdle: (p) {
                 _at = p;
@@ -342,6 +383,18 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
           left: SwSpace.s4,
           child: SwIconButton(icon: Ic.arrowLeft, semanticLabel: s('common.back'), filled: true, onPressed: () => Navigator.of(context).pop(false)),
         ),
+        // Satellite with labels: people recognise their roof, gate or the empty plot next door.
+        if (satelliteAvailable(provider))
+          Positioned(
+            top: context.safe.top + SwSpace.s2,
+            right: SwSpace.s4,
+            child: SwIconButton(
+              icon: _mapType == SwMapType.hybrid ? Ic.map : Ic.globe,
+              semanticLabel: _mapType == SwMapType.hybrid ? s('checkout.mapView') : s('checkout.satelliteView'),
+              filled: true,
+              onPressed: () => setState(() => _mapType = _mapType == SwMapType.hybrid ? SwMapType.normal : SwMapType.hybrid),
+            ),
+          ),
         Positioned(
           left: 0,
           right: 0,
@@ -350,6 +403,10 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
             padding: EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s5, SwSpace.s5, SwSpace.s5 + context.safe.bottom),
             decoration: BoxDecoration(color: c.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(SwRadius.lg)), boxShadow: [BoxShadow(color: c.ink.withValues(alpha: 0.12), blurRadius: 40, offset: const Offset(0, -8))]),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (widget.approximate) ...[
+                SwChip(s('checkout.approximateBadge'), tone: ChipTone.warning, icon: Ic.info),
+                const SizedBox(height: SwSpace.s2),
+              ],
               if (widget.accuracy != null) ...[
                 Text(s('checkout.confirmPin.title'), style: context.type.titleL),
                 const SizedBox(height: 2),
@@ -372,6 +429,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
                         ]),
                 ),
               ),
+              if (_sv != null) _StreetViewPeek(sv: _sv!),
               const SizedBox(height: SwSpace.s3),
               SwTextField(controller: _landmark, hint: s('checkout.landmarkPlaceholder'), leadingIcon: Ic.flower2, maxLength: 120, textInputAction: TextInputAction.done),
               const SizedBox(height: SwSpace.s3),
@@ -407,6 +465,47 @@ class AccuracyRing extends StatelessWidget {
       width: r * 2,
       height: r * 2,
       decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.10), border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5)),
+    );
+  }
+}
+
+/// A small Street View frame of the pin's street, facing the pin (Google attribution shown with it).
+class _StreetViewPeek extends ConsumerWidget {
+  const _StreetViewPeek({required this.sv});
+  final Json sv;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    final date = sv.strN('date');
+    return Padding(
+      padding: const EdgeInsets.only(top: SwSpace.s3),
+      child: Semantics(
+        image: true,
+        label: s('checkout.streetView.label'),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(SwRadius.sm),
+            child: SizedBox(
+              width: 104,
+              height: 64,
+              child: Image(image: swImageProvider(sv.str('imageUrl')), fit: BoxFit.cover, errorBuilder: (_, _, _) => ColoredBox(color: c.blush)),
+            ),
+          ),
+          const SizedBox(width: SwSpace.s3),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s('checkout.streetView.title'), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(
+                [s('checkout.streetView.credit'), ?date].join(' · '),
+                style: context.type.caption.copyWith(color: c.muted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }

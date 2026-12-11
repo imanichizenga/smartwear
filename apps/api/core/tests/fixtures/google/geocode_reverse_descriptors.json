@@ -1,0 +1,117 @@
+{
+ "plus_code": {
+  "compound_code": "6672+GW Dar es Salaam, Tanzania",
+  "global_code": "6GFP6672+GW"
+ },
+ "results": [
+  {
+   "address_components": [
+    {
+     "long_name": "Ali Hassan Mwinyi Road",
+     "short_name": "Ali Hassan Mwinyi Rd",
+     "types": [
+      "route"
+     ]
+    },
+    {
+     "long_name": "Mikocheni",
+     "short_name": "Mikocheni",
+     "types": [
+      "political",
+      "sublocality",
+      "sublocality_level_1"
+     ]
+    },
+    {
+     "long_name": "Dar es Salaam",
+     "short_name": "Dar es Salaam",
+     "types": [
+      "locality",
+      "political"
+     ]
+    },
+    {
+     "long_name": "Tanzania",
+     "short_name": "TZ",
+     "types": [
+      "country",
+      "political"
+     ]
+    }
+   ],
+   "formatted_address": "Ali Hassan Mwinyi Rd, Mikocheni, Dar es Salaam, Tanzania",
+   "geometry": {
+    "location": {
+     "lat": -6.77,
+     "lng": 39.242
+    },
+    "location_type": "GEOMETRIC_CENTER",
+    "viewport": {
+     "northeast": {
+      "lat": -6.7686,
+      "lng": 39.2433
+     },
+     "southwest": {
+      "lat": -6.7713,
+      "lng": 39.2406
+     }
+    }
+   },
+   "place_id": "ChIJx8kV0nNNXBgR0mEXAMPLE01",
+   "types": [
+    "route"
+   ]
+  }
+ ],
+ "status": "OK",
+ "address_descriptor": {
+  "landmarks": [
+   {
+    "place_id": "ChIJShoppersPlazaEXAMPLE",
+    "display_name": {
+     "text": "Shoppers Plaza",
+     "language_code": "en"
+    },
+    "types": [
+     "shopping_mall",
+     "point_of_interest",
+     "establishment"
+    ],
+    "spatial_relationship": "ACROSS_THE_ROAD",
+    "straight_line_distance_meters": 38.4,
+    "travel_distance_meters": 112.9
+   },
+   {
+    "place_id": "ChIJTotalMikocheniEXAMPLE",
+    "display_name": {
+     "text": "Total Mikocheni",
+     "language_code": "en"
+    },
+    "types": [
+     "gas_station",
+     "point_of_interest",
+     "establishment"
+    ],
+    "straight_line_distance_meters": 96.0
+   }
+  ],
+  "areas": [
+   {
+    "place_id": "ChIJMikocheniAEXAMPLE",
+    "display_name": {
+     "text": "Mikocheni A",
+     "language_code": "en"
+    },
+    "containment": "WITHIN"
+   },
+   {
+    "place_id": "ChIJKinondoniEXAMPLE",
+    "display_name": {
+     "text": "Kinondoni",
+     "language_code": "en"
+    },
+    "containment": "OUTSKIRTS"
+   }
+  ]
+ }
+}

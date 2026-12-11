@@ -62,6 +62,7 @@ class LocationSender {
       if (f.speed != null) 'speed': f.speed,
       if (f.accuracy != null) 'accuracy': f.accuracy,
       if (battery != null) 'battery': double.parse(battery.toStringAsFixed(2)),
+      if (f.mocked) 'mocked': true, // Maps §2: stored and shown to dispatch; never counts towards arrival
       'at': now.toUtc().toIso8601String(),
     };
     // Anything queued goes first, so the server sees the trail in order.

@@ -91,6 +91,10 @@ class SavedPlace(UUIDModel):
     place_id = models.CharField(max_length=300, blank=True, default="")
     plus_code = models.CharField(max_length=32, blank=True, default="")
     last_used_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # Maps §2 "learn from deliveries": where the rider actually handed the last order over (the most accurate point
+    # we will ever have for an informal address). Offered next time; never replaces the place silently.
+    last_handover = gis.PointField(geography=True, srid=4326, null=True, blank=True)
+    last_handover_at = models.DateTimeField(null=True, blank=True)
     # The place checkout starts from when there's no GPS fix. At most one per user.
     is_default = models.BooleanField(default=False)
 
@@ -170,6 +174,9 @@ class Order(UUIDModel):
     location_details = models.TextField(blank=True, default="", max_length=500)
     delivery_notes = models.TextField(blank=True, default="", max_length=500)
     location_accuracy_m = models.FloatField(null=True, blank=True)
+    # Maps §2/§8: how the delivery point was found — source (gps|geolocation|saved|search|map|handover), fix accuracy,
+    # confidence, samples, mocked/approximate flags, auto-confirmed or pin moved (and how far). For the quality report.
+    location_meta = models.JSONField(default=dict, blank=True)
     distance_m = models.PositiveIntegerField(null=True, blank=True)
     contact_name = models.CharField(max_length=120, blank=True, default="")
     contact_phone = models.CharField(max_length=20, blank=True, default="")

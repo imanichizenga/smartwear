@@ -105,7 +105,7 @@ class RiderLocationView(APIView):
             at = parse_datetime(p["at"]) if p.get("at") else None
             if at and at > timezone.now() + timedelta(seconds=30):
                 at = None
-            res = dispatch.update_location(r, lat=_f(p.get("lat"), "lat"), lng=_f(p.get("lng"), "lng"), heading=p.get("heading"), speed=p.get("speed"), accuracy=p.get("accuracy"), battery=p.get("battery"), recorded_at=at)
+            res = dispatch.update_location(r, lat=_f(p.get("lat"), "lat"), lng=_f(p.get("lng"), "lng"), heading=p.get("heading"), speed=p.get("speed"), accuracy=p.get("accuracy"), battery=p.get("battery"), recorded_at=at, mocked=p.get("mocked") is True)
         return Response(res or {"ok": True})
 
 

@@ -71,7 +71,7 @@ class FixtureApi extends Api {
       '/maps/reverse' => {
         'address': 'Mikocheni B, Kinondoni',
         'area': 'Mikocheni',
-        if (q['accuracy'] != null) 'confirm': (double.tryParse('${q['accuracy']}') ?? 999) <= 50 ? 'auto' : 'pin',
+        if (q['accuracy'] != null) 'confirm': (double.tryParse('${q['accuracy']}') ?? 999) <= 50 && q['approximate'] == null ? 'auto' : 'pin',
       },
       '/wishlist' => {'boards': <Object>[], 'productIds': [_fx('product_zuri')['id']]},
       '/products' => (q['q'] != null && '${q['q']}'.isNotEmpty) ? _fx('search_dress') : _fx('products_women'),
@@ -92,10 +92,13 @@ class FixtureApi extends Api {
 }
 
 class _FixedLoc extends LocationService {
-  _FixedLoc(this.fix);
+  _FixedLoc(this.fix, {this.approximate = false});
   final LocFix fix;
+  final bool approximate;
   @override
-  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) => Stream.value(fix);
+  Future<bool> isApproximate() async => approximate;
+  @override
+  Stream<LocFix> fixes({RefinerConfig config = const RefinerConfig()}) => Stream.value(fix);
   @override
   Stream<LocFix> track({int distanceFilter = 10, Duration interval = const Duration(seconds: 4), required String notificationTitle, required String notificationText}) => Stream.value(fix);
 }
@@ -170,8 +173,11 @@ class _DiskTileProvider extends TileProvider {
 final _diskTiles = _DiskTileProvider(Directory('${Directory.systemTemp.path}/sw-osm-tiles')..createSync(recursive: true));
 
 class Shot {
-  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.width = 390, this.textScale = 1, this.prefs = const {}, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix, this.mapsProvider});
+  const Shot(this.name, this.path, {this.signedIn = true, this.height = 844, this.width = 390, this.textScale = 1, this.prefs = const {}, this.scroll = 0, this.locale = 'en', this.after, this.overrides = const {}, this.rounds = 8, this.fix, this.mapsProvider, this.approximate = false});
   final LocFix? fix;
+
+  /// Location permission is "approximate" only (Maps §2 precise-location ask).
+  final bool approximate;
 
   /// maps.google.provider in /config/public; "simulation" + [devTilesForTest] renders the OSM tile fallback
   /// with real tiles (network enabled for that shot only).
@@ -187,6 +193,16 @@ class Shot {
   final String locale;
   final Future<void> Function(WidgetTester t)? after;
 }
+
+const _roughFix = LocFix(LatLngD(-6.7712, 39.2399), accuracy: 120, precise: true, samples: 1);
+final _streetView = {'available': true, 'panoId': 'P1', 'date': '2024-03', 'heading': 41, 'imageUrl': 'https://api.test/v1/maps/streetview/image?pano=P1&t=x'};
+final _homeWithHandover = {
+  'id': 'h1', 'kind': 'home', 'label': 'Home', 'address': 'Plot 12, Mikocheni B', 'area': 'Mikocheni B', 'landmarkNote': 'Blue gate',
+  'location': {'lat': -6.7707, 'lng': 39.2399}, 'distanceMeters': 55,
+  'lastHandover': {'location': {'lat': -6.7704, 'lng': 39.2401}, 'metersFromPin': 40},
+};
+Json _reverseWith({String? hint, String confirm = 'pin', Json? nearSaved}) =>
+    {'address': 'Mikocheni B, Kinondoni', 'area': 'Mikocheni', 'confirm': confirm, 'landmarkHint': ?hint, 'nearSaved': ?nearSaved};
 
 final _pendingTerms = {
   'pending': [
@@ -271,6 +287,12 @@ final shots = <Shot>[
     ],
   Shot('m2-390-10-3-out-of-range', '/checkout', height: 1100, overrides: {'POST /checkout/quote': _outOfRange}),
   const Shot('m2-390-10-4-sw-auto', '/checkout', locale: 'sw'),
+  // Maps §2: the pin sheet with a landmark hint (address descriptors) and Street View of the street; the
+  // precise-location ask; the rider's last handover point offered with a saved place.
+  Shot('maps2-390-10-1-pin-hints', '/checkout', fix: _roughFix, overrides: {'/maps/reverse': () => _reverseWith(hint: 'Across the road from Shoppers Plaza'), '/maps/streetview': () => _streetView}),
+  Shot('maps2-390-10-2-pin-hints-sw', '/checkout', locale: 'sw', fix: _roughFix, overrides: {'/maps/reverse': () => _reverseWith(hint: "Ng'ambo ya barabara kutoka Shoppers Plaza"), '/maps/streetview': () => _streetView}),
+  const Shot('maps2-390-10-3-precise-ask', '/checkout', approximate: true),
+  Shot('maps2-390-10-4-handover', '/checkout', overrides: {'/maps/reverse': () => _reverseWith(confirm: 'auto', nearSaved: _homeWithHandover)}),
   const Shot('85-orders', '/orders'),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
@@ -404,7 +426,7 @@ void main() {
         final container = ProviderContainer(overrides: [
           prefsProvider.overrideWithValue(prefs),
           apiProvider.overrideWithValue(FixtureApi(tokens, overrides: overrides)),
-          if (s.fix != null) locationServiceProvider.overrideWithValue(_FixedLoc(s.fix!)),
+          if (s.fix != null || s.approximate) locationServiceProvider.overrideWithValue(_FixedLoc(s.fix ?? LocationService.testFix, approximate: s.approximate)),
           sessionProvider.overrideWith(() => _SignedIn(s.signedIn ? (me.obj('user') ?? me) : null)),
         ]);
         container.read(localeProvider.notifier).set(s.locale);

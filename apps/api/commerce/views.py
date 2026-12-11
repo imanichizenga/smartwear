@@ -224,7 +224,7 @@ class SharedBoardView(APIView):
 
 # ================================================================ places & maps proxy
 def place_out(p: SavedPlace) -> dict:
-    return {"id": str(p.id), "kind": p.kind, "label": p.label or {"home": "Home", "work": "Work"}.get(p.kind, ""), "address": p.address, "area": p.area or None, "landmarkNote": p.landmark_note or None, "location": {"lat": p.location.y, "lng": p.location.x}, "placeId": p.place_id or None, "plusCode": p.plus_code or None, "lastUsedAt": p.last_used_at.isoformat() if p.last_used_at else None, "isDefault": p.is_default}
+    return {"id": str(p.id), "kind": p.kind, "label": p.label or {"home": "Home", "work": "Work"}.get(p.kind, ""), "address": p.address, "area": p.area or None, "landmarkNote": p.landmark_note or None, "location": {"lat": p.location.y, "lng": p.location.x}, "placeId": p.place_id or None, "plusCode": p.plus_code or None, "lastUsedAt": p.last_used_at.isoformat() if p.last_used_at else None, "isDefault": p.is_default, "lastHandover": checkout_svc.handover_out(p)}
 
 
 class PlacesView(APIView):
@@ -325,13 +325,20 @@ class ReverseGeocodeView(APIView):
         lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
         # With `accuracy` (the GPS fix's radius, metres) the answer also says whether checkout may auto-confirm.
         extra = {}
-        if request.query_params.get("accuracy") not in (None, ""):
+        qp = request.query_params
+        if qp.get("accuracy") not in (None, ""):
             try:
-                acc = float(request.query_params["accuracy"])
+                acc = float(qp["accuracy"])
             except ValueError:
                 acc = None
+            try:
+                samples = int(qp["samples"]) if qp.get("samples") else None
+            except ValueError:
+                samples = None
             user = request.user.user if getattr(request.user, "kind", None) in ("customer", "rider") else None
-            extra = checkout_svc.location_confirmation(lat, lng, acc, user)
+            extra = checkout_svc.location_confirmation(
+                lat, lng, acc, user, samples=samples, mocked=qp.get("mocked") in ("1", "true"), approximate=qp.get("approximate") in ("1", "true"), source=qp.get("source") or "gps",
+            )
         provider = maps.get()
         if not provider.configured():
             return Response({**maps.offline_place(lat, lng), "offline": True, **extra})
@@ -339,6 +346,91 @@ class ReverseGeocodeView(APIView):
             return Response({**provider.reverse_geocode(lat, lng, locale_of(request)), **extra})
         except ApiError:
             return Response({**maps.offline_place(lat, lng), "offline": True, **extra})
+
+
+class GeolocateView(APIView):
+    """Maps §2: Android indoors / weak GPS — nearby Wi-Fi access points (and cell towers where the OS gives them)
+    → an approximate position through the Geolocation API. It only centres the confirm-pin map: never
+    auto-confirms. Access point MACs are not stored or logged."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        _maps_rate(request)
+        if not settings_service.get("checkout").geolocationFallback:
+            return Response({"found": False, "reason": "disabled"})
+        d = request.data or {}
+        provider = maps.get()
+        if not provider.configured():
+            return Response({"found": False, "reason": "not_configured"})
+        hit = provider.geolocate(d.get("wifiAccessPoints"), d.get("cellTowers"), radio_type=d.get("radioType"), mcc=d.get("homeMobileCountryCode"), mnc=d.get("homeMobileNetworkCode"))
+        if not hit:
+            return Response({"found": False, "reason": "not_found"})
+        return Response({"found": True, **hit, "confidence": "low", "approximate": True})
+
+
+def _sv_token(pano: str, heading: int, w: int, h: int, exp: int) -> str:
+    import hashlib
+    import hmac
+
+    from django.conf import settings as dj
+
+    return hmac.new(dj.SECRET_KEY.encode(), f"sv|{pano}|{heading}|{w}|{h}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+class StreetViewView(APIView):
+    """Maps §2: "Is this your place?" — Street View metadata for the pin (free) and, when imagery exists, a
+    short-lived signed URL to our image proxy (the key and Google's signature never reach the app)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        _maps_rate(request)
+        lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
+        provider = maps.get()
+        if not settings_service.get("checkout").streetViewPreview or not provider.configured():
+            return Response({"available": False})
+        try:
+            meta = provider.streetview_metadata(lat, lng)
+        except ApiError:
+            return Response({"available": False})
+        if not meta.get("available"):
+            return Response({"available": False})
+        import time
+        from urllib.parse import urlencode
+
+        w, h = 640, 400
+        exp = int(time.time()) + 3600
+        q = urlencode({"pano": meta["panoId"], "heading": meta["heading"], "w": w, "h": h, "exp": exp, "t": _sv_token(meta["panoId"], meta["heading"], w, h, exp)})
+        return Response({**meta, "imageUrl": request.build_absolute_uri(f"/v1/maps/streetview/image?{q}")})
+
+
+class StreetViewImageView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        import hmac
+        import time
+
+        from django.http import HttpResponse
+
+        q = request.query_params
+        try:
+            pano, heading, w, h, exp = q["pano"], int(q["heading"]), int(q["w"]), int(q["h"]), int(q["exp"])
+        except (KeyError, ValueError) as e:
+            raise ApiError.bad_request("Invalid image link") from e
+        if exp < time.time() or not hmac.compare_digest(q.get("t", ""), _sv_token(pano, heading, w, h, exp)):
+            raise ApiError.not_found("Image")
+        ratelimit.enforce("streetview", client_ip(request) or "", 120, 600, "Too many images — try again in a moment")
+        img = maps.get().streetview_image(pano, heading=heading, width=w, height=h)
+        if img is None:
+            raise ApiError.not_found("Image")
+        body, ctype = img
+        resp = HttpResponse(body, content_type=ctype)
+        # The app may cache the bytes for its session only (Google Maps Platform terms: no long-term copies).
+        resp["Cache-Control"] = "private, max-age=3600"
+        return resp
 
 
 class MapsClientConfigView(APIView):

@@ -187,7 +187,10 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     if (on) {
       var p = await loc.permission();
       if (p != LocPermission.granted) p = await loc.request();
+      if (p == LocPermission.serviceOff && await loc.turnOnServices()) p = await loc.request();
       if (p != LocPermission.granted) return p == LocPermission.serviceOff ? 'rapp.locationOff.title' : 'rider.locationNeeded';
+      // Approximate location (Android 12+ / iOS 14+) is kilometres-blurred: useless for arrival and handover.
+      if (await loc.isApproximate() && !await loc.requestPrecise()) return 'rapp.precise.needed';
       LatLngD? here;
       await for (final f in loc.fixes()) {
         here = f.point;

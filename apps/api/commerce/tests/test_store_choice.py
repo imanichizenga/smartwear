@@ -126,7 +126,9 @@ def test_reverse_geocode_returns_confirmation_and_a_nearby_saved_place(customer)
 
 def test_public_config_exposes_location_thresholds(api, db):
     ck = api.get("/v1/config/public").json()["checkout"]
-    assert (ck["autoConfirmAccuracyMeters"], ck["locateTargetAccuracyMeters"], ck["locateTimeoutSeconds"], ck["savedPlaceNearMeters"]) == (50, 30, 8, 150)
+    # Maps §2: refine until 15 m or 10 s; "high" confidence = ≤ 15 m from ≥ 2 agreeing fixes, never older than 10 s.
+    assert (ck["autoConfirmAccuracyMeters"], ck["locateTargetAccuracyMeters"], ck["locateTimeoutSeconds"], ck["savedPlaceNearMeters"]) == (50, 15, 10, 150)
+    assert (ck["highConfidenceAccuracyMeters"], ck["highConfidenceMinSamples"], ck["maxFixAgeSeconds"], ck["geolocationFallback"], ck["streetViewPreview"]) == (15, 2, 10, True, True)
 
 
 # ------------------------------------------------------------------ on-site registration (admin)

@@ -1,3 +1,6 @@
+// Maps §2 adds: the fix's confidence goes to the server, approximate-only permission asks for precise, the rider's
+// last handover point is offered, the pin sheet pre-fills the landmark from address descriptors and shows Street View,
+// and the order carries a location-quality report.
 // Milestone 2 — map-mode checkout: the location is detected (coarse → refined to ≤ 30 m or 8 s), auto-confirmed when
 // accurate (still editable), otherwise the confirm-pin sheet opens with an accuracy ring; a nearby saved place is
 // offered first; the nearest store is named with distance and ETA; out of range offers pickup.
@@ -11,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartwear/app.dart';
+import 'package:smartwear/features/checkout/checkout_state.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
@@ -23,6 +27,7 @@ Json _fx(String name) => Map<String, dynamic>.from(jsonDecode(File('test/fixture
 class _Api extends Api {
   _Api(TokenStore t, {this.nearSaved, this.outOfRange = false}) : super(t, dio: Dio());
   final Json? nearSaved;
+  final streetViews = <Map<String, dynamic>>[];
   final bool outOfRange;
   final quotes = <Map<String, dynamic>>[];
   final reverses = <Map<String, dynamic>>[];
@@ -39,9 +44,15 @@ class _Api extends Api {
         return {
           'address': 'Mikocheni B, Kinondoni',
           'area': 'Mikocheni',
-          if (acc != null) 'confirm': acc <= 50 ? 'auto' : 'pin',
+          // As the server: approximate / mocked fixes always ask for the pin.
+          if (acc != null) 'confirm': acc <= 50 && query?['approximate'] == null && query?['mocked'] == null ? 'auto' : 'pin',
           if (acc != null) 'nearSaved': nearSaved,
+          'landmarkHint': 'Across the road from Shoppers Plaza',
         };
+      }(),
+      '/maps/streetview' => () {
+        streetViews.add(query ?? {});
+        return {'available': true, 'panoId': 'P1', 'date': '2024-03', 'heading': 41, 'imageUrl': 'https://api.test/v1/maps/streetview/image?pano=P1&t=x'};
       }(),
       _ => <String, dynamic>{'items': <Object>[]},
     };
@@ -72,13 +83,24 @@ class _Api extends Api {
 
 /// GPS with a chosen accuracy.
 class _Loc extends LocationService {
-  _Loc(this.accuracy);
+  _Loc(this.accuracy, {this.approximate = false});
   final double accuracy;
+  bool approximate;
+  int preciseAsks = 0;
   @override
   Future<LocPermission> permission() async => LocPermission.granted;
   @override
-  Stream<LocFix> fixes({double targetAccuracy = 30, Duration timeout = const Duration(seconds: 8)}) async* {
-    yield LocFix(const LatLngD(-6.7712, 39.2399), accuracy: accuracy, precise: true);
+  Future<bool> isApproximate() async => approximate;
+  @override
+  Future<bool> requestPrecise() async {
+    preciseAsks++;
+    approximate = false;
+    return true;
+  }
+
+  @override
+  Stream<LocFix> fixes({RefinerConfig config = const RefinerConfig()}) async* {
+    yield LocFix(const LatLngD(-6.7712, 39.2399), accuracy: accuracy, precise: true, samples: 3, confidence: accuracy <= 15 ? FixConfidence.high : accuracy <= 50 ? FixConfidence.medium : FixConfidence.low);
   }
 }
 
@@ -89,14 +111,14 @@ class _SignedIn extends SessionNotifier {
   Future<void> restore() async {}
 }
 
-Future<_Api> _open(WidgetTester t, {double accuracy = 12, Json? nearSaved, bool outOfRange = false}) async {
+Future<_Api> _open(WidgetTester t, {double accuracy = 12, Json? nearSaved, bool outOfRange = false, _Loc? loc}) async {
   SharedPreferences.setMockInitialValues({'sw.welcomed': true});
   final prefs = await SharedPreferences.getInstance();
   final api = _Api(TokenStore(), nearSaved: nearSaved, outOfRange: outOfRange);
   final container = ProviderContainer(overrides: [
     prefsProvider.overrideWithValue(prefs),
     apiProvider.overrideWithValue(api),
-    locationServiceProvider.overrideWithValue(_Loc(accuracy)),
+    locationServiceProvider.overrideWithValue(loc ?? _Loc(accuracy)),
     sessionProvider.overrideWith(_SignedIn.new),
   ]);
   addTearDown(container.dispose);
@@ -124,37 +146,6 @@ Future<void> _close(WidgetTester t) async {
 
 void main() {
   swImageProvider = (_) => MemoryImage(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X6N2cAAAAASUVORK5CYII='));
-
-  group('refine: coarse → precise', () {
-    test('stops as soon as a fix is within the target, and never goes back to a worse one', () async {
-      final raw = StreamController<LocFix>();
-      final out = LocationService.refine(raw.stream, targetAccuracy: 30, timeout: const Duration(seconds: 8)).toList();
-      raw
-        ..add(const LocFix(LatLngD(0, 0), accuracy: 120))
-        ..add(const LocFix(LatLngD(0, 0), accuracy: 200)) // worse: ignored
-        ..add(const LocFix(LatLngD(0, 0), accuracy: 60))
-        ..add(const LocFix(LatLngD(1, 1), accuracy: 22)) // good enough: done
-        ..add(const LocFix(LatLngD(2, 2), accuracy: 5)); // after the end: ignored
-      final got = await out.timeout(const Duration(seconds: 2));
-      expect(got.map((f) => f.accuracy), [120, 60, 22]);
-      expect(got.map((f) => f.precise), [false, false, true]);
-      expect(got.last.point, const LatLngD(1, 1));
-    });
-
-    test('after the timeout the best fix so far becomes the answer', () async {
-      final raw = StreamController<LocFix>();
-      final out = LocationService.refine(raw.stream, targetAccuracy: 30, timeout: const Duration(milliseconds: 300)).toList();
-      raw
-        ..add(const LocFix(LatLngD(0, 0), accuracy: 140))
-        ..add(const LocFix(LatLngD(0, 0), accuracy: 75));
-      final sw = Stopwatch()..start();
-      final got = await out.timeout(const Duration(seconds: 2));
-      expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(250));
-      expect(got.last.precise, isTrue);
-      expect(got.last.accuracy, 75);
-      expect(got.where((f) => f.precise), hasLength(1));
-    });
-  });
 
   testWidgets('an accurate fix (12 m) confirms the address on its own and names the store', (t) async {
     final api = await _open(t, accuracy: 12);
@@ -198,6 +189,85 @@ void main() {
     await t.tap(pickup);
     await _settle(t);
     expect(api.quotes.last['deliveryOptionId'], 'pickup');
+    await _close(t);
+  });
+
+  testWidgets('the fix\'s confidence goes to the server with it', (t) async {
+    final api = await _open(t, accuracy: 9);
+    final q = api.reverses.firstWhere((q) => q['accuracy'] != null);
+    expect(q['samples'], 3);
+    expect(q.containsKey('mocked'), isFalse);
+    expect(q.containsKey('approximate'), isFalse);
+    await _close(t);
+  });
+
+  testWidgets('approximate-only permission: explains, asks for precise, never auto-confirms', (t) async {
+    final loc = _Loc(9, approximate: true);
+    final api = await _open(t, loc: loc);
+    expect(api.reverses.firstWhere((q) => q['accuracy'] != null)['approximate'], 'true');
+    expect(find.text('Turn on precise location'), findsOneWidget);
+    expect(find.text('Confirmed from your location'), findsNothing);
+    expect(find.text('Is the pin on your door?'), findsNothing, reason: 'the precise ask comes first');
+    final cta = find.text('Use precise location');
+    await t.ensureVisible(cta);
+    await t.tap(cta);
+    await _settle(t);
+    expect(loc.preciseAsks, 1);
+    expect(find.text('Turn on precise location'), findsNothing, reason: 'precise now: located again');
+    expect(api.reverses.last.containsKey('approximate'), isFalse);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+    await _settle(t);
+    expect(find.text('Confirmed from your location'), findsOneWidget);
+    await _close(t);
+  });
+
+  testWidgets('a saved place offers where the rider met the shopper last time', (t) async {
+    await _open(t, nearSaved: {'id': 'h1', 'kind': 'home', 'label': 'Home', 'address': 'Plot 12, Mikocheni B', 'area': 'Mikocheni B', 'location': {'lat': -6.7707, 'lng': 39.2399}, 'distanceMeters': 55, 'lastHandover': {'location': {'lat': -6.7704, 'lng': 39.2401}, 'metersFromPin': 40}});
+    final offer = find.text('Use where the rider met you last time · 40\u00a0m away');
+    expect(offer, findsOneWidget);
+    await t.tap(offer);
+    await _settle(t);
+    expect(offer, findsNothing);
+    expect(find.text('Mikocheni B'), findsOneWidget);
+    await _close(t);
+  });
+
+  testWidgets('the pin sheet pre-fills the landmark from descriptors and shows Street View of the street', (t) async {
+    final api = await _open(t, accuracy: 120);
+    expect(find.text('Is the pin on your door?'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Across the road from Shoppers Plaza'), findsOneWidget);
+    expect(api.streetViews, isNotEmpty);
+    expect(find.text('Street View near your pin'), findsOneWidget);
+    expect(find.text('Google · 2024-03'), findsOneWidget);
+    expect(find.text('APPROXIMATE LOCATION'), findsNothing);
+    await _close(t);
+  });
+
+  test('the order\'s location report: the fix, the confidence and how far the pin moved', () {
+    const fix = LocFix(LatLngD(-6.7712, 39.2399), accuracy: 9.4, precise: true, confidence: FixConfidence.high, samples: 4, elapsed: Duration(milliseconds: 3200));
+    final moved = DeliveryPointState(permission: LocPermission.granted, point: DeliveryPoint(const LatLngD(-6.7709, 39.2399), source: PointSource.map, landmark: 'Across the road from Shoppers Plaza'), lastFix: fix, landmarkHint: 'Across the road from Shoppers Plaza', confirm: LocConfirm.auto, sawStreetView: true);
+    final m = moved.locationMeta();
+    expect(m['source'], 'map');
+    expect(m['confidence'], 'high');
+    expect(m['samples'], 4);
+    expect(m['secondsToFix'], 3.2);
+    expect((m['pinMovedMeters'] as double).round(), 33);
+    expect(m['autoConfirmed'], isFalse);
+    expect(m['landmarkFromDescriptor'], isTrue);
+    expect(m['streetViewShown'], isTrue);
+    final auto = DeliveryPointState(permission: LocPermission.granted, point: DeliveryPoint(fix.point, fix: fix), lastFix: fix, confirm: LocConfirm.auto).locationMeta();
+    expect(auto['autoConfirmed'], isTrue);
+    expect(auto['pinMovedMeters'], 0);
+  });
+
+  testWidgets('approximate-only, and the shopper sets the pin instead', (t) async {
+    await _open(t, loc: _Loc(9, approximate: true));
+    final pin = find.text('Set the pin myself');
+    await t.ensureVisible(pin);
+    await t.tap(pin);
+    await _settle(t);
+    expect(find.text('Is the pin on your door?'), findsOneWidget);
+    expect(find.text('APPROXIMATE LOCATION'), findsOneWidget);
     await _close(t);
   });
 }

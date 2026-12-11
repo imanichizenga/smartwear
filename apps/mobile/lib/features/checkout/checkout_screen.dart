@@ -38,7 +38,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Future<void> _promptPin(DeliveryPointState d) async {
     if (_pinPrompted || d.point == null || d.point!.source != PointSource.gps) return;
     _pinPrompted = true;
-    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => SetOnMapScreen(accuracy: d.point!.accuracy)));
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => SetOnMapScreen(accuracy: d.point!.accuracy, approximate: d.approximate || d.fromWifi)));
     if (ok != true && mounted) ref.read(deliveryPointProvider.notifier).confirmed();
   }
 
@@ -100,6 +100,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               if (manual) 'locationDetails': details.location.trim(),
               if (manual) 'deliveryNotes': details.notes.trim(),
               if (choice.extra.isNotEmpty) 'extraFields': choice.extra,
+              if (!manual) 'locationMeta': ref.read(deliveryPointProvider).locationMeta(),
             },
             {'Idempotency-Key': _idem},
           );
@@ -151,7 +152,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
     if (q == null) return const [];
     final nearSaved = ref.watch(deliveryPointProvider.select((d) => d.nearSaved));
+    final approximate = ref.watch(deliveryPointProvider.select((d) => d.approximate));
     return [
+      if (approximate) _PreciseAsk(onPin: () => _promptPin(ref.read(deliveryPointProvider))),
       if (nearSaved != null) _NearSaved(place: nearSaved),
       if (q.obj('store') != null && q.obj('store')!.strN('coverage') == 'full' && _selectedKind(q) != 'pickup') _StoreCard(store: q.obj('store')!),
       for (final p in q.list('problems')) _Problem(p: p, q: q, currency: q.obj('cart')?.str('currency', 'TZS') ?? 'TZS'),
@@ -217,8 +220,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final cfg = cfgAsync.value!;
     if (cfg.manualLocation) return _buildManual(cfg);
     final dps = ref.watch(deliveryPointProvider);
-    // A rough fix: open the confirm-pin sheet once (after this frame, whenever the judgement arrived).
-    if (dps.confirm == LocConfirm.pin && !_pinPrompted && !dps.locating) {
+    // A rough fix: open the confirm-pin sheet once (after this frame, whenever the judgement arrived). With
+    // approximate-only permission the precise-location ask comes first; it opens the sheet if the shopper declines.
+    if (dps.confirm == LocConfirm.pin && !_pinPrompted && !dps.locating && !dps.approximate) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _promptPin(ref.read(deliveryPointProvider));
       });
@@ -394,7 +398,7 @@ class _DetectedLocationChip extends ConsumerWidget {
         case LocPermission.serviceOff:
           sub = s('checkout.manual.serviceOff');
           action = s('checkout.manual.turnOn');
-          onAction = loc.openLocationSettings;
+          onAction = () => ref.read(deliveryPointProvider.notifier).turnOnAndLocate();
         case LocPermission.deniedForever:
           sub = s('checkout.manual.deniedForever');
           action = s('checkout.manual.openSettings');
@@ -573,10 +577,12 @@ class _NoLocation extends ConsumerWidget {
               Row(
                 children: [
                   SwButton(
-                    label: s('checkout.locationPermission.allow'),
+                    label: permission == LocPermission.serviceOff ? s('checkout.manual.turnOn') : s('checkout.locationPermission.allow'),
                     icon: Ic.locateFixed,
                     onPressed: () async {
-                      if (permission == LocPermission.deniedForever) {
+                      if (permission == LocPermission.serviceOff) {
+                        await ref.read(deliveryPointProvider.notifier).turnOnAndLocate();
+                      } else if (permission == LocPermission.deniedForever) {
                         await ref.read(locationServiceProvider).openSettings();
                       } else {
                         await ref.read(deliveryPointProvider.notifier).requestAndLocate();
@@ -789,8 +795,9 @@ class _NearSaved extends ConsumerWidget {
     final c = context.sw;
     final kind = place.str('kind');
     final label = kind == 'home' ? s('places.home') : kind == 'work' ? s('places.work') : place.str('label', place.str('address'));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: SwSpace.s4),
+    final hasHandover = place.obj('lastHandover') != null;
+    final card = Padding(
+      padding: EdgeInsets.only(bottom: hasHandover ? SwSpace.s2 : SwSpace.s4),
       child: PressableLink(
         haptic: true,
         loaderOverlay: false,
@@ -810,6 +817,70 @@ class _NearSaved extends ConsumerWidget {
             Icon(Ic.chevronRight, size: 18, color: c.muted),
           ]),
         ),
+      ),
+    );
+    final handover = place.obj('lastHandover');
+    final handoverAt = handover == null ? null : LatLngD.fromJson(handover['location']);
+    if (handover == null || handoverAt == null) return card;
+    // Where riders actually met the shopper last time (gate round the back, the shop downstairs).
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      card,
+      Padding(
+        padding: const EdgeInsets.only(bottom: SwSpace.s4),
+        child: PressableLink(
+          haptic: true,
+          loaderOverlay: false,
+          semanticLabel: s('checkout.useHandover', {'meters': handover.integer('metersFromPin')}),
+          onTap: () => ref.read(deliveryPointProvider.notifier).set(DeliveryPoint(handoverAt, label: place.str('address'), area: place.strN('area') ?? label, landmark: place.strN('landmarkNote'), source: PointSource.saved)),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s3),
+            decoration: BoxDecoration(border: Border.all(color: c.hairline), borderRadius: BorderRadius.circular(SwRadius.md)),
+            child: Row(children: [
+              Icon(Ic.navigation, size: 18, color: c.ink),
+              const SizedBox(width: SwSpace.s3),
+              Expanded(child: Text(s('checkout.useHandover', {'meters': handover.integer('metersFromPin')}), style: context.type.bodyS)),
+              Icon(Ic.chevronRight, size: 18, color: c.muted),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Approximate location only (Android 12+ "Approximate" / iOS "Precise: Off"): say why precise matters, once.
+class _PreciseAsk extends ConsumerWidget {
+  const _PreciseAsk({required this.onPin});
+  final VoidCallback onPin;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SwSpace.s4),
+      child: Container(
+        padding: const EdgeInsets.all(SwSpace.s4),
+        decoration: BoxDecoration(color: c.warningSoft, borderRadius: BorderRadius.circular(SwRadius.md)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Ic.locateFixed, size: 18, color: c.ink),
+            const SizedBox(width: SwSpace.s2),
+            Expanded(child: Text(s('checkout.precise.title'), style: context.type.titleS)),
+          ]),
+          const SizedBox(height: SwSpace.s1),
+          Text(s('checkout.precise.body'), style: context.type.bodyS.copyWith(color: c.muted)),
+          const SizedBox(height: SwSpace.s3),
+          Wrap(spacing: SwSpace.s2, runSpacing: SwSpace.s2, children: [
+            SwButton(
+              label: s('checkout.precise.cta'),
+              variant: SwButtonVariant.secondary,
+              onPressed: () async {
+                if (!await ref.read(deliveryPointProvider.notifier).askPrecise()) onPin();
+              },
+            ),
+            SwButton(label: s('checkout.precise.pin'), variant: SwButtonVariant.ghost, onPressed: onPin),
+          ]),
+        ]),
       ),
     );
   }

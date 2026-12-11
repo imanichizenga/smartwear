@@ -1,5 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- wifi_scan (shared roj_flutter) is only used by the shopping app's indoor fallback: the rider app never scans. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove" />
     <!-- Location while Online or on a delivery, including in the background through geolocator's foreground service
          (persistent notification "Room Of Jeans Rider — sharing location…"). The app shows a prominent disclosure
          before asking for background location (Google Play policy; declaration text in docs/CONFIGURATION.md). -->

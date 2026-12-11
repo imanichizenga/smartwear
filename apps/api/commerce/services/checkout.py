@@ -4,6 +4,7 @@ Bolt-style checkout: no forms. Location from GPS/pin, contact from the profile, 
 """
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 from typing import Any
 
@@ -33,14 +34,35 @@ def _validate_point(lat, lng) -> tuple[float, float]:
     return lat, lng
 
 
-def location_confirmation(lat: float, lng: float, accuracy: float | None, user=None) -> dict[str, Any]:
-    """Map mode: is this GPS fix good enough to confirm the address on its own?
+CONFIDENCE = ("low", "medium", "high")
 
-    `confirm` is "auto" at `checkout.autoConfirmAccuracyMeters` or better, else "pin" (the app opens the
-    drag-the-map sheet with an accuracy ring). A saved Home/Work within `savedPlaceNearMeters` of the fix is
-    returned as `nearSaved` so the app can offer it first."""
+
+def fix_confidence(accuracy: float | None, *, samples: int | None = None, mocked: bool = False, approximate: bool = False, source: str = "gps") -> str:
+    """Maps §2: how much a location fix can be trusted.
+
+    high   — precise GPS, not mocked, accuracy ≤ highConfidenceAccuracyMeters, backed by enough agreeing fixes;
+    medium — precise GPS within autoConfirmAccuracyMeters;
+    low    — anything else, and always: approximate permission, a mock-location provider, a Wi-Fi/cell estimate."""
     cfg = settings_service.get("checkout")
-    confirm = "auto" if accuracy is not None and 0 <= accuracy <= cfg.autoConfirmAccuracyMeters else "pin"
+    if accuracy is None or accuracy < 0 or mocked or approximate or source != "gps":
+        return "low"
+    if accuracy <= cfg.highConfidenceAccuracyMeters and (samples is None or samples >= cfg.highConfidenceMinSamples):
+        return "high"
+    if accuracy <= cfg.autoConfirmAccuracyMeters:
+        return "medium"
+    return "low"
+
+
+def location_confirmation(lat: float, lng: float, accuracy: float | None, user=None, *, samples: int | None = None, mocked: bool = False, approximate: bool = False, source: str = "gps") -> dict[str, Any]:
+    """Map mode: is this fix good enough to confirm the address on its own?
+
+    `confirm` is "auto" for a high- or medium-confidence fix (fix_confidence), else "pin" (the app opens the
+    drag-the-map sheet with an accuracy ring). A saved Home/Work within `savedPlaceNearMeters` of the fix is
+    returned as `nearSaved` (with the rider's last handover point there, when one was recorded) so the app can
+    offer it first."""
+    cfg = settings_service.get("checkout")
+    confidence = fix_confidence(accuracy, samples=samples, mocked=mocked, approximate=approximate, source=source)
+    confirm = "auto" if confidence in ("high", "medium") else "pin"
     near = None
     if user is not None and getattr(user, "pk", None) and cfg.savedPlaceNearMeters > 0:
         from django.contrib.gis.db.models.functions import Distance
@@ -53,8 +75,52 @@ def location_confirmation(lat: float, lng: float, accuracy: float | None, user=N
               .annotate(d=Distance("location", pt)).order_by("d").first())
         if sp is not None:
             near = {"id": str(sp.id), "kind": sp.kind, "label": sp.label or sp.get_kind_display(), "address": sp.address, "area": sp.area or None, "landmarkNote": sp.landmark_note or None,
-                    "location": {"lat": sp.location.y, "lng": sp.location.x}, "distanceMeters": int(sp.d.m)}
-    return {"confirm": confirm, "accuracyMeters": accuracy, "autoConfirmAccuracyMeters": cfg.autoConfirmAccuracyMeters, "nearSaved": near}
+                    "location": {"lat": sp.location.y, "lng": sp.location.x}, "distanceMeters": int(sp.d.m), "lastHandover": handover_out(sp)}
+    return {"confirm": confirm, "confidence": confidence, "accuracyMeters": accuracy, "autoConfirmAccuracyMeters": cfg.autoConfirmAccuracyMeters, "nearSaved": near}
+
+
+def handover_out(sp) -> dict[str, Any] | None:
+    """The rider's last handover at a saved place, when it differs from the saved pin by more than a few metres."""
+    if sp.last_handover is None:
+        return None
+    from core.integrations.google_maps import haversine_m
+
+    moved = haversine_m((sp.location.y, sp.location.x), (sp.last_handover.y, sp.last_handover.x))
+    if moved < 8:
+        return None
+    return {"location": {"lat": sp.last_handover.y, "lng": sp.last_handover.x}, "at": sp.last_handover_at.isoformat() if sp.last_handover_at else None, "metersFromPin": round(moved)}
+
+
+LOCATION_META_KEYS = {
+    "source": str, "accuracy": float, "confidence": str, "samples": int, "mocked": bool, "approximate": bool, "autoConfirmed": bool,
+    "pinMovedMeters": float, "fixLat": float, "fixLng": float, "secondsToFix": float, "permission": str, "streetViewShown": bool, "landmarkFromDescriptor": bool,
+}
+
+
+def clean_location_meta(raw: Any) -> dict[str, Any]:
+    """Whitelisted, typed copy of the app's location report (Maps §8 quality metrics)."""
+    out: dict[str, Any] = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, typ in LOCATION_META_KEYS.items():
+        v = raw.get(k)
+        if v is None:
+            continue
+        try:
+            if typ is bool:
+                out[k] = bool(v)
+            elif typ is str:
+                out[k] = str(v)[:24]
+            else:
+                f = typ(v)
+                if typ is float and not math.isfinite(f):
+                    continue
+                out[k] = round(f, 6) if k in ("fixLat", "fixLng") else (round(f, 1) if typ is float else f)
+        except (TypeError, ValueError):
+            continue
+    if out.get("confidence") not in (None, *CONFIDENCE):
+        out.pop("confidence")
+    return out
 
 
 def _lines(user) -> list[tuple[ProductVariant, int]]:
@@ -237,7 +303,7 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
             fulfilment="pickup" if pickup else "delivery", delivery_option={k: selected.get(k) for k in ("id", "name", "kind", "etaMinMinutes", "etaMaxMinutes")}, fee_breakdown=selected.get("breakdown") or {},
             store=store, destination=None if pickup or not point else Point(lng, lat, srid=4326), destination_label=place_label if not pickup else store.address, destination_area=area,
             landmark_note=(data.get("landmarkNote") or "").strip()[:120], distance_m=(q["store"] or {}).get("distanceMeters"),
-            location_mode="manual" if manual else "automatic", location_details=details, delivery_notes=notes, location_accuracy_m=accuracy,
+            location_mode="manual" if manual else "automatic", location_details=details, delivery_notes=notes, location_accuracy_m=accuracy, location_meta=clean_location_meta(data.get("locationMeta")),
             contact_name=user.name, contact_phone=user.phone or "", extra_fields=extra, payment_method=method, delivery_pin=pin_enc if not pickup else "",
             eta_min_minutes=selected["etaMinMinutes"], eta_max_minutes=selected["etaMaxMinutes"], promised_by=timezone.now() + timedelta(minutes=selected["etaMaxMinutes"]),
             share_token=__import__("secrets").token_urlsafe(16),

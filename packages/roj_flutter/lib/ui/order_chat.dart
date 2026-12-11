@@ -247,7 +247,7 @@ Future<Json?> currentLocationForChat(WidgetRef ref) async {
   if (p != LocPermission.granted) return null;
   LocFix? best;
   try {
-    await for (final f in loc.fixes(targetAccuracy: 40, timeout: const Duration(seconds: 8))) {
+    await for (final f in loc.fixes(config: const RefinerConfig(targetAccuracy: 40, timeout: Duration(seconds: 8)))) {
       best = f;
     }
   } on Object {

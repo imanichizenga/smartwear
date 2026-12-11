@@ -4,3 +4,4 @@
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "While you are online or on a delivery, Room Of Jeans Rider shares your location — even when the app is in the background — so the store and the customer can follow the delivery. It stops when you go offline.";
 "NSCameraUsageDescription" = "Take a photo of the order at pickup or as proof of delivery.";
 "NSPhotoLibraryUsageDescription" = "Choose a photo as proof of delivery.";
+"DeliveryAddress" = "Precise location confirms arrivals and handovers, so customers and the store see exactly where you are.";

@@ -68,3 +68,5 @@ watermark or text appears on the product. Brands in the seed catalog are fiction
 | [`1625093742435-6fa192b6fb10`](https://images.unsplash.com/photo-1625093742435-6fa192b6fb10) | Velvet matte lipstick |
 | [`1631214540553-ff044a3ff1d4`](https://images.unsplash.com/photo-1631214540553-ff044a3ff1d4) | Lift & define mascara |
 | [`1631729371254-42c2892f0e6e`](https://images.unsplash.com/photo-1631729371254-42c2892f0e6e) | Daily hydration ritual |
+
+- `apps/mobile/test/fixtures/media/streetview_placeholder.webp`: a simple street drawn in-repo for the Maps §2 screenshots (`docs/screenshots/mobile/maps2-*`). It is not Google Street View imagery; real Street View is only fetched live through the API proxy.

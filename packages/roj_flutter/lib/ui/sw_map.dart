@@ -44,6 +44,13 @@ bool get _devTilesAllowed => (!kReleaseMode || _staging) && (!_underTest || devT
 
 enum MapRenderer { google, osm, plan }
 
+/// Base map look. [hybrid] = satellite imagery with roads and labels (confirm pin, store registration: people
+/// recognise their roof or gate). Only the native Google renderer has imagery; the others ignore it.
+enum SwMapType { normal, hybrid }
+
+/// Whether a satellite toggle makes sense for the current maps provider (native Google maps only).
+bool satelliteAvailable(String? provider) => mapRendererFor(provider) == MapRenderer.google;
+
 /// Which renderer [SwMap] uses for the current build and maps provider.
 MapRenderer mapRendererFor(String? provider) {
   if (_devTilesAllowed && provider == 'simulation') return MapRenderer.osm;
@@ -174,7 +181,10 @@ class SwMap extends ConsumerStatefulWidget {
     this.interactive = true,
     this.onCameraIdle,
     this.searching = false,
+    this.mapType = SwMapType.normal,
   });
+
+  final SwMapType mapType;
 
   final List<SwMarker> markers;
   final List<SwRoute> routes;
@@ -415,7 +425,9 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
     final start = w.center ?? (w.markers.isNotEmpty ? w.markers.first.point : darEsSalaam);
     return gm.GoogleMap(
       initialCameraPosition: gm.CameraPosition(target: _ll(start), zoom: w.zoom),
-      style: style is List && style.isNotEmpty ? jsonEncode(style) : null,
+      // Styles only apply to the vector base map; satellite imagery keeps Google's labels.
+      style: w.mapType == SwMapType.normal && style is List && style.isNotEmpty ? jsonEncode(style) : null,
+      mapType: w.mapType == SwMapType.hybrid ? gm.MapType.hybrid : gm.MapType.normal,
       padding: w.padding,
       myLocationEnabled: false,
       myLocationButtonEnabled: false,

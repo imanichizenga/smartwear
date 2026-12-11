@@ -68,7 +68,8 @@ def test_public_config_exposes_the_provider():
 def test_reverse_geocode_ok_parses_label_area_and_plus_code(google):
     route = respx.get(google_maps.GEOCODE).mock(return_value=httpx.Response(200, json=fx("geocode_ok.json")))
     out = google_maps.reverse_geocode(-6.77, 39.242)
-    assert out == {"lat": -6.77, "lng": 39.242, "address": "Ali Hassan Mwinyi Rd, Mikocheni", "area": "Mikocheni", "plusCode": "6GFP6672+GW", "placeId": "ChIJx8kV0nNNXBgR0mEXAMPLE01"}
+    assert out == {"lat": -6.77, "lng": 39.242, "address": "Ali Hassan Mwinyi Rd, Mikocheni", "area": "Mikocheni", "plusCode": "6GFP6672+GW", "placeId": "ChIJx8kV0nNNXBgR0mEXAMPLE01",
+                   "landmarks": [], "areas": [], "landmarkHint": None}
     assert route.calls[0].request.url.params["key"] == FAKE_KEY
     # Cached on an ~11 m grid: the second lookup never reaches Google.
     google_maps.reverse_geocode(-6.77001, 39.24201)

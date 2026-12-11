@@ -188,13 +188,15 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     description: 'Place search, geocoding and routes are proxied through the API with this server key. The app binary only holds a display-only key.',
     layout: [
       { title: 'Provider', description: 'Simulation works with no key: real Dar es Salaam places, believable routes, nothing billed. Add the server key, save, then Test connection — when every check passes the provider switches to Google by itself.', fields: ['provider'] },
-      { title: 'Keys', fields: ['serverApiKey', 'browserApiKey', 'mapId'] },
-      { title: 'Search & routing', fields: ['regionCode', 'language', 'autocompleteRadiusMeters', 'routesTravelMode', 'routeCacheSeconds'] },
+      { title: 'Keys', fields: ['serverApiKey', 'browserApiKey', 'mapId', 'urlSigningSecret'] },
+      { title: 'Search & routing', fields: ['regionCode', 'language', 'autocompleteRadiusMeters', 'routesTravelMode', 'routeCacheSeconds', 'addressDescriptors'] },
       { title: 'Map style', description: 'Google map style JSON for light and dark — the minimal silver look by default.', fields: ['mapStyleLight', 'mapStyleDark'] },
     ],
     fields: {
       provider: { label: 'Maps provider', options: { simulation: 'Simulation — fake places and straight-ish routes (no key)', google: 'Google Maps Platform' } },
-      serverApiKey: { label: 'Server API key', help: 'Restrict to Places API (New), Geocoding API and Routes API, by server IP.' },
+      serverApiKey: { label: 'Server API key', help: 'Restrict to Places API (New), Geocoding API, Routes API, Geolocation API and Street View Static API, by server IP.' },
+      urlSigningSecret: { label: 'URL signing secret', help: 'Optional. Cloud Console → Google Maps Platform → Credentials. Signs Street View requests so the key alone can’t use them.' },
+      addressDescriptors: { label: 'Landmark hints', help: 'Ask Google for nearby landmarks (“Across the road from Shoppers Plaza”) to pre-fill the landmark note. Experimental outside India: results in Tanzania may be sparse.' },
       browserApiKey: { label: 'Admin map key', help: 'Maps JavaScript API, restricted to your admin domain.' },
       mapId: { label: 'Map ID', help: 'Brand styling for admin maps. Without it the admin uses Google’s demo Map ID (default Google colours). In Cloud Console → Map management, create a JavaScript vector Map ID and attach a style made from the Light/Dark JSON below.' },
       regionCode: { label: 'Region bias' },
@@ -425,8 +427,8 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       },
       {
         title: 'Detecting the location',
-        description: 'Map mode: the app takes a quick fix, then refines it. A fix at the auto-confirm accuracy or better fills the address on its own (the shopper can still edit it). A worse fix opens the drag-the-map pin with an accuracy ring.',
-        fields: ['autoConfirmAccuracyMeters', 'locateTargetAccuracyMeters', 'locateTimeoutSeconds', 'savedPlaceNearMeters'],
+        description: 'Map mode: the app takes a quick fix, then refines it, dropping stale and jumpy readings and averaging the best ones. A confident fix fills the address on its own (the shopper can still edit it). A rough, mock-location or approximate-only fix opens the drag-the-map pin with an accuracy ring.',
+        fields: ['autoConfirmAccuracyMeters', 'highConfidenceAccuracyMeters', 'highConfidenceMinSamples', 'locateTargetAccuracyMeters', 'locateTimeoutSeconds', 'maxFixAgeSeconds', 'savedPlaceNearMeters', 'geolocationFallback', 'streetViewPreview'],
         showWhen: { field: 'locationMode', equals: ['automatic'] },
       },
       {
@@ -445,8 +447,13 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     ],
     fields: {
       autoConfirmAccuracyMeters: { label: 'Auto-confirm at (m)', help: 'GPS accuracy needed to confirm the address without asking. Default 50 m.' },
-      locateTargetAccuracyMeters: { label: 'Refine until (m)', help: 'Stop refining once the fix is this accurate. Default 30 m.' },
-      locateTimeoutSeconds: { label: 'Refine for at most (s)', help: 'Default 8 s.' },
+      locateTargetAccuracyMeters: { label: 'Refine until (m)', help: 'Stop refining once the fix is this accurate. Default 15 m.' },
+      locateTimeoutSeconds: { label: 'Refine for at most (s)', help: 'Default 10 s.' },
+      highConfidenceAccuracyMeters: { label: 'High confidence at (m)', help: 'A fix this accurate, from enough agreeing readings, counts as high confidence. Default 15 m.' },
+      highConfidenceMinSamples: { label: 'Agreeing readings for high confidence', help: 'Default 2. One reading alone is never high confidence.' },
+      maxFixAgeSeconds: { label: 'Ignore readings older than (s)', help: 'A cached reading from elsewhere must never confirm an address. Default 10 s.' },
+      geolocationFallback: { label: 'Wi-Fi positioning indoors', help: 'Android: when GPS stays rough, nearby Wi-Fi (Google Geolocation API) centres the map. The shopper always checks the pin.' },
+      streetViewPreview: { label: 'Street View in the pin sheet', help: 'A Street View photo of the pin’s street, when Google has one nearby. Uses the Street View Static API.' },
       savedPlaceNearMeters: { label: 'Offer saved places within (m)', help: 'Home or Work this close to the fix is suggested first. 0 = never.' },
       locationMode: {
         label: 'Delivery location',

@@ -6,6 +6,9 @@
          location: riders share theirs from the separate Room Of Jeans Rider app (apps/rider). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Maps §2: nearby Wi-Fi access points for the Geolocation API fallback indoors (wifi_scan; read once at checkout). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- In-app calls (M7): microphone, audio routing, and the full-screen incoming-call screen. -->

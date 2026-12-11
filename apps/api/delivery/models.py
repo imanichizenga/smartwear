@@ -128,6 +128,8 @@ class DeliveryJob(UUIDModel):
     pin_attempts = models.PositiveSmallIntegerField(default=0)
     pickup_photo = models.ForeignKey("media.Media", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     proof_photo = models.ForeignKey("media.Media", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Where the rider was when they completed the delivery (their fix, or their last ping ≤ 2 min old).
+    handover_location = gis.PointField(geography=True, srid=4326, null=True, blank=True)
     manual_assigned_by = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     class Meta:
@@ -160,6 +162,7 @@ class RiderLocationPing(models.Model):
     speed_mps = models.FloatField(null=True, blank=True)
     accuracy_m = models.FloatField(null=True, blank=True)
     battery = models.FloatField(null=True, blank=True)
+    mocked = models.BooleanField(default=False)  # Android reported a mock-location provider
     recorded_at = models.DateTimeField(db_index=True)
 
     class Meta:

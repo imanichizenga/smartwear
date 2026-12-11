@@ -87,6 +87,12 @@ class MapsGoogle(BaseModel):
     autocompleteRadiusMeters: int = Field(30000, ge=1000, le=50000)
     routesTravelMode: Literal["TWO_WHEELER", "DRIVE", "BICYCLE", "WALK"] = "TWO_WHEELER"
     routeCacheSeconds: int = Field(60, ge=10, le=600)
+    # Landmarks and areas on reverse geocoding ("Near Shoppers Plaza"), pre-filling the landmark note. Experimental
+    # outside India per Google (docs/MAPS.md); empty results are normal in sparse areas.
+    addressDescriptors: bool = True
+    # Digital signature secret for the Static Maps / Street View Static APIs (Google Cloud → Keys & Credentials →
+    # URL signing secret). Optional; when set, every static image request is signed (needed above 25k/day).
+    urlSigningSecret: str = ""
     # Empty = the brand's minimal silver / dark styles (core/map_styles.json, exported from
     # packages/shared/src/mapStyles.ts) so native maps never fall back to Google's default look.
     mapStyleLight: list[dict[str, Any]] = Field(default_factory=lambda: _default_map_style("light"))
@@ -338,9 +344,20 @@ class Checkout(BaseModel):
     # the drag-the-map "confirm pin" sheet with an accuracy ring. Detection refines until the target accuracy or
     # the timeout. A saved place (Home/Work) this close to the fix is offered first.
     autoConfirmAccuracyMeters: int = Field(50, ge=5, le=500)
-    locateTargetAccuracyMeters: int = Field(30, ge=5, le=200)
-    locateTimeoutSeconds: int = Field(8, ge=2, le=30)
+    locateTargetAccuracyMeters: int = Field(15, ge=5, le=200)
+    locateTimeoutSeconds: int = Field(10, ge=2, le=30)
     savedPlaceNearMeters: int = Field(150, ge=0, le=2000)
+    # Maps §2 confidence (apps/LocationRefiner): "high" = a precise, unmocked fix at this accuracy or better, backed
+    # by at least `highConfidenceMinSamples` agreeing GPS fixes. High (or medium within autoConfirmAccuracyMeters)
+    # confirms on its own; approximate permission, mocked fixes and Wi-Fi/cell estimates never do.
+    highConfidenceAccuracyMeters: int = Field(15, ge=3, le=100)
+    highConfidenceMinSamples: int = Field(2, ge=1, le=10)
+    # Fixes older than this are ignored by the refiner (a cached fix from across town must not confirm an address).
+    maxFixAgeSeconds: int = Field(10, ge=2, le=120)
+    # Android, indoors / weak GPS: estimate from nearby Wi-Fi access points (Geolocation API) to centre the pin map.
+    geolocationFallback: bool = True
+    # "Is this your place?" — Street View thumbnail of the pin in the confirm-pin sheet when imagery exists.
+    streetViewPreview: bool = True
 
 
 class PricingWholesale(BaseModel):
@@ -753,7 +770,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "storage.s3": ["accessKeyId", "secretAccessKey"],
     "sms.beem": ["apiKey", "secretKey"],
     "auth": ["jwtSecret"],
-    "maps.google": ["serverApiKey"],
+    "maps.google": ["serverApiKey", "urlSigningSecret"],
     "push": ["fcmServiceAccountJson", "apnsKeyP8"],
     "payments": ["snippeApiKey", "snippeWebhookSecret", "beemCheckoutApiKey", "beemCheckoutSecretKey", "beemCheckoutCallbackSecret"],
     "media": ["backgroundCleanup.apiKey"],
@@ -768,7 +785,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "branding": ["brandVersion", "brandIntroMediaId", "brandLoaderMediaId", "brandLogoMediaId", "storeName", "tagline", "taglineSw", "supportPhone", "supportEmail", "supportWhatsApp", "accentLight", "accentDark", "logoMediaId", "welcomeVideoMediaId", "welcomeImageMediaId", "appDownloadLink"],
     "features": "*",
-    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry", "autoConfirmAccuracyMeters", "locateTargetAccuracyMeters", "locateTimeoutSeconds", "savedPlaceNearMeters"],
+    "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry", "autoConfirmAccuracyMeters", "locateTargetAccuracyMeters", "locateTimeoutSeconds", "savedPlaceNearMeters", "highConfidenceAccuracyMeters", "highConfidenceMinSamples", "maxFixAgeSeconds", "geolocationFallback", "streetViewPreview"],
     "localization": "*",
     "auth": ["googleWebClientId", "googleIosClientId", "googleAndroidClientId", "otpLength", "otpResendCooldownSeconds", "requirePhoneForCheckout", "defaultCountry", "defaultDialCode"],
     "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider"],

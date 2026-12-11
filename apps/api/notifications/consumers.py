@@ -199,6 +199,6 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
 
         try:
             r = Rider.objects.get(user=self.principal.user)
-            return update_location(r, lat=float(c["lat"]), lng=float(c["lng"]), heading=c.get("heading"), speed=c.get("speed"), accuracy=c.get("accuracy"), battery=c.get("battery"))
+            return update_location(r, lat=float(c["lat"]), lng=float(c["lng"]), heading=c.get("heading"), speed=c.get("speed"), accuracy=c.get("accuracy"), battery=c.get("battery"), mocked=c.get("mocked") is True)
         except (ApiError, KeyError, ValueError, TypeError) as e:
             return {"ok": False, "error": getattr(e, "message", str(e))}
