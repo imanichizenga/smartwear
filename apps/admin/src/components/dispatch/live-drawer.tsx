@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUpRight, BatteryLow, BatteryMedium, Bike, CheckCircle2, Crosshair, Gauge, MapPin, Phone, Printer, Star, Wand2, X, XCircle } from 'lucide-react';
+import { CallButtons } from '@/components/calls/call-provider';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
@@ -316,9 +317,7 @@ function ClientTab({ d }: { d: LiveJobDetail }) {
         {c.phone ? (
           <div className="flex items-center justify-between gap-3">
             <span className="font-semibold tabular">{c.phone}</span>
-            <a href={`tel:${c.phone}`} className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ink px-3 text-[13px] font-semibold text-on-ink hover:bg-ink/88">
-              <Phone className="size-4" strokeWidth={1.5} /> Phone call
-            </a>
+            <CallButtons orderId={d.order.id} to="customer" name={c.name} phone={c.phone} />
           </div>
         ) : (
           <p className="text-[13px] text-muted">No phone on this order.</p>
@@ -345,13 +344,13 @@ function ClientTab({ d }: { d: LiveJobDetail }) {
 function RiderTab({ d, following, onFollow }: { d: LiveJobDetail; following: boolean; onFollow: (riderId: string | null) => void }) {
   const r = d.rider;
   if (!r) return <p className="px-5 py-6 text-[13px] text-muted">No rider yet — assign one from the Order tab.</p>;
-  return <RiderDetail r={r} following={following} onFollow={onFollow} />;
+  return <RiderDetail r={r} following={following} onFollow={onFollow} orderId={d.order.id} />;
 }
 
 type RiderDetailData = RiderAdmin & Partial<Pick<NonNullable<LiveJobDetail['rider']>, 'speedMps' | 'battery' | 'lastSeenAt' | 'today'>>;
 
 /** Also used for a rider opened from the map with no job (Live Operations → rider pin). */
-export function RiderDetail({ r, following, onFollow }: { r: RiderDetailData; following: boolean; onFollow: (riderId: string | null) => void }) {
+export function RiderDetail({ r, following, onFollow, orderId }: { r: RiderDetailData; following: boolean; onFollow: (riderId: string | null) => void; orderId?: string }) {
   const battery = r.battery ?? r.location?.battery ?? null;
   const speed = r.speedMps ?? r.location?.speed ?? null;
   const seen = r.lastSeenAt ?? r.location?.at ?? null;
@@ -377,7 +376,11 @@ export function RiderDetail({ r, following, onFollow }: { r: RiderDetailData; fo
         />
       </div>
       <div className="flex flex-wrap items-center gap-2 px-5 py-4">
-        <a href={`tel:${r.phone}`} className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ink px-3 text-[13px] font-semibold text-on-ink hover:bg-ink/88"><Phone className="size-4" strokeWidth={1.5} /> Phone call</a>
+        {orderId ? (
+          <CallButtons orderId={orderId} to="rider" name={r.name} phone={r.phone} />
+        ) : (
+          <a href={`tel:${r.phone}`} className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ink px-3 text-[13px] font-semibold text-on-ink hover:bg-ink/88"><Phone className="size-4" strokeWidth={1.5} /> Phone call</a>
+        )}
         {r.location && (
           <Button size="sm" variant={following ? 'primary' : 'secondary'} icon={<Crosshair strokeWidth={1.5} />} onClick={() => onFollow(following ? null : r.id)} aria-pressed={following}>
             {following ? 'Following' : 'Follow'}

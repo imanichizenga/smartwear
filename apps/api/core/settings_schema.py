@@ -128,6 +128,22 @@ class Push(BaseModel):
         return data
 
 
+class Calls(BaseModel):
+    """In-app voice calls between the customer, the rider and staff (M7). `disabled` (the default until configured):
+    every call button opens the phone's dialer. `livekit`: the server mints short-lived room tokens per order call;
+    the apps and the browser join over WebRTC. `agora` is reserved (not implemented: Test connection says so)."""
+
+    provider: Literal["disabled", "livekit", "agora"] = "disabled"
+    # wss://<project>.livekit.cloud (or a self-hosted server); the server API uses the same host over https.
+    apiUrl: str = ""
+    apiKey: str = ""
+    apiSecret: str = ""
+    # Region / TURN hint shown to clients (e.g. "eu-central"); LiveKit Cloud picks the edge itself.
+    regionHint: str = ""
+    ringTimeoutSeconds: int = Field(30, ge=10, le=90)
+    tokenTtlMinutes: int = Field(30, ge=5, le=240)
+
+
 class RiderApp(BaseModel):
     """The Room Of Jeans Rider app (separate store listing). Links power the "Get the Rider app" pages in the shopping
     app and on the web; minVersion forces an update screen in older rider builds."""
@@ -602,6 +618,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "push": Push,
     "payments": Payments,
     "riderApp": RiderApp,
+    "calls": Calls,
     "delivery.pricing": DeliveryPricing,
     "delivery.dispatch": DeliveryDispatch,
     "checkout": Checkout,
@@ -632,6 +649,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "social.instagram": ["accessToken"],
     "social.whatsapp": ["accessToken"],
     "social.facebook": ["accessToken"],
+    "calls": ["apiSecret"],
 }
 
 PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
@@ -647,6 +665,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "payments": ["cashOnDeliveryEnabled", "cashOnDeliveryMaxAmount", "mobileMoneyProvider", "cardProvider"],
     "loyalty": "*",
     "riderApp": "*",
+    "calls": ["provider", "regionHint", "ringTimeoutSeconds"],
     "search": ["trending"],
     "social.instagram": ["enabled", "username", "showSourceLink"],
     "social.whatsapp": ["enabled"],
@@ -670,6 +689,7 @@ INTEGRATIONS = [
     IntegrationMeta(group="auth", title="Google Sign-In", description="Client IDs used to verify Google ID tokens from the mobile app.", consoleUrl="https://console.cloud.google.com/apis/credentials", docsUrl="https://developers.google.com/identity", requiredFields=["googleWebClientId"]),
     IntegrationMeta(group="maps.google", title="Google Maps Platform", description="Places Autocomplete (New), Geocoding and Routes — all proxied by the API.", consoleUrl="https://console.cloud.google.com/google/maps-apis", docsUrl="https://developers.google.com/maps/documentation", requiredFields=["serverApiKey"]),
     IntegrationMeta(group="push", title="Push notifications", description="Firebase Cloud Messaging for both apps (Android + iPhone). Sandbox until Test connection passes.", consoleUrl="https://console.firebase.google.com/", docsUrl="https://firebase.google.com/docs/cloud-messaging/send/v1-api", requiredFields=["provider"]),
+    IntegrationMeta(group="calls", title="In-app calls", description="Voice calls between customer, rider and Room Of Jeans (LiveKit). Disabled → every call button opens the phone's dialer.", consoleUrl="https://cloud.livekit.io/", docsUrl="https://docs.livekit.io/frontends/reference/tokens-grants/", requiredFields=["apiUrl", "apiKey", "apiSecret"]),
     IntegrationMeta(group="payments", title="Payments", description="Cash on delivery and mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halotel) via Snippe.", consoleUrl="https://snippe.sh/dashboard/payments/transactions", docsUrl="https://docs.snippe.sh/docs/2026-01-25/payments", requiredFields=[]),
     IntegrationMeta(group="meta", title="Meta App", description="One app for Instagram, Facebook and WhatsApp: App ID, App secret (signs webhooks) and the webhook verify token.", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://business.facebook.com/settings", requiredFields=["appId", "appSecret"]),
     IntegrationMeta(group="social.instagram", title="Instagram", description="Posts → the Home posts rail (pink–orange frame), Reels → Discover, Stories → the Stories row (red ring).", consoleUrl="https://developers.facebook.com/apps", docsUrl="https://developers.facebook.com/docs/instagram-platform", requiredFields=["igUserId", "accessToken"]),

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/app_providers.dart';
+import 'package:roj_flutter/core/calls.dart';
 import 'package:roj_flutter/core/push.dart';
 
 import 'app.dart';
@@ -24,6 +25,7 @@ const riderChannels = [
   ),
   AndroidNotificationChannel('job_updates', 'Job updates', description: 'Changes to your deliveries', importance: Importance.high),
   AndroidNotificationChannel('chat', 'Chat', description: 'Messages from customers', importance: Importance.high),
+  PushService.callsChannel,
 ];
 
 /// Overrides that make the shared code behave as the Rider app: sessions, push tokens and sign-in are rider-scoped.
@@ -32,6 +34,7 @@ List<Override> riderOverrides(SharedPreferences prefs, {TokenStore? tokens}) => 
   tokenStoreProvider.overrideWithValue(tokens ?? TokenStore(backup: PrefsKv(prefs))),
   appKindProvider.overrideWithValue('rider'),
   pushChannelsProvider.overrideWithValue(riderChannels),
+  callRoleProvider.overrideWithValue('rider'),
 ];
 
 Future<void> main() async {

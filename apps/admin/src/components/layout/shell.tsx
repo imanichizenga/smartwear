@@ -11,9 +11,10 @@ import { LoaderA } from '@/components/brand/LoaderA';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { CallProvider } from '@/components/calls/call-provider';
 import { AdminProvider, type AdminMe } from '@/lib/admin-context';
 import { cn } from '@/lib/cn';
-import { navFor, type NavGroup } from '@/lib/nav';
+import { can, navFor, type NavGroup } from '@/lib/nav';
 import { RouteProgress } from '@/lib/nav-progress';
 import { applyTheme, type ThemePref } from '@/lib/theme';
 
@@ -222,6 +223,7 @@ export function Shell({ admin, theme, sidebarCollapsed, children }: { admin: Adm
   };
   return (
     <AdminProvider admin={admin}>
+    <CallScope can={can(admin.permissions, 'dispatch.view') || can(admin.permissions, 'support.chat')}>
       <RouteProgress />
       <div className="flex min-h-dvh">
         <aside className={cn('sticky top-0 hidden h-dvh shrink-0 border-r border-hairline bg-surface transition-[width] duration-200 ease-atelier lg:block', collapsed ? 'w-[72px]' : 'w-64')}>
@@ -255,6 +257,12 @@ export function Shell({ admin, theme, sidebarCollapsed, children }: { admin: Adm
         </div>
       </div>
       <CommandPalette groups={groups} open={cmd} setOpen={setCmd} />
+    </CallScope>
     </AdminProvider>
   );
+}
+
+/** Staff who handle orders (dispatch or support) can take and place in-app calls (M7). */
+function CallScope({ can, children }: { can: boolean; children: ReactNode }) {
+  return can ? <CallProvider>{children}</CallProvider> : <>{children}</>;
 }

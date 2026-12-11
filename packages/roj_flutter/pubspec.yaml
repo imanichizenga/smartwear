@@ -26,6 +26,9 @@ dependencies:
   flutter_local_notifications: ^19.5.0
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  url_launcher: ^6.3.3
+  livekit_client: ^2.15.0
+  flutter_callkit_incoming: ^3.1.6
 
 dev_dependencies:
   flutter_test:

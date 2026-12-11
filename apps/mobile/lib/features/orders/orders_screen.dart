@@ -79,8 +79,8 @@ class _OrderCard extends ConsumerWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Text(o.str('number'), style: context.type.titleS),
-                  const Spacer(),
+                  Expanded(child: Text(o.str('number'), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: SwSpace.s2),
                   Text(formatMoney(o.integer('total'), o.str('currency', 'TZS')), style: context.type.priceS),
                 ]),
                 const SizedBox(height: SwSpace.s1),
@@ -92,8 +92,8 @@ class _OrderCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: SwSpace.s2),
                 Row(children: [
-                  SwChip(o.str('statusLabel', o.str('status')), tone: orderTone(o.str('status'))),
-                  const Spacer(),
+                  // The chip gives way (ellipsis) at large text sizes and in Swahili instead of overflowing.
+                  Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: SwChip(o.str('statusLabel', o.str('status')), tone: orderTone(o.str('status'))))),
                   SwIconButton(icon: Ic.messageCircle, size: 40, semanticLabel: s('support.askAboutOrder'), onPressed: () => openSupportChat(context, ref, o.str('id'))),
                   if (live)
                     Row(children: [Text(s('orders.track'), style: context.type.titleS), const SizedBox(width: 2), Icon(Ic.chevronRight, size: 16, color: c.ink)])

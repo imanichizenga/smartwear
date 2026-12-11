@@ -70,6 +70,8 @@
 	<string>$(MAPS_API_KEY)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>SmartWear uses your location to deliver to your door and show your rider on the map.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Talk to your rider or Room Of Jeans in an in-app call about an order.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo for your profile, a review, or proof of delivery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -77,6 +79,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>audio</string>
+		<string>voip</string>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

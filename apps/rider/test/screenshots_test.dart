@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/app_providers.dart';
+import 'package:roj_flutter/core/calls.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/ui/splash.dart';
@@ -124,7 +125,37 @@ final shots = <Shot>[
   const Shot('22-delivered', '/delivered'),
   const Shot('23-profile', '/profile'),
   const Shot('24-chat', '/chat/t-1?title=Neema'),
+  // M7 — calls in the Rider app: the customer / Room Of Jeans ringing (from a real socket event), a live call, and
+  // the "Call in app / Phone call" choice from the order card when in-app calls are on.
+  Shot('25-call-incoming', '/jobs/${_onRoute['id']}', snap: 0, after: (t, h) => _ring(t, h, 'customer', 'Neema')),
+  Shot('26-call-incoming-staff', '/jobs/${_onRoute['id']}', snap: 0, after: (t, h) => _ring(t, h, 'staff', 'Amina · Room Of Jeans')),
+  Shot(
+    '27-call-active',
+    '/jobs/${_onRoute['id']}',
+    snap: 0,
+    after: (t, h) async {
+      h.container.read(callControllerProvider.notifier).debugShow(CallState(phase: CallPhase.active, id: 'c-1', orderNumber: 'RJ-1042', otherRole: 'customer', otherName: 'Neema', phone: '+255713000999', speaker: true, acceptedAt: DateTime.now().subtract(const Duration(seconds: 47))));
+      await settle(t, rounds: 4);
+    },
+  ),
+  Shot(
+    '28-call-options',
+    '/jobs/${_onRoute['id']}',
+    snap: 1,
+    overrides: {
+      '/config/public': () => {...fx('config'), 'calls': {'provider': 'livekit', 'ringTimeoutSeconds': 30}},
+    },
+    after: (t, h) async {
+      await t.tap(find.bySemanticsLabel('Call customer').first);
+      await settle(t, rounds: 6);
+    },
+  ),
 ];
+
+Future<void> _ring(WidgetTester t, Harness h, String from, String name) async {
+  h.rt.serverSends({'type': 'call.ringing', 'callId': 'c-$from', 'orderId': 'o-1', 'orderNumber': 'RJ-1042', 'to': 'rider', 'from': {'role': from, 'name': name}});
+  await settle(t, rounds: 4);
+}
 
 void main() {
   setUpAll(loadFonts);

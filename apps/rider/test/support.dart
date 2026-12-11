@@ -60,6 +60,8 @@ class FixtureApi extends Api {
     return switch (path) {
           '/rider/app-state' => {'ok': true, 'updateRequired': false},
           '/chat/threads' => {'id': 't-1'},
+          // Calls are disabled in the fixture config: the server logs a native call and hands back the number.
+          '/calls' => {'id': 'c-1', 'mode': 'native', 'status': 'native', 'tel': '+255713000999', 'other': {'role': 'customer', 'phone': '+255713000999'}},
           _ => <String, dynamic>{},
         }
         as T;

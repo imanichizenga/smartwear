@@ -451,3 +451,13 @@ html { overscroll-behavior-y: none; }
 .sw-osm .leaflet-container, .sw-osm.leaflet-container { background: var(--sw-canvas); font: inherit; }
 .sw-osm .leaflet-control-attribution { background: color-mix(in srgb, var(--sw-surface) 80%, transparent); color: var(--sw-muted, #6b6b6b); font-size: 10px; border-radius: 6px 0 0 0; }
 .sw-osm .leaflet-control-attribution a { color: inherit; }
+
+/* M7 — gold rings pulsing out from the caller's avatar while a call rings; two still rings under Reduce Motion. */
+@keyframes sw-call-ring { 0% { transform: scale(0.55); opacity: 0.55; } 100% { transform: scale(1); opacity: 0; } }
+.sw-call-ring { animation: sw-call-ring 2.2s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sw-call-ring { animation: none; opacity: 0.3; }
+  .sw-call-ring:nth-child(1) { transform: scale(0.65); }
+  .sw-call-ring:nth-child(2) { transform: scale(0.92); opacity: 0.18; }
+  .sw-call-ring:nth-child(3) { display: none; }
+}

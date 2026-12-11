@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartwear/app.dart';
 import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/calls.dart';
+import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
 import 'package:smartwear/state/providers.dart';
@@ -221,6 +223,17 @@ final shots = <Shot>[
   const Shot('34-search-results-grid', '/search', prefs: {'sw.searchView': 'grid'}, after: _submitDress),
   const Shot('35-search-small', '/search', width: 360, height: 780, textScale: 1.3, prefs: _recent),
   const Shot('40-category-women', '/c/women?title=Women'),
+  // M7 — in-app calls (customer side): the rider ringing, a live call (muted), a failed call offering the phone call,
+  // and the "Call in app / Phone call" choice. 390 / 360, text 1.0 / 1.3.
+  for (final w in const [360.0, 390.0])
+    for (final ts in const [1.0, 1.3]) ...[
+      Shot('ca-${w.round()}-${(ts * 10).round()}-1-incoming', '/orders', width: w, height: w == 390 ? 844 : 780, textScale: ts, after: _callIncoming),
+      Shot('ca-${w.round()}-${(ts * 10).round()}-2-active', '/orders', width: w, height: w == 390 ? 844 : 780, textScale: ts, after: _callActive),
+    ],
+  const Shot('ca-390-10-3-failed', '/orders', after: _callFailed),
+  const Shot('ca-390-10-4-staff', '/orders', after: _callStaff),
+  const Shot('ca-390-10-5-incoming-sw', '/orders', locale: 'sw', after: _callIncoming),
+  Shot('ca-390-10-6-options', '/orders', overrides: {'/config/public': () => {..._fx('config'), 'calls': {'provider': 'livekit', 'ringTimeoutSeconds': 30}}}, after: _callOptions),
   // M6 — the order's 3-party chat (customer view): role labels, trip events, a pin, quick replies.
   for (final w in const [360.0, 390.0])
     for (final ts in const [1.0, 1.3]) Shot('ch-${w.round()}-${(ts * 10).round()}-order-chat', '/chat/t-1?title=Juma', width: w, height: w == 390 ? 844 : 780, textScale: ts),
@@ -277,6 +290,35 @@ Future<void> _openWomen(WidgetTester t) async {
 
 Future<void> _openIgStory(WidgetTester t) async {
   await t.tap(find.bySemanticsLabel(RegExp('Story from @roomofjeans')).first, warnIfMissed: false);
+  await _settle(t, rounds: 4);
+}
+
+CallController _calls(WidgetTester t) => ProviderScope.containerOf(t.element(find.byType(CallHost))).read(callControllerProvider.notifier);
+
+Future<void> _callIncoming(WidgetTester t) async {
+  _calls(t).debugShow(const CallState(phase: CallPhase.incoming, id: 'c-1', orderNumber: 'RJ-1042', otherRole: 'rider', otherName: 'Juma'));
+  await _settle(t, rounds: 4);
+}
+
+Future<void> _callActive(WidgetTester t) async {
+  _calls(t).debugShow(CallState(phase: CallPhase.active, id: 'c-1', orderNumber: 'RJ-1042', otherRole: 'rider', otherName: 'Juma', phone: '+255712000111', muted: true, acceptedAt: DateTime.now().subtract(const Duration(seconds: 83))));
+  await _settle(t, rounds: 4);
+}
+
+Future<void> _callFailed(WidgetTester t) async {
+  _calls(t).debugShow(const CallState(phase: CallPhase.ended, id: 'c-1', orderNumber: 'RJ-1042', otherRole: 'rider', otherName: 'Juma', phone: '+255712000111', outcome: 'failed'));
+  await _settle(t, rounds: 4);
+}
+
+Future<void> _callStaff(WidgetTester t) async {
+  _calls(t).debugShow(const CallState(phase: CallPhase.outgoing, id: 'c-1', orderNumber: 'RJ-1042', otherRole: 'staff', otherName: 'Amina · Room Of Jeans', ringing: true));
+  await _settle(t, rounds: 4);
+}
+
+Future<void> _callOptions(WidgetTester t) async {
+  final ref = t.element(find.byType(CallHost)) as WidgetRef;
+  final ctx = t.state<NavigatorState>(find.byType(Navigator).first).context;
+  showCallOptions(ctx, ref, orderId: 'o-1', to: 'rider', name: 'Juma', phone: '+255712000111').ignore();
   await _settle(t, rounds: 4);
 }
 

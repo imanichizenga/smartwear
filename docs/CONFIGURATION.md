@@ -127,6 +127,37 @@ The control room (`/dispatch`, permission `dispatch.view`; assigning and admin s
   messages (`409 thread_read_only`). The rider sees the customer's phone only while the job is active.
 - Support conversations are unchanged.
 
+## In-app calls — LiveKit (Settings → In-app calls, M7)
+
+Calls are **Disabled** by default: every call button (rider's arrival banner and order card, the customer's tracking
+card, the web tracking page, the Live Operations drawer) opens the phone's dialer, and the call is still logged on
+the order timeline ("Phone call · Rider → Customer").
+
+To switch on in-app voice calls:
+
+1. Create a project on [LiveKit Cloud](https://cloud.livekit.io/) (or run a self-hosted LiveKit server).
+2. Settings → Keys → create an API key. Paste the project **WebSocket URL** (`wss://….livekit.cloud`), the **API key**
+   and the **API secret** (stored encrypted) into Settings → In-app calls, choose **LiveKit**, save.
+3. Press **Test connection**: it creates a room through LiveKit's RoomService API and deletes it again. A refused key
+   or secret, or an unreachable URL, is explained in one sentence.
+
+How it works: `POST /v1/calls {orderId, to}` checks that the caller and the callee are both on the **active** order
+(the customer, the job's current rider, staff with dispatch or support access), then mints a short-lived LiveKit
+token (`tokenTtlMinutes`, default 30) for an opaque room and identity — no names or phone numbers reach LiveKit.
+Ringing, accepted, declined, ended and missed travel on the realtime socket; a high-priority push wakes a phone that
+isn't connected. An unanswered call becomes **missed** after `ringTimeoutSeconds` (30). If the in-app call can't
+connect, the screen offers **Use a phone call instead** in one tap.
+
+Devices:
+- **Android** — a ringing call arrives as a *data-only* FCM message, so the app's background handler raises the
+  full-screen incoming-call screen (ConnectionService, through `flutter_callkit_incoming`). Both apps declare
+  `RECORD_AUDIO`, `USE_FULL_SCREEN_INTENT` and the phone-call foreground service.
+- **iPhone** — the ringing push is a time-sensitive alert; CallKit shows the call while the app runs. For a native
+  incoming-call screen while the app is killed, add a **VoIP Services certificate** (PushKit) — not required for
+  launch. Both apps have `NSMicrophoneUsageDescription` and the `audio` + `voip` background modes.
+- **Browser** (admin, web) — the panel asks for the microphone on the first call. Staff hear calls to
+  "Room Of Jeans" when they have the admin open (the assigned staff member, or everyone on dispatch).
+
 ## Order numbers (Settings → Orders)
 
 `commerce.orderNumberPrefix` (default `RJ`, 1–6 capital letters) prefixes **new** order numbers: `RJ-7K3M-Q9`. Orders placed before a change keep their number. Numbers are unique without the prefix, so admin order search, payments search and the support inbox find an order by its code with either prefix (`SW-7K3M-Q9`, `RJ-7K3M-Q9` or `7K3M-Q9`). Payment references follow the order's own prefix unless **Payments → Reference prefix** is set; references already issued are stored and keep resolving.

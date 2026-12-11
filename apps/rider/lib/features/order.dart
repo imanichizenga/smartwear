@@ -16,6 +16,8 @@ import 'package:roj_flutter/core/money.dart';
 import 'package:roj_flutter/core/upload.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/core/calls.dart';
+import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 
@@ -425,7 +427,9 @@ class _Sheet extends ConsumerWidget {
                   icon: Ic.phone,
                   semanticLabel: toStore ? s('rapp.store') : s('rider.callCustomer'),
                   filled: true,
-                  onPressed: () => dial(toStore ? store.strN('phone') : person?.strN('phone')),
+                  onPressed: () => toStore
+                      ? dial(store.strN('phone'))
+                      : showCallOptions(context, ref, orderId: j.str('orderId'), to: 'customer', name: person?.str('name') ?? '', phone: person?.strN('phone')),
                 ),
                 if (!toStore) ...[
                   const SizedBox(width: SwSpace.s2),
@@ -1044,6 +1048,19 @@ class _SlideToStartState extends State<SlideToStart> with SingleTickerProviderSt
 /// haptic and the assignment sound — until dismissed or the delivery is completed.
 class ArrivalBanner extends ConsumerWidget {
   const ArrivalBanner({super.key});
+
+  /// "Call" rings the customer in the app (straight to the dialer when in-app calls are off or fail);
+  /// "Phone call" opens the dialer. Both are logged on the order timeline (M7).
+  static Future<void> _call(BuildContext context, WidgetRef ref, Json job, {required bool native}) async {
+    final person = job.obj('customer');
+    final phone = person?.strN('phone');
+    try {
+      await ref.read(callControllerProvider.notifier).start(orderId: job.str('orderId'), to: 'customer', name: person?.str('name') ?? '', phone: phone, native: native);
+    } on ApiException {
+      await dial(phone); // the server refused (job just ended…): the number we hold still works
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.s;
@@ -1108,8 +1125,8 @@ class ArrivalBanner extends ConsumerWidget {
                       spacing: SwSpace.s2,
                       runSpacing: SwSpace.s2,
                       children: [
-                        _BannerAction(key: const ValueKey('arrival-call'), icon: Ic.phone, label: s('rapp.call'), gold: true, onTap: () => dial(phone)),
-                        _BannerAction(key: const ValueKey('arrival-phone'), icon: Ic.smartphone, label: s('rapp.phoneCall'), onTap: () => dial(phone)),
+                        _BannerAction(key: const ValueKey('arrival-call'), icon: Ic.phone, label: s('rapp.call'), gold: true, onTap: () => _call(context, ref, job, native: false)),
+                        _BannerAction(key: const ValueKey('arrival-phone'), icon: Ic.smartphone, label: s('rapp.phoneCall'), onTap: () => _call(context, ref, job, native: true)),
                         _BannerAction(
                           key: const ValueKey('arrival-chat'),
                           icon: Ic.messageCircle,

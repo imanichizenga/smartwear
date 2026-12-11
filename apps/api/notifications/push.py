@@ -45,7 +45,15 @@ def _fcm_message(t: PushToken, title: str, body: str, data: dict, channel: str, 
     if image:
         android["notification"]["image"] = image
     apns = {"headers": {"apns-priority": "10" if priority == "high" else "5"}, "payload": {"aps": {"sound": "default", "mutable-content": 1}}, **({"fcm_options": {"image": image}} if image else {})}
-    return {"message": {"token": t.token, "notification": note, "data": {k: v if isinstance(v, str) else json.dumps(v) for k, v in data.items()}, "android": android, "apns": apns}}
+    flat = {k: v if isinstance(v, str) else json.dumps(v) for k, v in data.items()}
+    if data.get("type") == "call.ringing":
+        # A ringing call (M7): data-only on Android so the app's background handler can raise the full-screen
+        # incoming-call UI (ConnectionService); iOS gets the alert through APNs (a VoIP/PushKit push needs a VoIP
+        # certificate — see docs/CONFIGURATION.md).
+        apns["payload"]["aps"]["alert"] = {"title": title, "body": body}
+        apns["payload"]["aps"]["interruption-level"] = "time-sensitive"
+        return {"message": {"token": t.token, "data": flat, "android": {"priority": "HIGH", "ttl": "30s"}, "apns": apns}}
+    return {"message": {"token": t.token, "notification": note, "data": flat, "android": android, "apns": apns}}
 
 
 def _fcm(tokens: list[PushToken], title: str, body: str, data: dict, channel: str, image: str | None = None, priority: str = "high") -> dict[str, Any]:

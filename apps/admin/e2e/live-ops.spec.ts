@@ -62,7 +62,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     await drawer.getByRole('tab', { name: 'Client' }).click();
     await expect(drawer.getByText('Drop-off')).toBeVisible();
-    await expect(drawer.getByRole('link', { name: /Phone call/ })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: /Phone call/ })).toBeVisible();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${shots}/liveops-drawer-client-1440-${theme}.png` });
 

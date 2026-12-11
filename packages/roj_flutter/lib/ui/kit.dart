@@ -49,7 +49,7 @@ class SwChip extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(SwRadius.xs)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: SwSpace.s1)],
-        Text(caps(label), style: context.type.labelS.copyWith(color: fg, height: 1)),
+        Flexible(child: Text(caps(label), style: context.type.labelS.copyWith(color: fg, height: 1), maxLines: 1, overflow: TextOverflow.ellipsis)),
       ]),
     );
   }

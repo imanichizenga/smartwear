@@ -71,6 +71,8 @@
 	<string>Room Of Jeans Rider uses your location to guide you to the store and the customer, and to show the customer where their order is.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>While you are online or on a delivery, Room Of Jeans Rider shares your location — even when the app is in the background — so the store and the customer can follow the delivery. It stops when you go offline.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Talk to your customer or Room Of Jeans in an in-app call about an order.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of the order at pickup or as proof of delivery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -79,6 +81,8 @@
 	<array>
 		<string>location</string>
 		<string>remote-notification</string>
+		<string>audio</string>
+		<string>voip</string>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

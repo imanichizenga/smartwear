@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/brand/brand.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/app_providers.dart';
@@ -55,7 +56,7 @@ class RiderApp extends ConsumerWidget {
           child: BrandScope(
             brand: brand,
             child: SkeletonScope(
-              child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner()]),
+              child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
             ),
           ),
         );

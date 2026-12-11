@@ -290,10 +290,24 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+const PARTY: Record<string, string> = { customer: 'Customer', rider: 'Rider', staff: 'Room Of Jeans' };
+
+/** M7 call log: "In-app call · Rider → Customer · 1:42", "Phone call · …", "Missed call · …". */
+export function callLabel(d: Record<string, unknown>) {
+  const who = `${PARTY[String(d.from)] ?? d.from} → ${PARTY[String(d.to)] ?? d.to}`;
+  const secs = Number(d.seconds ?? 0);
+  if (d.mode === 'native') return `Phone call · ${who}`;
+  if (d.status === 'missed') return `Missed call · ${who}`;
+  if (d.status === 'declined') return `Declined call · ${who}`;
+  if (d.status === 'failed') return `In-app call failed · ${who}`;
+  return `In-app call · ${who}${secs ? ` · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : ''}`;
+}
+
 function eventLabel(e: Order['events'][number]) {
   if (e.type === 'status' && e.to) return titleCase(e.to);
   if (e.type === 'note') return 'Note added';
   if (e.type === 'ready') return 'Packed and ready';
+  if (e.type === 'call') return callLabel(e.data);
   return titleCase(e.type.replace(/\./g, ' '));
 }
 

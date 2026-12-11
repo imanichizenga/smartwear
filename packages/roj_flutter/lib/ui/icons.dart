@@ -115,4 +115,8 @@ abstract final class Ic {
   static const IconData pencil = IconData(57849, fontFamily: 'Lucide300');
   static const IconData send = IconData(57682, fontFamily: 'Lucide300');
   static const IconData flame = IconData(57554, fontFamily: 'Lucide300');
+  static const IconData micOff = IconData(57625, fontFamily: 'Lucide300');
+  static const IconData phoneOff = IconData(57656, fontFamily: 'Lucide300');
+  static const IconData phoneIncoming = IconData(57654, fontFamily: 'Lucide300');
+  static const IconData phoneMissed = IconData(57655, fontFamily: 'Lucide300');
 }

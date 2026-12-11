@@ -15,6 +15,7 @@ import '../../state/providers.dart';
 import 'package:roj_flutter/core/realtime.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
+import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 import '../chat/chat_data.dart';
@@ -620,9 +621,14 @@ class _RiderCard extends ConsumerWidget {
       ),
       SwIconButton(icon: Ic.messageCircle, semanticLabel: s('track.chat'), filled: true, onPressed: () => openOrderChat(context, ref, orderId)),
       const SizedBox(width: SwSpace.s2),
-      SwIconButton(icon: Ic.phone, semanticLabel: s('track.call'), filled: true, onPressed: () async {
-        final phone = rider.strN('phone') ?? ref.read(orderProvider(orderId)).value?.obj('store')?.strN('phone');
-        if (phone != null) await launchUrl(Uri.parse('tel:$phone'));
+      SwIconButton(key: const ValueKey('track-call'), icon: Ic.phone, semanticLabel: s('track.call'), filled: true, onPressed: () async {
+        final phone = rider.strN('phone');
+        if (phone == null && rider.strN('name') == null) {
+          final store = ref.read(orderProvider(orderId)).value?.obj('store')?.strN('phone');
+          if (store != null) await launchUrl(Uri.parse('tel:$store'));
+          return;
+        }
+        if (context.mounted) await showCallOptions(context, ref, orderId: orderId, to: 'rider', name: rider.str('name'), phone: phone);
       }),
     ]);
   }

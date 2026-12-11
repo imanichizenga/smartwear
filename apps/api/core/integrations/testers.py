@@ -271,6 +271,8 @@ def configured_state(group: str) -> bool:
         return data["cashOnDeliveryEnabled"] or data["mobileMoneyProvider"] != "none"
     if group == "push":
         return data["provider"] == "sandbox" or bool(data["fcmServiceAccountJson"] or data["apnsKeyP8"])
+    if group == "calls" and data["provider"] == "disabled":
+        return False
     if group in ("social.instagram", "social.whatsapp", "social.facebook") and not data.get("enabled"):
         return False
     return all(bool(data.get(f)) for f in meta.requiredFields)
@@ -414,4 +416,10 @@ def test_facebook(params: dict) -> dict:
     return _result(checks)
 
 
-TESTERS.update({"meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp, "social.facebook": test_facebook})
+def _test_calls(params: dict) -> dict:
+    from notifications.calls import test_calls
+
+    return test_calls(params)
+
+
+TESTERS.update({"calls": _test_calls, "meta": test_meta_app, "social.instagram": test_instagram, "social.whatsapp": test_whatsapp, "social.facebook": test_facebook})

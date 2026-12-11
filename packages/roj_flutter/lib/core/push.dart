@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'calls.dart';
 
 /// Push notifications through Firebase Cloud Messaging (Android + iOS).
 ///
@@ -52,7 +53,12 @@ class PushService {
     AndroidNotificationChannel('orders', 'Orders', description: 'Order confirmations, rider and delivery updates', importance: Importance.high),
     AndroidNotificationChannel('marketing', 'New arrivals & offers', description: 'Drops, new products and offers', importance: Importance.defaultImportance),
     AndroidNotificationChannel('jobs', 'Delivery requests', description: 'New delivery jobs for riders', importance: Importance.max),
+    callsChannel,
   ];
+
+  /// Missed calls and (on iOS) incoming in-app calls (M7). Ringing on Android goes through the full-screen
+  /// incoming-call UI instead (a data-only push → [callPushBackgroundHandler]).
+  static const callsChannel = AndroidNotificationChannel('calls', 'Calls', description: 'Calls about your orders', importance: Importance.max);
 
   static bool get _testing => !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
 
@@ -83,6 +89,7 @@ class PushService {
     final fm = FirebaseMessaging.instance;
     // iOS shows banners itself while the app is open; Android needs the local notification below.
     await fm.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
+    FirebaseMessaging.onBackgroundMessage(callPushBackgroundHandler);
     FirebaseMessaging.onMessage.listen(_onForeground);
     FirebaseMessaging.onMessageOpenedApp.listen((m) => _handleOpen(m.data, 'push'));
     final initial = await fm.getInitialMessage();

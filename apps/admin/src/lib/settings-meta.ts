@@ -169,6 +169,26 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     },
     test: { label: 'Checks the Firebase service account (and APNs key, if set) with Google and Apple without a device. Passing switches Sandbox to Live; your own devices then get a test push.' },
   },
+  calls: {
+    title: 'In-app calls',
+    section: 'Integrations',
+    description: 'Voice calls between the customer, the rider and Room Of Jeans about an active order — free over data or Wi-Fi. Every call button also offers a normal phone call, and when calls are disabled it opens the phone’s dialer straight away. Every call is logged on the order.',
+    layout: [
+      { title: 'Provider', description: 'LiveKit (cloud or self-hosted) carries the audio. Calls stay Disabled until you paste the project URL, API key and secret and Test connection passes.', fields: ['provider'] },
+      { title: 'LiveKit project', description: 'LiveKit Cloud → your project → Settings → Keys: create a key, then paste the WebSocket URL (wss://…livekit.cloud), the key and the secret.', fields: ['apiUrl', 'apiKey', 'apiSecret', 'regionHint'] },
+      { title: 'Ringing', fields: ['ringTimeoutSeconds', 'tokenTtlMinutes'] },
+    ],
+    fields: {
+      provider: { label: 'Calls', options: { disabled: 'Disabled — call buttons open the phone’s dialer', livekit: 'LiveKit — in-app voice calls', agora: 'Agora (not available yet)' } },
+      apiUrl: { label: 'Project URL', placeholder: 'wss://your-project.livekit.cloud' },
+      apiKey: { label: 'API key' },
+      apiSecret: { label: 'API secret' },
+      regionHint: { label: 'Region hint', help: 'Optional. Shown to the apps; LiveKit Cloud picks the nearest edge by itself.', placeholder: 'eu-central' },
+      ringTimeoutSeconds: { label: 'Ring for', suffix: 'seconds before it counts as missed' },
+      tokenTtlMinutes: { label: 'Call tokens last', suffix: 'minutes' },
+    },
+    test: { label: 'Creates a test room on your LiveKit project and deletes it again.' },
+  },
   payments: {
     title: 'Payments',
     section: 'Integrations',

@@ -115,3 +115,34 @@ class PushOutbox(UUIDModel):
 
     class Meta:
         indexes = [models.Index(fields=["-created_at"], name="push_outbox_recent")]
+
+
+class Call(UUIDModel):
+    """An order call (M7): in-app over the calls provider, or a logged native `tel:` call. One row per attempt;
+    the order timeline gets an event when it ends (who, when, how long, in-app or native)."""
+
+    PARTIES = [("customer", "Customer"), ("rider", "Rider"), ("staff", "Staff")]
+    STATUSES = [("ringing", "Ringing"), ("accepted", "Accepted"), ("declined", "Declined"), ("missed", "Missed"), ("ended", "Ended"), ("failed", "Failed"), ("native", "Native")]
+    order = models.ForeignKey("commerce.Order", on_delete=models.CASCADE, related_name="calls")
+    mode = models.CharField(max_length=8, choices=[("in_app", "In-app"), ("native", "Phone call")], default="in_app")
+    provider = models.CharField(max_length=12, blank=True, default="")
+    room = models.CharField(max_length=64, blank=True, default="")
+    status = models.CharField(max_length=10, choices=STATUSES, default="ringing", db_index=True)
+    caller = models.CharField(max_length=8, choices=PARTIES)
+    callee = models.CharField(max_length=8, choices=PARTIES)
+    caller_user = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    caller_admin = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    callee_user = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    callee_admin = models.ForeignKey("accounts.AdminUser", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta:
+        indexes = [models.Index(fields=["order", "-created_at"])]
+
+    @property
+    def seconds(self) -> int:
+        if not self.accepted_at or not self.ended_at:
+            return 0
+        return max(0, int((self.ended_at - self.accepted_at).total_seconds()))

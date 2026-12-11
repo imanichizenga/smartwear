@@ -33,6 +33,8 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
             rid = await self._rider_id()
             if rid:
                 await self._join(f"rider.{rid}")
+        if p.kind == "admin":
+            await self._join(f"admin.{p.admin.id}")  # calls ring this staff member's browser (M7)
         self._typing_at = 0.0
         self._viewing: set[str] = set()
         await self._presence(True)

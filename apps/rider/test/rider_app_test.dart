@@ -187,7 +187,7 @@ void main() {
     await _close(t, h);
   });
 
-  testWidgets('arrival banner on job.arrived; Call opens the dialer (tel:)', (t) async {
+  testWidgets('arrival banner on job.arrived; Call (calls off) opens the dialer (tel:) and logs it', (t) async {
     final id = ((fx('rider_me')['jobs'] as List)[1] as Map)['id'];
     final h = await _open(t, '/jobs/$id');
     h.rt.serverSends({'type': 'job.arrived', 'jobId': id, 'status': 'ARRIVED'});
@@ -196,6 +196,10 @@ void main() {
     await t.tap(find.byKey(const ValueKey('arrival-call')));
     await settle(t, rounds: 2);
     expect(h.launcher.launched, ['tel:+255713000999']);
+    // M7: the call is logged on the order (calls are disabled in this config, so it's a native call).
+    final call = h.api.posts.lastWhere((p) => p.$1 == '/calls').$2 as Map;
+    expect(call['to'], 'customer');
+    expect(call['mode'], 'native');
     await t.tap(find.bySemanticsLabel('Dismiss'));
     await settle(t);
     expect(find.textContaining('Order arrived'), findsNothing);

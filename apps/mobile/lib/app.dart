@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'state/providers.dart';
 import 'package:roj_flutter/core/push.dart';
@@ -51,7 +52,7 @@ class SmartWearApp extends ConsumerWidget {
         // One shared shimmer clock for every skeleton on screen.
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(maxScaleFactor: 1.3)),
-          child: BrandScope(brand: brand, child: SkeletonScope(child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner()]))),
+          child: BrandScope(brand: brand, child: SkeletonScope(child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]))),
         );
       },
     );

@@ -22,6 +22,7 @@ import { useBack } from '@/lib/nav';
 import { realtime, useRealtimeOutage } from '@/lib/realtime';
 import { usePrefs, useSession } from '@/lib/session';
 import { openSupportChat, openOrderChat } from './chat';
+import { showCallOptions, useCallsEnabled } from '@/components/call/call-host';
 
 const ACTIVE = new Set(['PENDING_PAYMENT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'ASSIGNED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED']);
 export const orderTone = (s: string): ChipTone => (s === 'DELIVERED' ? 'success' : s === 'PENDING_PAYMENT' ? 'warning' : s === 'CANCELLED' || s === 'REFUNDED' ? 'neutral' : s === 'FAILED' ? 'danger' : 'ink');
@@ -465,6 +466,7 @@ function RiderCard({ rider, orderId, compact, storePhone }: { rider: Json; order
   const router = useTransitionRouter();
   const v = obj(rider, 'vehicle');
   const phone = strN(rider, 'phone') ?? storePhone;
+  const calls = useCallsEnabled();
   return (
     <div className="flex items-center gap-4">
       <span className="relative shrink-0">
@@ -483,11 +485,17 @@ function RiderCard({ rider, orderId, compact, storePhone }: { rider: Json; order
       </span>
       <SwIconButton icon={Ic.messageCircle} filled label={t('track.chat')} onPress={() => openOrderChat(router, orderId, t)} />
       {phone && (
-        <a href={`tel:${phone}`} aria-label={t('track.call')} className="flex size-11 items-center justify-center">
+        <button
+          type="button"
+          data-testid="track-call"
+          aria-label={t('track.call')}
+          className="flex size-11 items-center justify-center"
+          onClick={() => (strN(rider, 'name') ? void showCallOptions(t, { orderId, to: 'rider', name: str(rider, 'name'), phone: strN(rider, 'phone'), enabled: calls }) : (window.location.href = `tel:${phone}`))}
+        >
           <span className="flex size-9 items-center justify-center rounded-full bg-scrim">
             <Icon icon={Ic.phone} size={20} />
           </span>
-        </a>
+        </button>
       )}
     </div>
   );

@@ -564,3 +564,50 @@ class AdminPushOutboxView(APIView):
         n, _ = PushOutbox.objects.all().delete()
         audit("push.outbox.clear", "push_outbox", "*", request=request, meta={"deleted": n})
         return Response({"deleted": n})
+
+
+# ------------------------------------------------------------------ M7 calls
+class _AnyParty(IsAppUser):
+    """A customer, a rider or an admin past 2FA: who may call on an order is decided by notifications.calls."""
+
+    def has_permission(self, request, view):
+        p = getattr(request, "user", None)
+        if getattr(p, "kind", None) == "admin":
+            return IsAdmin().has_permission(request, view)
+        return super().has_permission(request, view)
+
+
+class CallsView(APIView):
+    """`POST /calls {orderId, to: customer|rider|staff, mode?: in_app|native}` — start an order call. In-app returns a
+    LiveKit join `{url, room, token}`; native (or calls disabled) logs it and returns `tel` for the dialer."""
+
+    permission_classes = [_AnyParty]
+
+    def post(self, request):
+        from commerce.models import Order
+
+        from . import calls
+
+        d = request.data or {}
+        o = Order.objects.select_related("user", "delivery__rider__user").filter(id=d.get("orderId")).first() if d.get("orderId") else None
+        if o is None:
+            raise ApiError.not_found("Order")
+        mode = d.get("mode") or "in_app"
+        if mode not in ("in_app", "native"):
+            raise ApiError.bad_request("mode must be in_app or native")
+        return Response(calls.start(request.user, o, str(d.get("to") or ""), mode=mode), status=201)
+
+
+class CallActionView(APIView):
+    """`POST /calls/<id>/accept|decline|end|fail` — the call's lifecycle; both sides hear it on the socket."""
+
+    permission_classes = [_AnyParty]
+
+    def post(self, request, cid, action):
+        from . import calls
+
+        if action == "accept":
+            return Response(calls.accept(request.user, cid))
+        if action in ("decline", "end", "fail"):
+            return Response(calls.finish(request.user, cid, action, str((request.data or {}).get("reason") or "")))
+        raise ApiError.not_found("Action")

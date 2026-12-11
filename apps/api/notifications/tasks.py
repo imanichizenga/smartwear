@@ -43,3 +43,11 @@ def deliver_sms(self, phone: str, text: str) -> dict:
             raise self.retry(exc=e) from e
         return {"ok": False, "reason": e.message}
     return {"ok": r.ok, "requestId": r.request_id}
+
+
+@shared_task(acks_late=True)
+def call_ring_timeout(call_id: str) -> None:
+    """An in-app call nobody answered within calls.ringTimeoutSeconds becomes a missed call (M7)."""
+    from .calls import ring_timeout
+
+    ring_timeout(call_id)
