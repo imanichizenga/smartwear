@@ -6,6 +6,7 @@ import 'package:roj_flutter/core/app_providers.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/legal.dart';
 import 'package:roj_flutter/ui/rows.dart';
 
 import '../state/app_state.dart';
@@ -119,6 +120,8 @@ class ProfileScreen extends ConsumerWidget {
               ],
             ),
           ),
+          SectionHeader(s('legal.title'), padding: const EdgeInsets.only(top: SwSpace.s6, bottom: SwSpace.s3)),
+          const Reveal(index: 4, child: LegalRows(slugs: ['rider-terms', 'privacy'])),
           const SizedBox(height: SwSpace.s6),
           RowGroup(
             children: [ProfileRow(icon: Ic.logOut, label: s('rapp.profile.signOut'), chevron: false, onTap: () => _signOut(context, ref))],

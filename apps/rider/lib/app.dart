@@ -11,6 +11,7 @@ import 'package:roj_flutter/core/session_keeper.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/legal.dart';
 import 'package:roj_flutter/ui/offline_banner.dart';
 
 import 'router.dart';
@@ -56,7 +57,12 @@ class RiderApp extends ConsumerWidget {
           child: BrandScope(
             brand: brand,
             child: SkeletonScope(
-              child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+              // M10 §2: new Rider terms / Privacy Policy versions are asked on a tab screen, never mid-job.
+              child: LegalUpdateGate(
+                navigatorContext: () => riderNavigatorKey.currentContext,
+                canShow: () => const {'/', '/history', '/delivered', '/profile'}.contains(router.routerDelegate.currentConfiguration.uri.path),
+                child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+              ),
             ),
           ),
         );

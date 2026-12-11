@@ -44,6 +44,11 @@ export interface GroupMeta {
 }
 
 export const SETTINGS_META: Record<string, GroupMeta> = {
+  legal: {
+    title: 'Legal',
+    section: 'Content',
+    description: 'Privacy Policy, Terms, Rider terms, Delivery & returns and the cookie notice: the public pages on the web shop and the links in both apps. English and Swahili, versioned. Drafts until a lawyer in Tanzania has reviewed them.',
+  },
   'storage.s3': {
     title: 'Media storage',
     section: 'Integrations',

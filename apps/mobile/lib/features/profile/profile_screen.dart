@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:roj_flutter/ui/legal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -55,6 +56,15 @@ class ProfileScreen extends ConsumerWidget {
           if (u != null) ProfileRow(icon: Ic.shield, label: s('profile.privacy'), onTap: () => context.push('/privacy')),
           if (session.isRider) ProfileRow(icon: Ic.bike, label: s('rapp.promo.cta'), onTap: () => context.push('/rider')),
         ])),
+        // M10 §2: the legal documents, one tap from Profile (the store reviewers look for them here).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s6, SwSpace.s5, SwSpace.s2),
+          child: Text(s('legal.title').toUpperCase(), style: context.type.labelS.copyWith(color: c.subtle, letterSpacing: 1.4)),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: SwSpace.s5),
+          child: LegalRows(slugs: ['terms', 'privacy', 'delivery-returns']),
+        ),
         if (u != null) ...[
           const SizedBox(height: SwSpace.s6),
           RowGroup(margin: const EdgeInsets.symmetric(horizontal: SwSpace.s5), children: [ProfileRow(icon: Ic.logOut, label: s('auth.signOut'), onTap: () => _signOut(context, ref), chevron: false)]),

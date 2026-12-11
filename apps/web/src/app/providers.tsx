@@ -1,6 +1,7 @@
 'use client';
 
 import { CallHost } from '@/components/call/call-host';
+import { TermsSheetHost } from '@/components/legal/terms-sheet';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -193,6 +194,7 @@ export function Providers({ children, brand }: { children: ReactNode; brand: Bra
       <SheetHost />
       <ToastHost />
       <CallHost />
+      <TermsSheetHost />
       <Hydrated />
       </BrandProvider>
     </QueryClientProvider>

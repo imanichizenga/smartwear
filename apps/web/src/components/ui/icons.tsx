@@ -18,7 +18,7 @@ export const Ic = {
   wallet: L.Wallet, banknote: L.Banknote, smartphone: L.Smartphone, creditCard: L.CreditCard, gift: L.Gift, bell: L.Bell,
   globe: L.Globe, moon: L.Moon, sun: L.Sun, sunMoon: L.SunMoon, shield: L.Shield, download: L.Download, trash2: L.Trash2,
   logOut: L.LogOut, ruler: L.Ruler, info: L.Info, mic: L.Mic, camera: L.Camera, qrCode: L.QrCode, keyRound: L.KeyRound,
-  crosshair: L.Crosshair, briefcase: L.Briefcase, history: L.History, receipt: L.Receipt, rotateCcw: L.RotateCcw,
+  crosshair: L.Crosshair, briefcase: L.Briefcase, history: L.History, receipt: L.Receipt, fileText: L.FileText, rotateCcw: L.RotateCcw,
   scanLine: L.ScanLine, award: L.Award, crown: L.Crown, heartHandshake: L.HeartHandshake, palette: L.Palette,
   settings: L.Settings, lock: L.Lock, copy: L.Copy, externalLink: L.ExternalLink, eye: L.Eye, listFilter: L.ListFilter,
   arrowUpDown: L.ArrowUpDown, layoutGrid: L.LayoutGrid, tag: L.Tag, shirt: L.Shirt, footprints: L.Footprints, gem: L.Gem,

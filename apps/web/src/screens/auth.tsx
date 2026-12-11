@@ -19,6 +19,7 @@ import { int, list, obj, str } from '@/lib/json';
 import { useBack } from '@/lib/nav';
 import { googleSignIn, queryClient, requestOtp, verifyOtp } from '@/lib/session';
 import { BrandWordmark } from '@/components/brand/wordmark';
+import { LinkedText } from '@/components/legal/legal-links';
 
 /** Carries the sign-in context through Welcome → Phone → OTP (`from`, and `return=1` when started by a gated action). */
 function useAuthFlow() {
@@ -99,6 +100,7 @@ export function WelcomeScreen() {
                 {t('auth.guest')}
               </button>
             )}
+            <LinkedText text={t('legal.consent')} hrefs={['/legal/terms', '/legal/privacy']} className="t-caption mt-2 text-center" linkClassName="underline decoration-accent underline-offset-2" />
           </div>
         </div>
       </div>
@@ -181,7 +183,7 @@ function GoogleButton({ clientId, onToken }: { clientId: string; onToken: (idTok
 
 /* ================================================================ Phone */
 
-const formatTz = (d: string) => d.replace(/\D/g, '').slice(0, 9).replace(/^(\d{3})(\d{0,3})(\d{0,3}).*$/, (_, a, b, c) => [a, b, c].filter(Boolean).join(' '));
+export const formatTz = (d: string) => d.replace(/\D/g, '').slice(0, 9).replace(/^(\d{3})(\d{0,3})(\d{0,3}).*$/, (_, a, b, c) => [a, b, c].filter(Boolean).join(' '));
 
 export function PhoneScreen() {
   const t = useT();
@@ -238,6 +240,7 @@ export function PhoneScreen() {
         <div className="flex-1" />
         <div className="mt-8">
           <SwButton type="submit" label={t('auth.phone.send')} large expand pending={sending} onPress={valid && !sending ? send : null} />
+          <LinkedText text={t('legal.consent')} hrefs={['/legal/terms', '/legal/privacy']} className="t-caption mt-3 text-center text-muted" />
         </div>
       </form>
     </AuthFrame>

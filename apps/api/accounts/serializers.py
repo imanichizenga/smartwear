@@ -17,10 +17,16 @@ class VerifyOtpIn(serializers.Serializer):
     appVersion = serializers.CharField(max_length=24, required=False, allow_blank=True)
     # "rider" from the Room Of Jeans Rider app: signs in only registered, active riders (never creates an account).
     app = serializers.ChoiceField(choices=["customer", "rider"], required=False, default="customer")
+    # The sign-in screen showed "By continuing you agree to the Terms and Privacy Policy" (M10 §2): record it.
+    acceptLegal = serializers.BooleanField(required=False, default=False)
+    # Which client signed in, for the acceptance record: the shopping app or the web shop.
+    client = serializers.ChoiceField(choices=["app", "web"], required=False, default="app")
 
 
 class GoogleIn(serializers.Serializer):
     idToken = serializers.CharField(max_length=4096)
+    acceptLegal = serializers.BooleanField(required=False, default=False)
+    client = serializers.ChoiceField(choices=["app", "web"], required=False, default="app")
     deviceId = serializers.CharField(max_length=128, required=False, allow_blank=True)
     platform = serializers.ChoiceField(choices=["ios", "android", "web"], required=False)
     appVersion = serializers.CharField(max_length=24, required=False, allow_blank=True)

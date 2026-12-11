@@ -136,3 +136,17 @@
    preview's Light/Dark toggle shows the phone's theme whatever theme the admin itself is in. */
 .sw-phone-light { border-color: #e8e4dc; background: radial-gradient(120% 80% at 50% 0%, #f6efe2 0%, #e7e2d8 60%); color: #141416; }
 .sw-phone-dark { border-color: #1b1b1d; background: radial-gradient(120% 80% at 50% 0%, #3a3328 0%, #141416 60%); color: #fff; }
+
+/* Legal documents (Settings → Legal preview); the web shop's /legal pages use the same rules. */
+.legal-prose { font-size: 14px; line-height: 1.7; color: var(--sw-ink); }
+.legal-prose h2 { font-family: var(--font-display, inherit); font-size: 22px; line-height: 1.3; margin: 1.6em 0 0.5em; }
+.legal-prose h2:first-child { margin-top: 0; }
+.legal-prose h3 { font-size: 15px; font-weight: 600; margin: 1.3em 0 0.4em; }
+.legal-prose p, .legal-prose ul, .legal-prose ol { margin: 0 0 0.9em; }
+.legal-prose ul { list-style: disc; padding-left: 1.25em; }
+.legal-prose ol { list-style: decimal; padding-left: 1.25em; }
+.legal-prose li { margin: 0.25em 0; }
+.legal-prose a { text-decoration: underline; text-underline-offset: 2px; }
+.legal-prose strong { font-weight: 600; }
+.legal-prose table { width: 100%; border-collapse: collapse; margin: 0 0 1em; font-size: 13px; }
+.legal-prose th, .legal-prose td { border-bottom: 1px solid var(--sw-hairline); padding: 6px 8px; text-align: left; vertical-align: top; }

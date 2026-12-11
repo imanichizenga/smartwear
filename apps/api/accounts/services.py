@@ -138,16 +138,42 @@ def merge_users(keep: User, drop: User, *, request=None) -> None:
     audit("account.merge", "user", keep.id, request=request, meta={"merged": str(drop.id)}, actor_type="system")
 
 
+ACTIVE_ORDER_STATUSES = ("PENDING_PAYMENT", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "ASSIGNED", "PICKED_UP", "ON_THE_WAY", "ARRIVED")
+
+
+def deletion_blocker(user: User) -> tuple[str, str] | None:
+    """Why this account can't be deleted right now, as (code, message), or None. Shared by Profile → Delete account
+    and the public /account/delete page."""
+    if getattr(user, "is_rider", False):
+        return ("rider_account", "Rider accounts are closed by Room Of Jeans, because of payouts and cash records. Contact support and we'll close it.")
+    if user.orders.filter(status__in=ACTIVE_ORDER_STATUSES).exists():
+        return ("active_orders", "You have an order on its way. Delete your account after it's delivered or cancelled.")
+    return None
+
+
 def delete_account(user: User, request=None) -> None:
-    """Right to erasure: anonymise PII, keep order rows for accounting (with snapshots, no PII)."""
+    """Right to erasure (what /legal/privacy and /account/delete promise): the profile, sign-ins, devices, saved
+    places, saved payment methods, bag, wishlists, notifications, support chats and browsing history are deleted.
+    Orders are kept for tax and accounting, anonymised: no name, phone, exact pin or notes, only the area and the
+    items and amounts. Messages in order chats stay with the order, without the name."""
+    from catalog.models import ProductView
+    from commerce.models import Cart, SavedPaymentMethod, SavedPlace, WishlistBoard
+    from marketing.models import DropSubscription, LookReaction, StoryView
+    from notifications.models import ChatThread, Notification, PushToken
+
     from .tokens import revoke_all
 
     revoke_all(user, "account_deleted")
     AuthIdentity.objects.filter(user=user).delete()
+    for model in (PushToken, Notification, SavedPlace, SavedPaymentMethod, WishlistBoard, Cart, ProductView, StoryView, LookReaction, DropSubscription):
+        model.objects.filter(user=user).delete()
+    ChatThread.objects.filter(user=user, kind="support").delete()
+    user.orders.update(contact_name="", contact_phone="", landmark_note="", location_details="", delivery_notes="", destination=None, location_accuracy_m=None)
     user.name, user.email, user.phone = "", None, None
     user.avatar = None
     user.cover = None
     user.style_profile = {}
+    user.recent_searches = []
     user.deleted_at = timezone.now()
     user.save()
     audit("account.delete", "user", user.id, request=request, user=user)

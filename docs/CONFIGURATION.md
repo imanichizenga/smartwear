@@ -250,3 +250,30 @@ Play Console → App content → **Location permissions** declaration:
 - Attach a short video of: the disclosure screen → the permission prompt → going Online → the persistent notification.
 - `ACCESS_BACKGROUND_LOCATION` is declared only in the Rider app, never in the shopping app.
 
+
+## Legal (Settings → Legal, M10 §2)
+
+- **Documents:** Privacy Policy, Terms of Service, Rider terms, Delivery & returns, Cookie notice. Each has:
+  - Markdown in English and Swahili;
+  - a version number and "last updated" date;
+  - a **Draft** switch.
+- **Seed text:** the drafts in `apps/api/legal/drafts/` are seeded until someone saves their own text. A blank language falls back to the draft. These drafts must be **reviewed by a lawyer in Tanzania before launch** (they cite the Personal Data Protection Act, 2022). While Draft is on, the public page says so at the top. Turn it off once the text is approved.
+- **Placeholders**, filled in when the page is shown:
+  - `{{brand}}`, `{{company}}`, `{{address}}`;
+  - `{{email}}`: the privacy email, or else the support email;
+  - `{{phone}}`: the support phone;
+  - `{{deleteUrl}}`;
+  - `{{pingDays}}`: the location-ping retention, 90 days, matching `prune_location_pings`;
+  - `{{chatHours}}`: when order chat becomes read-only.
+
+  If an email or phone is missing, the document shows "—", and the panel warns about it.
+- **Fixing a typo:** edit and Save. **Changing what it says:** press **Publish new version**, then Save.
+  - For the Terms, the Privacy Policy and the Rider terms, a new version means every signed-in user sees "We've updated our terms" on their next open (shopping app, rider app and web). They choose Agree or Later.
+  - Acceptances are stored in `legal_legalacceptance` (user, document, version, app, time).
+  - Signing in records acceptance of the current versions, because the sign-in screens say "By continuing you agree…".
+- **Public pages** (server-rendered, indexable, printable, `?lang=sw` for Swahili):
+  - `/legal`, `/legal/privacy`, `/legal/terms`, `/legal/rider-terms`, `/legal/delivery-returns`, `/legal/cookies`;
+  - `/account/delete`: phone → SMS code → the account is deleted exactly as in the app. This is the URL for the Play Console "Data deletion" form.
+  - The apps open these pages from Profile → Legal, using **Settings → Business & branding → Public website** as the base URL. Set that to the real domain before launch.
+- **Account deletion is refused** (with a message) while the customer has an order in progress, and for rider accounts, which Room Of Jeans closes.
+- Store forms (Data safety, privacy labels, background location): see `docs/STORE_LISTING.md`.

@@ -618,6 +618,58 @@ class SocialFacebook(BaseModel):
     showSourceLink: bool = Field(True, description="Show 'View on Facebook' in the app")
 
 
+def _legal_doc(slug: str):
+    def make() -> LegalDocument:
+        from legal.drafts import draft
+
+        return LegalDocument(en=draft(slug, "en"), sw=draft(slug, "sw"))
+
+    return make
+
+
+class LegalDocument(BaseModel):
+    """One public legal document. Markdown, English and Swahili; {{brand}}, {{company}}, {{email}}, {{phone}},
+    {{address}}, {{deleteUrl}}, {{pingDays}} and {{chatHours}} are filled in when the page is served."""
+
+    version: int = Field(1, ge=1)
+    updatedAt: str = Field("2026-12-11", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    #: While true, every page shows "Draft — have this reviewed by a lawyer in Tanzania before launch".
+    draft: bool = True
+    en: str = Field("", max_length=60000)
+    sw: str = Field("", max_length=60000)
+
+
+class Legal(BaseModel):
+    """Settings → Legal (M10 §2): the public Privacy Policy, Terms, Rider terms, Delivery & returns and the cookie
+    notice. Publishing a new version of the Terms, the Privacy Policy or the Rider terms asks people to accept again."""
+
+    companyName: str = ""  # the registered company, e.g. "Room Of Jeans Company Limited"; empty → the store name
+    address: str = "Dar es Salaam, Tanzania"
+    privacyEmail: str = ""  # empty → Branding → support email
+    privacyPolicy: LegalDocument = Field(default_factory=_legal_doc("privacy"))
+    termsOfService: LegalDocument = Field(default_factory=_legal_doc("terms"))
+    riderTerms: LegalDocument = Field(default_factory=_legal_doc("rider-terms"))
+    deliveryAndReturnsPolicy: LegalDocument = Field(default_factory=_legal_doc("delivery-returns"))
+    cookieNotice: LegalDocument = Field(default_factory=_legal_doc("cookies"))
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_draft_text(cls, data):
+        """A partial document (say, only a new version number) keeps the draft text for any language it doesn't
+        give, or gives blank: the stored group may never have been saved, so a merge alone would leave it empty, and
+        a published legal page must never be empty."""
+        if not isinstance(data, dict):
+            return data
+        from legal.drafts import draft
+
+        slugs = {"privacyPolicy": "privacy", "termsOfService": "terms", "riderTerms": "rider-terms", "deliveryAndReturnsPolicy": "delivery-returns", "cookieNotice": "cookies"}
+        for key, slug in slugs.items():
+            d = data.get(key)
+            if isinstance(d, dict):
+                data[key] = {**d, **{lang: draft(slug, lang) for lang in ("en", "sw") if not str(d.get(lang) or "").strip()}}
+        return data
+
+
 SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "storage.s3": StorageS3,
     "sms.beem": SmsBeem,
@@ -643,6 +695,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "social.instagram": SocialInstagram,
     "social.whatsapp": SocialWhatsApp,
     "social.facebook": SocialFacebook,
+    "legal": Legal,
 }
 
 SECRET_FIELDS: dict[str, list[str]] = {

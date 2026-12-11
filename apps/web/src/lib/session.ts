@@ -139,13 +139,14 @@ export const requestOtp = (phone: string) => api.post('/auth/otp/request', { pho
 
 export async function verifyOtp(phone: string, code: string) {
   const deviceId = tokens.ensureDeviceId();
-  const r = await api.post<Json>('/auth/otp/verify', { phone, code, deviceId, platform: 'web', appVersion: APP_VERSION });
+  // The sign-in screens show "By continuing you agree to the Terms and Privacy Policy": recorded with the session.
+  const r = await api.post<Json>('/auth/otp/verify', { phone, code, deviceId, platform: 'web', appVersion: APP_VERSION, acceptLegal: true, client: 'web' });
   return completeLogin(r);
 }
 
 export async function googleSignIn(idToken: string) {
   const deviceId = tokens.ensureDeviceId();
-  const r = await api.post<Json>('/auth/google', { idToken, deviceId, platform: 'web', appVersion: APP_VERSION });
+  const r = await api.post<Json>('/auth/google', { idToken, deviceId, platform: 'web', appVersion: APP_VERSION, acceptLegal: true, client: 'web' });
   return completeLogin(r);
 }
 

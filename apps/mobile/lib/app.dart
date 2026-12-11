@@ -11,6 +11,7 @@ import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'router.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/legal.dart';
 import 'package:roj_flutter/ui/offline_banner.dart';
 import 'package:roj_flutter/brand/brand.dart';
 
@@ -52,7 +53,19 @@ class SmartWearApp extends ConsumerWidget {
         // One shared shimmer clock for every skeleton on screen.
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(maxScaleFactor: 1.3)),
-          child: BrandScope(brand: brand, child: SkeletonScope(child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]))),
+          child: BrandScope(
+            brand: brand,
+            child: SkeletonScope(
+              child: LegalUpdateGate(
+                navigatorContext: () => rootNavigatorKey.currentContext,
+                canShow: () {
+                  final path = router.routerDelegate.currentConfiguration.uri.path;
+                  return !const ['/splash', '/welcome', '/auth', '/checkout', '/payment'].any(path.startsWith);
+                },
+                child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+              ),
+            ),
+          ),
         );
       },
     );

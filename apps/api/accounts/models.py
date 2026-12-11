@@ -160,7 +160,7 @@ class AuthIdentity(TimeStamped):
 
 
 class OtpChallenge(UUIDModel):
-    PURPOSES = [("login", "login"), ("link_phone", "link_phone")]
+    PURPOSES = [("login", "login"), ("link_phone", "link_phone"), ("delete_account", "delete_account")]
     phone = models.CharField(max_length=20, db_index=True)
     purpose = models.CharField(max_length=16, choices=PURPOSES, default="login")
     mode = models.CharField(max_length=12, choices=[("beem_sms", "beem_sms"), ("beem_otp", "beem_otp")])

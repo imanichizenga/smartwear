@@ -215,14 +215,15 @@ class SessionNotifier extends Notifier<SessionState> {
   Future<bool> verifyOtp(String phone, String code) async {
     final device = await _tokens.ensureDeviceId();
     final app = ref.read(appKindProvider);
-    final r = await _api.post<Json>('/auth/otp/verify', {'phone': phone, 'code': code, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion, if (app != 'customer') 'app': app});
+    final r = await _api.post<Json>('/auth/otp/verify', {'phone': phone, 'code': code, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion, if (app != 'customer') 'app': app, 'acceptLegal': true});
     completingSignIn = true;
     return completeLogin(r);
   }
 
   Future<bool> google(String idToken) async {
     final device = await _tokens.ensureDeviceId();
-    final r = await _api.post<Json>('/auth/google', {'idToken': idToken, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion});
+    // The sign-in screens say "By continuing you agree to the Terms and Privacy Policy": recorded with the session.
+    final r = await _api.post<Json>('/auth/google', {'idToken': idToken, 'deviceId': device, 'platform': _platform, 'appVersion': appVersion, 'acceptLegal': true});
     completingSignIn = true;
     return completeLogin(r);
   }

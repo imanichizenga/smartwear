@@ -86,6 +86,7 @@ export function ProfileScreen() {
                 <ProfileRow icon={Ic.sunMoon} label={t('profile.theme')} trailing={<span className="t-body-s text-muted">{t(`profile.theme.${theme}`)}</span>} onPress={themeSheet} />
                 <ProfileRow icon={Ic.messageCircle} label={t('profile.help')} onPress={go('/support')} />
                 {u && <ProfileRow icon={Ic.shield} label={t('profile.privacy')} onPress={go('/privacy')} />}
+                <ProfileRow icon={Ic.fileText} label={t('legal.title')} onPress={go('/legal')} />
                 {isRider(u) && <ProfileRow icon={Ic.bike} label={t('rapp.promo.cta')} onPress={go('/rider')} />}
               </RowGroup>
             </Reveal>

@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from celery import shared_task
 
+#: Location points outside a delivery are deleted after this many days. The Privacy Policy quotes this value.
+PING_RETENTION_DAYS = 90
+
 
 @shared_task(acks_late=True)
 def run_dispatch_round(job_id: str) -> dict:
@@ -37,11 +40,11 @@ def dispatch_watchdog() -> dict:
 
 
 @shared_task
-def prune_location_pings(days: int = 90) -> int:
+def prune_location_pings(days: int | None = None) -> int:
     from datetime import timedelta
 
     from django.utils import timezone
 
     from .models import RiderLocationPing
 
-    return RiderLocationPing.objects.filter(recorded_at__lt=timezone.now() - timedelta(days=days), job__isnull=True).delete()[0]
+    return RiderLocationPing.objects.filter(recorded_at__lt=timezone.now() - timedelta(days=days or PING_RETENTION_DAYS), job__isnull=True).delete()[0]

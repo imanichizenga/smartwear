@@ -32,6 +32,10 @@ def _valid(serializer_cls, request):
 
 def _session_payload(user: User, request, data: dict, is_new: bool, app: str = "customer") -> dict:
     tok = tokens.start_session(user, request, device_id=data.get("deviceId") or "", platform=data.get("platform") or "", app_version=data.get("appVersion") or "", app=app)
+    if data.get("acceptLegal"):
+        from legal import documents
+
+        documents.accept(user, "rider" if app == "rider" else ("web" if data.get("client") == "web" else "customer"))
     user.last_seen_at = timezone.now()
     user.save(update_fields=["last_seen_at"])
     cfg = settings_service.get("features")
@@ -161,7 +165,10 @@ class MeView(APIView):
         return Response(user_out(u))
 
     def delete(self, request):
-        services.delete_account(request.user.user, request)
+        u = request.user.user
+        if blocked := services.deletion_blocker(u):
+            raise ApiError(blocked[1], status_code=409, code=blocked[0])
+        services.delete_account(u, request)
         return Response({"ok": True})
 
 

@@ -15,6 +15,7 @@ import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/legal.dart';
 
 import '../state/app_state.dart';
 
@@ -144,6 +145,8 @@ class _RiderPhoneScreenState extends ConsumerState<RiderPhoneScreen> {
               ),
               const Spacer(),
               SwButton(label: s('auth.phone.send'), large: true, expand: true, onPressed: _valid && !_sending ? _send : null),
+              const SizedBox(height: SwSpace.s3),
+              const LegalConsentText(messageKey: 'legal.riderConsent', slugs: ['rider-terms', 'privacy']),
             ],
           ),
         ),
@@ -508,6 +511,25 @@ class DisclosureScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
+                    // Play's prominent disclosure must link to the privacy policy.
+                    Padding(
+                      padding: const EdgeInsets.only(top: SwSpace.s2),
+                      child: PressableLink(
+                        loaderOverlay: false,
+                        onTap: () => openLegal(ref, 'privacy'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: SwSpace.s2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(s('legal.locationLink'), style: context.type.titleS.copyWith(decoration: TextDecoration.underline, decorationColor: c.accent)),
+                              const SizedBox(width: SwSpace.s1),
+                              Icon(Ic.externalLink, size: 16, color: c.subtle),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

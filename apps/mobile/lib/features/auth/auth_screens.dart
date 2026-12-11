@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:roj_flutter/ui/legal.dart';
 import 'package:sms_autofill/sms_autofill.dart';
 
 import 'package:roj_flutter/core/api.dart';
@@ -91,6 +92,10 @@ class WelcomeScreen extends ConsumerWidget {
                     child: Padding(padding: const EdgeInsets.all(SwSpace.s4), child: Text(s('auth.guest'), style: context.type.titleS.copyWith(color: on.ink, decoration: TextDecoration.underline, decorationColor: on.accent))),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(top: SwSpace.s3),
+                child: LegalConsentText(color: on.ink.withValues(alpha: 0.72), linkColor: on.ink),
+              ),
             ]),
           ),
         ),
@@ -242,6 +247,8 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
             ),
             const Spacer(),
             SwButton(label: s('auth.phone.send'), large: true, expand: true, onPressed: _valid && !_sending ? _send : null),
+            const SizedBox(height: SwSpace.s3),
+            const LegalConsentText(),
           ]),
         ),
       ),

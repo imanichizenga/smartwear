@@ -1,5 +1,6 @@
 'use client';
 
+import { SiteFooter } from '@/components/shell/site-footer';
 import { LinkPendingIcon, NavLink } from '@/components/ui/nav-link';
 import { useEffect, useRef, useState } from 'react';
 import { CategoryTile, ProductGrid, ProductRail } from '@/components/product/product-card';
@@ -48,6 +49,7 @@ export function HomeScreen({ initial }: { initial?: Json | null }) {
           ))
         )}
       </div>
+      {home.data && <SiteFooter className="mt-12" />}
     </main>
   );
 }
