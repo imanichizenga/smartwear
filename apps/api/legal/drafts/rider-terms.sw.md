@@ -34,7 +34,7 @@ Mapato yako kwa kila safari yanaonyeshwa kwenye programu kabla hujakubali, na ya
 
 ## Kusitisha
 
-Unaweza kuacha kusafirisha wakati wowote kwa kutujulisha. Tunaweza kusitisha ufikiaji chini ya mkataba wa usafirishaji. Taarifa za safari ulizofanya zinahifadhiwa kama ilivyoelezwa katika Sera ya Faragha.
+Unaweza kuacha kusafirisha wakati wowote kwa kutujulisha, au kuomba tufute akaunti yako kwenye programu ya Rider (**Wasifu → Futa akaunti**) au kwenye {{deleteUrl}}. Kwanza tunakulipa tunachokudai, kisha tunafuta taarifa zako binafsi. Tunaweza kusitisha ufikiaji chini ya mkataba wa usafirishaji. Taarifa za safari ulizofanya zinahifadhiwa kama ilivyoelezwa katika Sera ya Faragha.
 
 ## Mabadiliko na mawasiliano
 

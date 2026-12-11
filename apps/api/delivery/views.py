@@ -35,7 +35,7 @@ from .models import (
     RiderPayout,
     Vehicle,
 )
-from .services import dispatch, payouts
+from .services import dispatch, offboarding, payouts
 
 
 def _rider(request) -> Rider:
@@ -363,6 +363,8 @@ def rider_admin_out(r: Rider, *, full: bool = False) -> dict:
         "app": {"version": r.app_version or None, "platform": r.app_platform or None, "pushEnabled": r.app_push_enabled, "location": r.app_location_permission or None, "seenAt": r.app_seen_at.isoformat() if r.app_seen_at else None,
                 "outdated": bool(r.app_version) and _older(r.app_version, settings_service.get("riderApp").minVersion)},
         "invitedAt": r.invited_at.isoformat() if r.invited_at else None, "approvedAt": r.approved_at.isoformat() if r.approved_at else None, "signedIn": r.user.phone_verified_at is not None,
+        # The rider asked to be deleted: an offboarding request (final payout, then the data is erased).
+        "deletion": offboarding.state(r) if r.deletion_requested_at else None,
     }
     if full:
         key = settings_service.key_ring()
@@ -400,12 +402,14 @@ class AdminRidersView(APIView):
         qs = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")
         if q.get("status"):
             qs = qs.filter(status=q["status"])
+        if q.get("deletion") == "requested":
+            qs = qs.filter(deletion_requested_at__isnull=False, data_erased_at__isnull=True)
         if q.get("presence"):
             qs = qs.filter(presence__in=q["presence"].split(","))
         if q.get("q"):
             qs = qs.filter(Q(user__name__icontains=q["q"]) | Q(user__phone__icontains=q["q"]) | Q(vehicles__plate__icontains=q["q"])).distinct()
         rows = list(qs.order_by("-created_at")[:500])
-        return Response({"items": [rider_admin_out(r) for r in rows], "counts": dict(Rider.objects.values("status").annotate(n=Count("id")).values_list("status", "n"))})
+        return Response({"items": [rider_admin_out(r) for r in rows], "counts": {**dict(Rider.objects.values("status").annotate(n=Count("id")).values_list("status", "n")), "deletionRequested": Rider.objects.filter(deletion_requested_at__isnull=False, data_erased_at__isnull=True).count()}})
 
     @transaction.atomic
     def post(self, request):
@@ -495,6 +499,8 @@ class AdminRiderView(APIView):
                 from accounts.tokens import revoke_all
 
                 revoke_all(r.user, "rider_suspended")
+            if d["status"] != "OFFBOARDED" and r.data_erased_at:
+                raise ApiError.conflict("rider_erased", "This rider's data was deleted at their request. Register them again to ride.")
             if d["status"] == "ACTIVE" and not r.approved_at:
                 r.approved_at, r.approved_by = timezone.now(), request.user.admin
             r.status = d["status"]
@@ -511,6 +517,43 @@ class AdminRiderView(APIView):
         r.save()
         audit("rider.update", "rider", r.id, request=request, before=before, after={"status": r.status})
         return Response(rider_admin_out(self._get(rid), full=True))
+
+
+class AdminRiderOffboardingView(APIView):
+    """Admin → Riders → offboarding request: `complete` erases the rider's personal data now (allowed when nothing is
+    owed; otherwise only with a reason, e.g. they can't be reached for the final payout), `cancel` withdraws the
+    request (the rider stays offboarded until reactivated)."""
+
+    def get_permissions(self):
+        return [AdminPerm("riders.manage")()]
+
+    def post(self, request, rid):
+        r = Rider.objects.select_related("user").filter(id=rid).first()
+        if r is None:
+            raise ApiError.not_found("Rider")
+        d = request.data or {}
+        action = d.get("action")
+        if r.data_erased_at:
+            raise ApiError.conflict("rider_erased", "This rider's data has already been deleted.")
+        if action == "start":
+            offboarding.request(r, source="admin", request=request)
+        elif action == "complete":
+            reason = str(d.get("reason") or "").strip()
+            st = offboarding.state(r) if r.deletion_requested_at else None
+            if st is None:
+                raise ApiError.bad_request("This rider hasn't asked to be deleted.")
+            if st["pendingPayouts"]:
+                raise ApiError.conflict("payout_pending", "A payout is still pending. Wait until it completes or fails.")
+            if not st["ready"] and not reason:
+                raise ApiError.bad_request("They're still owed money. Pay them first, or give a reason to close without paying.", details={"field": "reason"})
+            offboarding.try_complete(r, admin=request.user.admin, force_reason=reason if not st["ready"] else "", request=request)
+        elif action == "cancel":
+            Rider.objects.filter(id=r.id).update(deletion_requested_at=None, deletion_source="")
+            audit("rider.deletion_cancelled", "rider", r.id, request=request)
+        else:
+            raise ApiError.bad_request("Unknown action")
+        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents__media").get(id=rid)
+        return Response(rider_admin_out(r, full=True))
 
 
 class AdminRiderInviteView(APIView):

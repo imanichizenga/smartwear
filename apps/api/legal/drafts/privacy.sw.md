@@ -41,6 +41,7 @@ Baadhi ya watoa huduma wanashughulikia taarifa nje ya Tanzania. Tunatumia watoa 
 - **Taarifa za akaunti:** muda wote ukiwa na akaunti.
 - **Oda, malipo na marejesho:** kwa muda unaotakiwa na sheria za kodi na uhasibu (kwa kawaida miaka 5). Ukifuta akaunti yako zinabaki bila majina: bila jina, namba ya simu, mahali halisi wala maelezo.
 - **Historia ya mahali ya wasafirishaji:** alama za mahali zisizo sehemu ya safari zinafutwa baada ya siku {{pingDays}}. Alama zilizorekodiwa wakati wa safari zinahifadhiwa na kumbukumbu ya safari hiyo, kwa maswali na migogoro kuihusu.
+- **Wasafirishaji wanaoomba kufutwa:** tunaacha kutuma oda mara moja, tunalipa chochote tunachodaiwa, kisha tunafuta picha, namba za kitambulisho na leseni, nyaraka, chombo cha usafiri, taarifa za malipo na historia ya mahali isiyohusiana na safari, kwa kawaida ndani ya siku 14. Safari zilizokamilika na malipo vinabaki bila jina la msafirishaji (tarakimu 3 za mwisho za namba iliyolipwa tu) kwa muda unaotakiwa na sheria ya kodi, kwa hesabu na migogoro.
 - **Gumzo na kumbukumbu za simu:** pamoja na oda husika.
 - **Misimbo ya kuingia:** dakika chache; kumbukumbu za usalama: hadi mwaka 1.
 

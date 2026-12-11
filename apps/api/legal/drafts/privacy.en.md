@@ -41,6 +41,7 @@ Some providers process data outside Tanzania. We use providers that protect pers
 - **Account data:** while you have an account.
 - **Orders, payments and returns:** for as long as tax and accounting law requires (generally 5 years). After you delete your account they are kept anonymised: no name, phone number, exact location or notes.
 - **Rider location history:** location points that are not part of a delivery are deleted after {{pingDays}} days. Points recorded during a delivery are kept with that delivery's record, for questions and disputes about it.
+- **Riders who ask to be deleted:** we stop sending deliveries at once, pay anything still owed, then delete the photo, ID and licence numbers, documents, vehicle, payout details and location history not linked to a delivery, usually within 14 days. Completed deliveries and payouts are kept without the rider's name (only the last 3 digits of the number paid) for as long as tax law requires, for accounting and disputes.
 - **Chats and call logs:** with the order they belong to.
 - **Sign-in codes:** a few minutes; security logs: up to 1 year.
 

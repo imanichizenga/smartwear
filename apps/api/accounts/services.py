@@ -145,10 +145,26 @@ def deletion_blocker(user: User) -> tuple[str, str] | None:
     """Why this account can't be deleted right now, as (code, message), or None. Shared by Profile → Delete account
     and the public /account/delete page."""
     if getattr(user, "is_rider", False):
-        return ("rider_account", "Rider accounts are closed by Room Of Jeans, because of payouts and cash records. Contact support and we'll close it.")
+        from delivery.services import offboarding
+
+        return offboarding.blocker(user.rider)  # type: ignore[attr-defined]
     if user.orders.filter(status__in=ACTIVE_ORDER_STATUSES).exists():
         return ("active_orders", "You have an order on its way. Delete your account after it's delivered or cancelled.")
     return None
+
+
+def request_deletion(user: User, *, source: str, request=None) -> str:
+    """Profile → Delete account and /account/delete. Customers are deleted at once ("deleted"); a rider's request
+    becomes an offboarding request, erased after their last payout ("requested", or "deleted" when nothing is owed)."""
+    if blocked := deletion_blocker(user):
+        raise ApiError(blocked[1], status_code=409, code=blocked[0])
+    if getattr(user, "is_rider", False):
+        from delivery.services import offboarding
+
+        st = offboarding.request(user.rider, source=source, request=request)  # type: ignore[attr-defined]
+        return "deleted" if st["erasedAt"] else "requested"
+    delete_account(user, request)
+    return "deleted"
 
 
 def delete_account(user: User, request=None) -> None:

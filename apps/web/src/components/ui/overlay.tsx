@@ -59,6 +59,7 @@ export function closeAllSheets() {
 function SheetView({ s, top }: { s: SheetEntry; top: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const start = useRef<number | null>(null);
   const close = (v?: unknown) => closeSheet(s.id, v);
 
@@ -98,19 +99,21 @@ function SheetView({ s, top }: { s: SheetEntry; top: boolean }) {
             : 'rounded-t-lg md:rounded-lg md:shadow-[0_30px_80px_rgba(0,0,0,.22)]',
           !s.side && (s.wide ? 'md:max-w-[720px]' : s.expand ? 'md:max-w-[560px]' : 'md:max-w-[480px]'),
         )}
-        style={{ maxHeight: s.expand ? '92dvh' : '86dvh', transform: drag ? `translateY(${drag}px)` : undefined, transition: start.current == null ? 'transform 200ms var(--sw-ease-atelier)' : undefined }}
+        style={{ maxHeight: s.expand ? '92dvh' : '86dvh', transform: drag ? `translateY(${drag}px)` : undefined, transition: dragging ? undefined : 'transform 200ms var(--sw-ease-atelier)' }}
       >
         <div
           data-handle
           className="flex shrink-0 cursor-grab touch-none justify-center pt-3 md:hidden"
           onPointerDown={(e) => {
             start.current = e.clientY;
+            setDragging(true);
             (e.target as HTMLElement).setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => start.current != null && setDrag(Math.max(0, e.clientY - start.current))}
           onPointerUp={() => {
             const d = drag;
             start.current = null;
+            setDragging(false);
             setDrag(0);
             if (d > 90) close();
           }}

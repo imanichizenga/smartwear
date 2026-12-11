@@ -92,11 +92,9 @@ class AccountDeletionConfirmView(APIView):
         ch = otp.verify_code(str(d.get("phone") or ""), str(d.get("code") or ""), request, purpose="delete_account")
         user = User.objects.filter(phone=ch.phone, deleted_at__isnull=True).first()
         if user is None:
-            return Response({"ok": True, "deleted": False})
-        if blocked := services.deletion_blocker(user):
-            raise ApiError(blocked[1], status_code=409, code=blocked[0])
-        services.delete_account(user, request)
-        return Response({"ok": True, "deleted": True})
+            return Response({"ok": True, "deleted": False, "status": "none"})
+        status = services.request_deletion(user, source="web", request=request)
+        return Response({"ok": True, "deleted": status == "deleted", "status": status, "rider": user.is_rider})
 
 
 class AdminLegalPreviewView(APIView):

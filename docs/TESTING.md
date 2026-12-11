@@ -13,7 +13,7 @@ Dependency audits (`pip-audit`, `pnpm audit`) only report: a new upstream adviso
 
 ## Rules
 
-- **Lint.** Admin lints with `--max-warnings 0`. Web lints with `--max-warnings 37`: React Compiler advisories
+- **Lint.** Admin lints with `--max-warnings 0`. Web lints with `--max-warnings 26` (was 37; lower it whenever you fix one): React Compiler advisories
   on older screens, as of 2026-12-11. A new warning fails; lower the number when a screen is cleaned up.
   `flutter analyze --no-fatal-infos` fails on warnings in all three Flutter projects.
 - **Performance tests** carry `@pytest.mark.perf`: the search wall-clock budget and the 50-rider socket fan-out.

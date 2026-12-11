@@ -136,10 +136,11 @@ function Loyalty() {
   const t = useT();
   const q = useLoyalty();
   const reduce = useReducedMotion();
-  const [p, setP] = useState(reduce ? 1 : 0);
+  const [anim, setP] = useState(0);
+  const p = reduce ? 1 : anim;
   const l = q.data;
   useEffect(() => {
-    if (!l || reduce) return setP(1);
+    if (!l || reduce) return;
     const t0 = performance.now();
     let raf = 0;
     const tick = (now: number) => {

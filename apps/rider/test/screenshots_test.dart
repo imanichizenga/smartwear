@@ -73,6 +73,8 @@ final shots = <Shot>[
   const Shot('03-gate-pending', '/sign-in/status?code=rider_pending', signedIn: false),
   const Shot('04-gate-suspended', '/sign-in/status?code=rider_suspended&reason=Insurance%20expired%20on%2030%20Nov', signedIn: false),
   const Shot('05-gate-not-rider', '/sign-in/status?code=not_a_rider', signedIn: false),
+  // M10 §2: the rider asked to delete their account (offboarding; erased after the final payout).
+  const Shot('05b-gate-deletion', '/sign-in/status?code=rider_deletion_requested', signedIn: false),
   Shot(
     '06-update',
     '/update',
@@ -124,6 +126,18 @@ final shots = <Shot>[
   const Shot('21-history-job', '/history/87359460-c931-4fce-8e6b-155a885de926'),
   const Shot('22-delivered', '/delivered'),
   const Shot('23-profile', '/profile'),
+  Shot('23b-profile-end', '/profile', after: (t, h) async {
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+    await t.pump(const Duration(milliseconds: 600));
+  }),
+  // M10 §2: a new Rider terms version → the sheet on a tab screen (never mid-job).
+  Shot('29-terms-updated', '/profile', overrides: {
+    '/me/legal': () => {
+      'pending': [
+        {'key': 'riderTerms', 'slug': 'rider-terms', 'title': 'Rider terms', 'version': 2, 'reason': 'updated', 'url': 'https://roomofjeans.co.tz/legal/rider-terms'},
+      ],
+    },
+  }),
   const Shot('24-chat', '/chat/t-1?title=Neema'),
   // M7 — calls in the Rider app: the customer / Room Of Jeans ringing (from a real socket event), a live call, and
   // the "Call in app / Phone call" choice from the order card when in-app calls are on.

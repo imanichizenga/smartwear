@@ -34,7 +34,7 @@ Your earnings per delivery are shown in the app before you accept, and paid as a
 
 ## Ending
 
-You can stop riding at any time by telling us. We may end access under the rider agreement. Information about deliveries you made is kept as explained in the Privacy Policy.
+You can stop riding at any time by telling us, or ask us to delete your account in the Rider app (**Profile → Delete account**) or at {{deleteUrl}}. We pay what we owe you first, then delete your personal details. We may end access under the rider agreement. Information about deliveries you made is kept as explained in the Privacy Policy.
 
 ## Changes and contact
 

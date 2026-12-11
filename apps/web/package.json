@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start --port 3040",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --max-warnings 37",
+    "lint": "eslint . --max-warnings 26",
     "e2e": "playwright test"
   },
   "dependencies": {

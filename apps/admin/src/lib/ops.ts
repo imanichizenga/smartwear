@@ -89,7 +89,17 @@ export interface OrderDetail {
   sla: Sla;
 }
 
+export interface RiderDeletion {
+  requestedAt: string | null;
+  source: 'app' | 'web' | 'admin' | null;
+  erasedAt: string | null;
+  unpaid: number;
+  pendingPayouts: number;
+  ready: boolean;
+}
+
 export interface RiderAdmin {
+  deletion: RiderDeletion | null;
   id: string;
   userId: string;
   name: string;

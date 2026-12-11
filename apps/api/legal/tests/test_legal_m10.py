@@ -92,13 +92,13 @@ def test_public_account_deletion_by_phone_and_code(api, customer):
     assert api.post("/v1/account/delete/confirm", {"phone": customer.phone, "code": wrong}, format="json").status_code == 400
     assert User.objects.get(id=customer.id).deleted_at is None
     r = api.post("/v1/account/delete/confirm", {"phone": customer.phone, "code": code}, format="json")
-    assert r.json() == {"ok": True, "deleted": True}
+    assert r.json() == {"ok": True, "deleted": True, "status": "deleted", "rider": False}
     customer.refresh_from_db()
     assert customer.deleted_at is not None and customer.phone is None and customer.name == ""
     assert not SavedPlace.objects.filter(user=customer).exists()
     # A login code can't be used to delete, and a number with no account answers the same way.
     code = _sms_code(api, "/v1/account/delete/request", "+255719000000")
-    assert api.post("/v1/account/delete/confirm", {"phone": "+255719000000", "code": code}, format="json").json() == {"ok": True, "deleted": False}
+    assert api.post("/v1/account/delete/confirm", {"phone": "+255719000000", "code": code}, format="json").json() == {"ok": True, "deleted": False, "status": "none"}
 
 
 def test_deletion_waits_for_active_orders_then_anonymises_them(world):  # noqa: F811
@@ -111,18 +111,22 @@ def test_deletion_waits_for_active_orders_then_anonymises_them(world):  # noqa: 
     r = c.delete("/v1/me")
     assert r.status_code == 409 and r.json()["code"] == "active_orders"
     Order.objects.filter(id=o["id"]).update(status="DELIVERED")
-    assert c.delete("/v1/me").json() == {"ok": True}
+    assert c.delete("/v1/me").json() == {"ok": True, "status": "deleted"}
     row = Order.objects.get(id=o["id"])
     assert (row.contact_name, row.contact_phone, row.delivery_notes, row.destination) == ("", "", "", None)
     assert row.total > 0 and row.items.exists()  # the accounting record stays
 
 
-def test_riders_close_accounts_through_support(db):
-    from accounts import services
+def test_riders_request_deletion_on_the_public_page(api):
     from delivery.models import Rider
 
     r = Rider.objects.create(user=User.objects.create(phone="+255754600333", name="Asha"), status="ACTIVE")
-    assert services.deletion_blocker(r.user)[0] == "rider_account"
+    code = _sms_code(api, "/v1/account/delete/request", "+255754600333")
+    out = api.post("/v1/account/delete/confirm", {"phone": "+255754600333", "code": code}, format="json").json()
+    # Nothing owed, no deliveries: erased at once (a rider still owed money gets "requested": see test_rider_offboarding).
+    assert out == {"ok": True, "deleted": True, "status": "deleted", "rider": True}
+    r.refresh_from_db()
+    assert r.deletion_source == "web" and r.data_erased_at is not None
 
 
 def test_admin_preview_renders_like_the_public_page(super_client):

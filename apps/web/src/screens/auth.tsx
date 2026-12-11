@@ -1,7 +1,7 @@
 'use client';
 
 import { NavLink } from '@/components/ui/nav-link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { markCompleting } from '@/app/providers';
@@ -140,7 +140,9 @@ function GoogleButton({ clientId, onToken }: { clientId: string; onToken: (idTok
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const cb = useRef(onToken);
-  cb.current = onToken;
+  useLayoutEffect(() => {
+    cb.current = onToken;
+  });
 
   useEffect(() => {
     if (!clientId) return;

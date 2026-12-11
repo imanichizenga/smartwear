@@ -20,14 +20,17 @@ const STATUS_TABS = [
   { key: 'PENDING', label: 'Pending approval' },
   { key: 'SUSPENDED', label: 'Suspended' },
   { key: 'OFFBOARDED', label: 'Offboarded' },
+  // Riders who asked to delete their account (app or /account/delete): pay them, then their data is erased.
+  { key: 'deletion', label: 'Deletion requests' },
 ];
+const COUNT_KEY: Record<string, string> = { deletion: 'deletionRequested' };
 const statusTone = (s: RiderAdmin['status']) => (s === 'ACTIVE' ? 'success' : s === 'PENDING' ? 'warning' : s === 'SUSPENDED' ? 'danger' : 'neutral');
 
 export function RidersList() {
   const canManage = useCan('riders.manage');
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
-  const { data, isPending } = useQuery({ queryKey: ['riders', status, q], queryFn: () => api<{ items: RiderAdmin[]; counts: Record<string, number> }>('/admin/riders', { query: { status, q } }), refetchInterval: 15_000 });
+  const { data, isPending } = useQuery({ queryKey: ['riders', status, q], queryFn: () => api<{ items: RiderAdmin[]; counts: Record<string, number> }>('/admin/riders', { query: status === 'deletion' ? { deletion: 'requested', q } : { status, q } }), refetchInterval: 15_000 });
   const items = data?.items ?? [];
   const online = items.filter((r) => r.presence !== 'OFFLINE').length;
 
@@ -49,7 +52,7 @@ export function RidersList() {
             {STATUS_TABS.map((t) => (
               <button key={t.key || 'all'} role="tab" aria-selected={status === t.key} onClick={() => setStatus(t.key)} className={cn('relative flex h-12 shrink-0 items-center gap-2 px-3 text-[13px] font-semibold', status === t.key ? 'text-ink' : 'text-muted hover:text-ink')}>
                 {t.label}
-                <span className="rounded-full bg-ink/5 px-1.5 text-[11px] tabular">{t.key ? data?.counts[t.key] ?? 0 : Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)}</span>
+                <span className="rounded-full bg-ink/5 px-1.5 text-[11px] tabular">{t.key ? data?.counts[COUNT_KEY[t.key] ?? t.key] ?? 0 : Object.entries(data?.counts ?? {}).filter(([k]) => !Object.values(COUNT_KEY).includes(k)).reduce((a, [, b]) => a + b, 0)}</span>
                 {status === t.key && <motion.span layoutId="riders-tab" className="absolute inset-x-2 bottom-0 h-0.5 bg-ink" />}
               </button>
             ))}
@@ -67,7 +70,9 @@ export function RidersList() {
                 <AppLink href={`/riders/${r.id}`} className="flex w-full items-center gap-4 px-5 py-3.5 hover:bg-ink/[0.025]">
                   <RiderAvatar r={r} size={40} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-sm font-semibold">{r.name} {!r.signedIn && r.status === 'ACTIVE' && <Chip tone="neutral">Invited</Chip>}</div>
+                    <div className="flex items-center gap-2 text-sm font-semibold">{r.name || 'Deleted rider'} {!r.signedIn && r.status === 'ACTIVE' && <Chip tone="neutral">Invited</Chip>}
+                      {r.deletion && !r.deletion.erasedAt && <Chip tone="warning" dot>Deletion requested</Chip>}
+                    </div>
                     <div className="truncate text-xs text-muted tabular">{r.phone} · {r.vehicle ? `${VEHICLES[r.vehicle.type] ?? r.vehicle.type}${r.vehicle.plate ? ` ${r.vehicle.plate}` : ''}` : 'No vehicle'}{r.zone ? ` · ${r.zone.name}` : ''}</div>
                   </div>
                   {r.documentAlerts.length > 0 && (

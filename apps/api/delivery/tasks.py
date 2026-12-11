@@ -48,3 +48,11 @@ def prune_location_pings(days: int | None = None) -> int:
     from .models import RiderLocationPing
 
     return RiderLocationPing.objects.filter(recorded_at__lt=timezone.now() - timedelta(days=days or PING_RETENTION_DAYS), job__isnull=True).delete()[0]
+
+
+@shared_task
+def finish_rider_offboarding() -> int:
+    """Nightly: erase riders who asked to be deleted once their last payout has settled."""
+    from .services import offboarding
+
+    return offboarding.sweep()

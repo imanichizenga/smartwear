@@ -275,5 +275,9 @@ Play Console → App content → **Location permissions** declaration:
   - `/legal`, `/legal/privacy`, `/legal/terms`, `/legal/rider-terms`, `/legal/delivery-returns`, `/legal/cookies`;
   - `/account/delete`: phone → SMS code → the account is deleted exactly as in the app. This is the URL for the Play Console "Data deletion" form.
   - The apps open these pages from Profile → Legal, using **Settings → Business & branding → Public website** as the base URL. Set that to the real domain before launch.
-- **Account deletion is refused** (with a message) while the customer has an order in progress, and for rider accounts, which Room Of Jeans closes.
+- **Account deletion is refused** (with a message) while the customer has an order in progress, or the rider has a delivery in progress.
+- **Riders who ask to be deleted** (Rider app → Profile → Delete account, or `/account/delete`) are taken off dispatch and signed out at once. Their request shows in **Admin → Riders → Deletion requests**.
+  - Pay what they're owed. When that last payout completes, their personal data is erased automatically: photo, ID and licence numbers, documents, vehicle, payout details, and location points not linked to a delivery.
+  - A nightly task (`delivery.tasks.finish_rider_offboarding`) catches any that were missed. An admin can also erase from the rider's page, or close without the final payout by giving a reason.
+  - Completed deliveries and payouts are kept without the name.
 - Store forms (Data safety, privacy labels, background location): see `docs/STORE_LISTING.md`.

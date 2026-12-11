@@ -124,7 +124,11 @@ class ProfileScreen extends ConsumerWidget {
           const Reveal(index: 4, child: LegalRows(slugs: ['rider-terms', 'privacy'])),
           const SizedBox(height: SwSpace.s6),
           RowGroup(
-            children: [ProfileRow(icon: Ic.logOut, label: s('rapp.profile.signOut'), chevron: false, onTap: () => _signOut(context, ref))],
+            children: [
+              ProfileRow(icon: Ic.logOut, label: s('rapp.profile.signOut'), chevron: false, onTap: () => _signOut(context, ref)),
+              // M10 §2: the store-required in-app deletion. Becomes an offboarding request (paid first, then erased).
+              ProfileRow(icon: Ic.trash2, label: s('rapp.profile.delete'), danger: true, chevron: false, onTap: () => _delete(context, ref)),
+            ],
           ),
           Padding(
             padding: const EdgeInsets.all(SwSpace.s8),
@@ -145,6 +149,19 @@ class ProfileScreen extends ConsumerWidget {
       if (st != null && st.online) await ref.read(riderProvider.notifier).setOnline(false).catchError((_) => null);
       await ref.read(sessionProvider.notifier).signOut();
     }
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final s = ref.s;
+    if (!await confirmSw(context, title: s('rapp.delete.title'), body: s('rapp.delete.body'), confirm: s('rapp.delete.confirm'), danger: true) || !context.mounted) return;
+    try {
+      await ref.read(apiProvider).delete<Json>('/me');
+    } on ApiException catch (e) {
+      if (context.mounted) showSwToast(context, e.message, icon: Ic.circleAlert);
+      return;
+    }
+    if (context.mounted) showSwToast(context, s('rapp.delete.done'), icon: Ic.check);
+    await ref.read(sessionProvider.notifier).forgetLocally();
   }
 
   void _language(BuildContext context, WidgetRef ref) {

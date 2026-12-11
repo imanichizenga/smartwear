@@ -28,7 +28,7 @@ export function DeleteAccountScreen() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<'deleted' | 'none'>('deleted');
+  const [result, setResult] = useState<'deleted' | 'requested' | 'none'>('deleted');
   const digits = value.replace(/\D/g, '').replace(/^0/, '');
   const phone = `${dial}${digits}`;
 
@@ -50,13 +50,13 @@ export function DeleteAccountScreen() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ deleted: boolean }>('/account/delete/confirm', { phone, code: c });
-      setResult(r.deleted ? 'deleted' : 'none');
+      const r = await api.post<{ status: 'deleted' | 'requested' | 'none' }>('/account/delete/confirm', { phone, code: c });
+      setResult(r.status);
       setStep('done');
     } catch (e) {
       setCode('');
       const k = e instanceof ApiException ? e.code : '';
-      setError(k === 'otp_expired' ? t('auth.otp.expired') : k === 'otp_too_many' || k === 'rate_limited' ? t('auth.otp.tooMany') : k === 'active_orders' || k === 'rider_account' ? errorMessage(e, t) : e instanceof ApiException && e.isNetwork ? t('common.offlineAction') : t('auth.otp.invalid'));
+      setError(k === 'otp_expired' ? t('auth.otp.expired') : k === 'otp_too_many' || k === 'rate_limited' ? t('auth.otp.tooMany') : k === 'active_orders' || k === 'rider_active_job' ? errorMessage(e, t) : e instanceof ApiException && e.isNetwork ? t('common.offlineAction') : t('auth.otp.invalid'));
     } finally {
       setBusy(false);
     }
@@ -122,8 +122,8 @@ export function DeleteAccountScreen() {
               <span className="flex size-11 items-center justify-center rounded-full bg-ink text-on-ink">
                 <Icon icon={Ic.check} size={22} />
               </span>
-              <p className="t-title-l mt-4">{result === 'deleted' ? t('delete.doneTitle') : t('delete.title')}</p>
-              <p className="t-body-m mt-2 text-muted">{result === 'deleted' ? t('delete.doneBody') : t('delete.noAccount')}</p>
+              <p className="t-title-l mt-4">{t(result === 'deleted' ? 'delete.doneTitle' : result === 'requested' ? 'delete.riderDoneTitle' : 'delete.title')}</p>
+              <p className="t-body-m mt-2 text-muted">{t(result === 'deleted' ? 'delete.doneBody' : result === 'requested' ? 'delete.riderDoneBody' : 'delete.noAccount')}</p>
             </div>
           )}
           {step !== 'done' && <p className="t-body-s mt-8 max-w-[480px] text-muted">{t('delete.inApp')}</p>}
@@ -137,6 +137,10 @@ export function DeleteAccountScreen() {
           <div>
             <p className="t-title-s">{t('delete.whatKept')}</p>
             <p className="t-body-s mt-2 text-muted">{t('delete.keptList')}</p>
+          </div>
+          <div>
+            <p className="t-title-s">{t('delete.riderTitle')}</p>
+            <p className="t-body-s mt-2 text-muted">{t('delete.riderBody')}</p>
           </div>
           <LinkedText className="t-body-s" text={`[${t('legal.privacy')}]`} hrefs={['/legal/privacy']} />
         </aside>

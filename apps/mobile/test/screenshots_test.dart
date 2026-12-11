@@ -188,6 +188,13 @@ class Shot {
   final Future<void> Function(WidgetTester t)? after;
 }
 
+final _pendingTerms = {
+  'pending': [
+    {'key': 'termsOfService', 'slug': 'terms', 'title': 'Terms of Service', 'version': 2, 'reason': 'updated', 'url': 'https://roomofjeans.co.tz/legal/terms'},
+    {'key': 'privacyPolicy', 'slug': 'privacy', 'title': 'Privacy Policy', 'version': 2, 'reason': 'updated', 'url': 'https://roomofjeans.co.tz/legal/privacy'},
+  ],
+};
+
 final shots = <Shot>[
   const Shot('01-welcome', '/welcome', signedIn: false),
   const Shot('02-phone', '/auth/phone', signedIn: false),
@@ -250,6 +257,9 @@ final shots = <Shot>[
   const Shot('60-bag', '/bag'),
   const Shot('70-profile', '/profile', height: 1300),
   const Shot('71-profile-guest', '/profile', signedIn: false),
+  // M10 §2: a new Terms version was published since this customer accepted → the calm sheet on the next open.
+  Shot('72-terms-updated', '/profile', rounds: 14, overrides: {'/me/legal': () => _pendingTerms}),
+  Shot('73-terms-updated-sw', '/profile', locale: 'sw', rounds: 14, overrides: {'/me/legal': () => _pendingTerms}),
   const Shot('80-checkout', '/checkout'),
   const Shot('81-checkout-full', '/checkout', height: 1500),
   const Shot('82-place-search', '/checkout', after: _openPlaces),

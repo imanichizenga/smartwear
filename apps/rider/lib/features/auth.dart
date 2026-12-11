@@ -235,7 +235,7 @@ class _RiderOtpScreenState extends ConsumerState<RiderOtpScreen> {
       HapticFeedback.heavyImpact();
       if (!mounted) return;
       _ctrl.clear();
-      if (const {'not_a_rider', 'rider_pending', 'rider_suspended', 'account_blocked', 'rider_inactive'}.contains(e.code)) {
+      if (const {'not_a_rider', 'rider_pending', 'rider_suspended', 'account_blocked', 'rider_inactive', 'rider_deletion_requested'}.contains(e.code)) {
         setState(() => _busy = false);
         final reason = e.details['reason']?.toString();
         context.go(Uri(path: '/sign-in/status', queryParameters: {'code': e.code, 'phone': widget.phone, 'reason': ?reason}).toString());
@@ -363,6 +363,7 @@ class GateScreen extends ConsumerWidget {
       'rider_pending' => (Ic.clock, c.warning, s('rapp.gate.pending.title'), s('rapp.gate.pending.body')),
       'rider_suspended' || 'rider_inactive' => (Ic.shield, c.danger, s('rapp.gate.suspended.title'), s('rapp.gate.suspended.body')),
       'account_blocked' => (Ic.lock, c.danger, s('rapp.gate.suspended.title'), s('auth.signedOut.blocked')),
+      'rider_deletion_requested' => (Ic.trash2, c.muted, s('rapp.gate.deletion.title'), s('rapp.gate.deletion.body')),
       _ => (Ic.bike, c.ink, s('rapp.gate.notRider.title'), s('rapp.gate.notRider.body')),
     };
     return Scaffold(

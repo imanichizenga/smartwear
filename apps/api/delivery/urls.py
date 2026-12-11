@@ -16,6 +16,7 @@ urlpatterns = [
     path("admin/riders", v.AdminRidersView.as_view()),
     path("admin/riders/<uuid:rid>", v.AdminRiderView.as_view()),
     path("admin/riders/<uuid:rid>/invite", v.AdminRiderInviteView.as_view()),
+    path("admin/riders/<uuid:rid>/offboarding", v.AdminRiderOffboardingView.as_view()),
     path("admin/riders/<uuid:rid>/route", v.AdminRiderRouteView.as_view()),
     path("admin/payouts", v.AdminPayoutsView.as_view()),
     path("admin/payouts/fee", v.AdminPayoutFeeView.as_view()),

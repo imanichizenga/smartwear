@@ -71,6 +71,8 @@ def _rider_gate(phone: str):
         .filter(Q(user__phone=phone) | Q(user__identities__provider="phone", user__identities__subject=phone), user__deleted_at__isnull=True)
         .first()
     )
+    if rider is not None and rider.deletion_requested_at is not None:
+        raise ApiError("You asked us to delete this rider account. Contact support if you want to ride again.", status_code=403, code="rider_deletion_requested")
     if rider is None or rider.status == "OFFBOARDED":
         raise ApiError("This number isn't registered as a rider", status_code=403, code="not_a_rider")
     if rider.user.is_blocked:
@@ -178,10 +180,8 @@ class MeView(APIView):
 
     def delete(self, request):
         u = request.user.user
-        if blocked := services.deletion_blocker(u):
-            raise ApiError(blocked[1], status_code=409, code=blocked[0])
-        services.delete_account(u, request)
-        return Response({"ok": True})
+        status = services.request_deletion(u, source="app", request=request)
+        return Response({"ok": True, "status": status})
 
 
 class StyleProfileView(APIView):

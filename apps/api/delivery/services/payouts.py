@@ -118,6 +118,10 @@ def create(rider: Rider, *, amount: int | None, method: str, admin=None, note: s
         _send(p, cfg)
     else:
         _notify(p, "rider.payout_sent")
+        if rider.deletion_requested_at:
+            from . import offboarding
+
+            offboarding.try_complete(rider)  # a manual final payout for a rider who asked to be deleted
     return p
 
 
@@ -165,6 +169,10 @@ def _settle(p: RiderPayout, status: str, *, reason: str = "", data: dict | None 
         audit(f"payout.{status.lower()}", "rider_payout", p.id, after={"reason": reason} if reason else None)
     if status in ("FAILED", "REVERSED"):
         _notify(p, "rider.payout_failed")
+    if status == "COMPLETED" and p.rider.deletion_requested_at:
+        from . import offboarding
+
+        offboarding.try_complete(p.rider)  # the last payout of a rider who asked to be deleted
 
 
 def _notify(p: RiderPayout, key: str) -> None:

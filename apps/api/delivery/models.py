@@ -61,6 +61,11 @@ class Rider(UUIDModel):
     # always | while_in_use | denied | off (location services off)
     app_location_permission = models.CharField(max_length=12, blank=True, default="")
     app_seen_at = models.DateTimeField(null=True, blank=True)
+    # Deletion requested by the rider (app or /account/delete) → offboarding in Admin → Riders. Personal data is
+    # erased once the last payout has settled (delivery/services/offboarding.py).
+    deletion_requested_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    deletion_source = models.CharField(max_length=8, blank=True, default="", help_text="app | web | admin")
+    data_erased_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return self.user.name or self.user.phone or str(self.id)

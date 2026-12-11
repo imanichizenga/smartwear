@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, CheckCircle2, FileText, MessageSquareText, Pause, Phone, Play, Route, Star } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, FileText, MessageSquareText, Pause, Phone, Play, Route, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { LiveMap, type MapMarker } from '@/components/maps/live-map';
@@ -56,7 +56,7 @@ export function RiderDetail({ initial, currency }: { initial: RiderFull; currenc
         <RiderAvatar r={r} size={72} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[32px] leading-10">{r.name}</h1>
+            <h1 className="text-[32px] leading-10">{r.name || 'Deleted rider'}</h1>
             <Chip tone={r.status === 'ACTIVE' ? 'success' : r.status === 'PENDING' ? 'warning' : 'danger'}>{titleCase(r.status)}</Chip>
             {r.status === 'ACTIVE' && <Chip tone={r.presence === 'OFFLINE' ? 'neutral' : 'ink'} dot>{presenceLabel[r.presence]}</Chip>}
           </div>
@@ -69,8 +69,8 @@ export function RiderDetail({ initial, currency }: { initial: RiderFull; currenc
         {canManage && (
           <div className="flex flex-wrap gap-2">
             <a href={`tel:${r.phone}`} className="inline-flex h-10 items-center gap-2 rounded-sm border border-ink/18 bg-surface px-3 text-sm font-semibold hover:border-ink/40"><Phone className="size-4" strokeWidth={1.5} /> Call</a>
-            {!r.signedIn && <ActionButton variant="secondary" icon={<MessageSquareText strokeWidth={1.5} />} onAction={async () => { const x = await api<{ sent: boolean; reason?: string }>(`/admin/riders/${r.id}/invite`, { method: 'POST' }); if (x.sent) toast.success('Invite sent by SMS'); else toast.error(x.reason ?? 'Invite not sent'); }}>Resend invite</ActionButton>}
-            {r.status === 'ACTIVE' ? (
+            {!r.signedIn && !r.deletion && <ActionButton variant="secondary" icon={<MessageSquareText strokeWidth={1.5} />} onAction={async () => { const x = await api<{ sent: boolean; reason?: string }>(`/admin/riders/${r.id}/invite`, { method: 'POST' }); if (x.sent) toast.success('Invite sent by SMS'); else toast.error(x.reason ?? 'Invite not sent'); }}>Resend invite</ActionButton>}
+            {r.deletion ? null : r.status === 'ACTIVE' ? (
               <Button variant="danger" icon={<Ban strokeWidth={1.5} />} onClick={() => setSuspend(true)}>Suspend</Button>
             ) : (
               <ActionButton icon={<CheckCircle2 strokeWidth={1.5} />} onAction={() => patch({ status: 'ACTIVE' }, r.status === 'PENDING' ? 'Approved — they can go online' : 'Reactivated')}>{r.status === 'PENDING' ? 'Approve' : 'Reactivate'}</ActionButton>
@@ -78,6 +78,8 @@ export function RiderDetail({ initial, currency }: { initial: RiderFull; currenc
           </div>
         )}
       </div>
+
+      {r.deletion && <OffboardingCard r={r} currency={currency} canManage={canManage} onChange={(x) => qc.setQueryData(['rider', r.id], x)} />}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <Stat label="Rating" value={<span className="flex items-center gap-2">{r.rating.toFixed(2)} <Star className="size-5 fill-accent text-accent" strokeWidth={0} /></span>} hint={`${fmtNum(r.ratingCount)} ratings`} />
@@ -219,5 +221,80 @@ function SuspendDialog({ open, onOpenChange, onConfirm }: { open: boolean; onOpe
       footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button><ActionButton variant="danger" icon={<Ban strokeWidth={1.5} />} onAction={() => onConfirm(reason)}>Suspend</ActionButton></>}>
       <Field label="Reason" help="Kept on their record.">{(id) => <Input id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Licence expired" />}</Field>
     </Dialog>
+  );
+}
+
+/**
+ * The rider asked to delete their account (Rider app → Profile → Delete account, or /account/delete). They are off
+ * dispatch and signed out. Pay what's owed; the data is erased automatically when the last payout completes, or here.
+ */
+function OffboardingCard({ r, currency, canManage, onChange }: { r: RiderFull; currency: string; canManage: boolean; onChange: (r: RiderFull) => void }) {
+  const d = r.deletion!;
+  const [closing, setClosing] = useState(false);
+  const [reason, setReason] = useState('');
+  const act = async (body: Record<string, unknown>, ok: string) => {
+    try {
+      onChange(await api<RiderFull>(`/admin/riders/${r.id}/offboarding`, { method: 'POST', body }));
+      toast.success(ok);
+      setClosing(false);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Could not update');
+    }
+  };
+  const source = d.source === 'web' ? 'on the website' : d.source === 'admin' ? 'by an admin' : 'in the Rider app';
+  if (d.erasedAt) {
+    return (
+      <Card className="mb-4 flex items-start gap-3 px-5 py-4" data-testid="rider-offboarding">
+        <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" strokeWidth={1.5} />
+        <div className="text-[13px]">
+          <p className="font-semibold">Personal data deleted {fmtDateTime(d.erasedAt)}</p>
+          <p className="mt-0.5 text-muted">Deliveries and payouts are kept without the name, for tax and accounting.</p>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card className="mb-4 border-warning/40 bg-warning-soft/40" data-testid="rider-offboarding">
+      <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" strokeWidth={1.75} />
+        <div className="min-w-0 flex-1 text-[13px]">
+          <p className="text-sm font-semibold">Asked to delete their account {d.requestedAt ? fmtAgo(d.requestedAt) : ''} {source}</p>
+          <p className="mt-1 text-muted">
+            They’re off dispatch and signed out.{' '}
+            {d.pendingPayouts > 0
+              ? `A payout of ${fmtMoney(d.pendingPayouts, currency)} is on its way — their data is deleted when it completes.`
+              : d.unpaid > 0
+                ? `They’re still owed ${fmtMoney(d.unpaid, currency)}. Pay them out — their data is deleted automatically when the payout completes.`
+                : 'Nothing is owed — their data will be deleted tonight, or delete it now.'}
+          </p>
+          <ol className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+            <li className="font-semibold text-ink">1 · Requested</li>
+            <li className={d.ready ? 'font-semibold text-ink' : ''}>2 · Final payout {d.ready ? 'done' : 'due'}</li>
+            <li>3 · Data deleted</li>
+          </ol>
+        </div>
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            {d.unpaid > 0 && d.pendingPayouts === 0 && <AppLink href="/payouts" className="inline-flex h-10 items-center rounded-sm bg-ink px-4 text-sm font-semibold text-on-ink hover:bg-ink/88">Pay {fmtMoney(d.unpaid, currency)}</AppLink>}
+            {d.pendingPayouts === 0 && (
+              <Button variant={d.ready ? 'primary' : 'ghost'} onClick={() => (d.ready ? void act({ action: 'complete' }, 'Personal data deleted') : setClosing(true))}>
+                {d.ready ? 'Delete data now' : 'Close without paying'}
+              </Button>
+            )}
+            <ActionButton variant="ghost" onAction={() => act({ action: 'cancel' }, 'Request withdrawn — reactivate them to ride again')}>Withdraw request</ActionButton>
+          </div>
+        )}
+      </div>
+      <Dialog
+        open={closing}
+        onOpenChange={setClosing}
+        size="sm"
+        title="Close without the final payout?"
+        description={`They’re owed ${fmtMoney(d.unpaid, currency)}. Only do this if you can’t pay them (for example they can’t be reached). The reason is kept in the audit log.`}
+        footer={<><Button variant="ghost" onClick={() => setClosing(false)}>Cancel</Button><ActionButton variant="danger" disabled={!reason.trim()} onAction={() => act({ action: 'complete', reason }, 'Closed — personal data deleted')}>Delete data</ActionButton></>}
+      >
+        <Field label="Reason" help="Kept in the audit log.">{(id) => <Input id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Unreachable for 60 days" />}</Field>
+      </Dialog>
+    </Card>
   );
 }

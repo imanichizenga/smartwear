@@ -11,8 +11,8 @@
 | Package / bundle ID | `africa.smartwear.smartwear` | `tz.co.roomofjeans.rider` |
 | Privacy policy URL | `https://<web>/legal/privacy` | `https://<web>/legal/privacy` |
 | Terms URL | `https://<web>/legal/terms` | `https://<web>/legal/rider-terms` |
-| Account deletion URL (Play "Data deletion") | `https://<web>/account/delete` | `https://<web>/account/delete` (a rider account is closed by Room Of Jeans: the page says so) |
-| In-app deletion | Profile → Privacy → Delete account | Through Room Of Jeans (riders are staff-onboarded); asked in Profile → Support |
+| Account deletion URL (Play "Data deletion") | `https://<web>/account/delete` | `https://<web>/account/delete` (becomes an offboarding request: paid first, then erased) |
+| In-app deletion | Profile → Privacy → Delete account | Profile → Delete account (offboarding request: final payout, then personal data erased, usually within 14 days) |
 
 `<web>` is the address set in Admin → Settings → Business & branding → Public website.
 

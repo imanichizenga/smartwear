@@ -178,13 +178,13 @@ export function Reveal({ index = 0, offset = 14, children, className, as: As = '
 
 /** Text that rolls to its new value (prices, counts). First render is static. */
 export function RollingText({ text, className, style, live }: { text: string; className?: string; style?: CSSProperties; /** time-based value: may differ between server render and hydration */ live?: boolean }) {
-  const first = useRef(true);
-  const prev = useRef(text);
-  const changed = !first.current && prev.current !== text;
-  useEffect(() => {
-    first.current = false;
-    prev.current = text;
-  }, [text]);
+  // The first render is static; any later change of `text` rolls (React's "adjust state while rendering").
+  const [prev, setPrev] = useState(text);
+  const [changed, setChanged] = useState(false);
+  if (prev !== text) {
+    setPrev(text);
+    setChanged(true);
+  }
   return (
     <span className={cn('inline-block overflow-hidden align-bottom', className)} style={style}>
       <span key={text} className={changed ? 'sw-roll' : undefined} suppressHydrationWarning={live}>

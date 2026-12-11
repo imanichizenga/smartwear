@@ -17,7 +17,7 @@ function shell(code: string): string {
 }
 
 /** A customer (fresh each run) with a session; optionally a delete_account code "123456" waiting for them. */
-function customer(phone: string, withCode = false) {
+function customer(phone: string, withCode = false, rider = false) {
   const out = shell(
     [
       'import json',
@@ -30,6 +30,18 @@ function customer(phone: string, withCode = false) {
       `User.objects.filter(phone="${phone}").update(phone=None, deleted_at=timezone.now())`,
       `u = User.objects.create(phone="${phone}", name="Zawadi Legal")`,
       'AuthIdentity.objects.create(user=u, provider="phone", subject=u.phone)',
+      rider
+        ? [
+            'from django.contrib.gis.geos import Point',
+            'from commerce.models import Order',
+            'from delivery.models import DeliveryJob, Rider',
+            'from inventory.models import Store',
+            'r = Rider.objects.create(user=u, status="ACTIVE", payout_method="mobile_money")',
+            'st = Store.objects.first()',
+            'o = Order.objects.create(number=f"PW-{u.id.hex[:8]}", user=u, store=st, status="DELIVERED", currency="TZS", subtotal=10000, total=10000, destination=Point(39.24, -6.77, srid=4326))',
+            'DeliveryJob.objects.create(order=o, rider=r, status="COMPLETED", store=st, pickup=Point(39.28, -6.75, srid=4326), dropoff=Point(39.24, -6.77, srid=4326), earning=3500)',
+          ].join('\n')
+        : 'pass',
       withCode ? `OtpChallenge.objects.create(phone="${phone}", purpose="delete_account", mode="beem_sms", attempts=0, max_attempts=5, expires_at=timezone.now() + timedelta(minutes=5), code_hash=_hasher.hash("123456"))` : 'pass',
       'R = type("R", (), {"headers": {"User-Agent": "playwright"}, "META": {"REMOTE_ADDR": "127.0.0.1"}, "device_id": "pw-legal"})',
       'tok = start_session(u, R(), device_id="pw-legal", app="customer")',
@@ -42,31 +54,45 @@ function customer(phone: string, withCode = false) {
 const prime = (theme: string, locale = 'en') =>
   ({ theme, locale, keys: ['sw.welcomed', 'sw.categoriesHintSeen', 'sw.categoriesOpened', 'sw.heroPeeked'] });
 
+const DOCS = [
+  ['privacy', 'Privacy Policy', 'Sera ya Faragha'],
+  ['terms', 'Terms of Service', 'Masharti ya Huduma'],
+  ['rider-terms', 'Rider terms', 'Masharti ya Wasafirishaji'],
+  ['delivery-returns', 'Delivery and returns', 'Usafirishaji na marejesho'],
+  ['cookies', 'Cookie notice', 'Taarifa ya vidakuzi'],
+] as const;
+const SIZES = [[1440, 900], [390, 844]] as const;
+
 for (const theme of ['light', 'dark'] as const) {
-  test(`legal pages: privacy and terms, English and Swahili, draft notice (${theme})`, async ({ page, context }) => {
+  test(`legal pages: every document, English and Swahili, 1440 and 390 (${theme})`, async ({ page, context }) => {
+    test.setTimeout(240_000);
     await context.addInitScript(({ theme, keys }) => {
       localStorage.setItem('sw.theme', theme);
       for (const k of keys) localStorage.setItem(k, '1');
     }, prime(theme));
-    for (const [w, h] of [[1280, 900], [390, 844]] as const) {
+    // Dark: the two documents everyone is asked to accept. Light: all five.
+    const docs = theme === 'dark' ? DOCS.slice(0, 2) : DOCS;
+    for (const [w, h] of SIZES) {
       await page.setViewportSize({ width: w, height: h });
-      await page.goto('/legal/privacy?lang=en');
-      await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByRole('note')).toContainText('Draft — have this reviewed by a lawyer in Tanzania before launch.');
-      await expect(page.getByText('Personal Data Protection Act, 2022')).toBeVisible();
-      await expect(page.getByRole('heading', { level: 2, name: 'What we collect and why' })).toBeVisible();
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${shots}/legal-privacy-${w}-${theme}.png`, fullPage: w === 390 ? false : false });
+      for (const [slug, en, sw] of docs) {
+        for (const [lang, title] of [['en', en], ['sw', sw]] as const) {
+          await page.goto(`/legal/${slug}?lang=${lang}`);
+          await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 60_000 });
+          await expect(page.getByRole('note')).toContainText(lang === 'en' ? 'Draft — have this reviewed by a lawyer in Tanzania before launch.' : 'Rasimu');
+          await page.waitForTimeout(250);
+          await page.screenshot({ path: `${shots}/legal-${slug}-${lang}-${w}-${theme}.png` });
+        }
+      }
+      await page.goto('/legal');
+      await expect(page.getByRole('heading', { level: 1, name: 'Legal' })).toBeVisible();
+      await page.screenshot({ path: `${shots}/legal-index-${w}-${theme}.png` });
     }
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/legal/privacy');
+    await expect(page.getByText('Personal Data Protection Act, 2022')).toBeVisible();
     await page.getByRole('button', { name: 'Kiswahili' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Sera ya Faragha' })).toBeVisible();
-    await expect(page.getByRole('note')).toContainText('Rasimu');
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${shots}/legal-privacy-sw-390-${theme}.png` });
-    // The other documents are linked from every page, and robots may index them.
+    // The other documents are linked from every page, robots may index them, and print drops the chrome.
     await page.goto('/legal/terms');
-    await expect(page.getByRole('heading', { level: 1, name: 'Terms of Service' })).toBeVisible();
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index, follow/);
     await expect(page.getByRole('navigation', { name: 'More legal documents' }).getByRole('link', { name: 'Delivery and returns' })).toBeVisible();
     await page.emulateMedia({ media: 'print' });
@@ -75,30 +101,51 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('public account deletion: phone → code → deleted', async ({ page, context }) => {
-  const phone = '+255719800401';
-  const c = customer(phone, true);
-  await context.addInitScript(({ keys }) => keys.forEach((k) => localStorage.setItem(k, '1')), prime('light'));
-  // The SMS is the only step stubbed (no Beem keys in dev): the challenge with code 123456 is already in the DB.
-  await page.route('**/v1/account/delete/request', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ phone, codeLength: 6, resendInSeconds: 30 }) }));
-  for (const [w, h] of [[1280, 900], [390, 844]] as const) {
-    await page.setViewportSize({ width: w, height: h });
-    await page.goto('/account/delete');
-    await expect(page.getByRole('heading', { level: 1, name: 'Delete your account' })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('What we keep, and for how long')).toBeVisible();
-    await page.screenshot({ path: `${shots}/account-delete-${w}-light.png` });
-  }
-  await page.getByTestId('delete-phone').fill('719 800 401');
+/** /account/delete through to the end, with a screenshot of every step at 1440 and 390. */
+async function deleteFlow(page: import('@playwright/test').Page, phone: string, local: string, w: number, h: number, tag: string) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.goto('/account/delete');
+  await expect(page.getByRole('heading', { level: 1, name: 'Delete your account' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('What we keep, and for how long')).toBeVisible();
+  await expect(page.getByText(/If you're a .* rider/)).toBeVisible();
+  await page.screenshot({ path: `${shots}/account-delete-1-phone-${w}-light.png` });
+  await page.getByTestId('delete-phone').fill(local);
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByText('Enter the code')).toBeVisible();
-  await page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first().focus();
+  await page.locator('input[autocomplete="one-time-code"]').first().focus();
   await page.keyboard.type('123456');
-  await page.screenshot({ path: `${shots}/account-delete-code-390-light.png` });
+  await page.screenshot({ path: `${shots}/account-delete-2-code-${w}-light.png` });
   await page.getByRole('button', { name: 'Delete my account' }).click();
-  await expect(page.getByTestId('delete-done')).toContainText('Your account is deleted');
-  await page.screenshot({ path: `${shots}/account-delete-done-390-light.png` });
-  const out = shell(`from accounts.models import User\nu = User.objects.get(id="${c.id}")\nprint("DEL=", u.deleted_at is not None, u.phone)`);
-  expect(out).toContain('DEL= True None');
+  await expect(page.getByTestId('delete-done')).toBeVisible();
+  await page.screenshot({ path: `${shots}/account-delete-3-${tag}-${w}-light.png` });
+  void phone;
+}
+
+test('public account deletion: a customer is deleted at once (every step, 1440 and 390)', async ({ page, context }) => {
+  await context.addInitScript(({ keys }) => keys.forEach((k) => localStorage.setItem(k, '1')), prime('light'));
+  // The SMS is the only step stubbed (no Beem keys in dev): the challenge with code 123456 is already in the DB.
+  for (const [w, h] of SIZES) {
+    const phone = '+255719800401';
+    const c = customer(phone, true);
+    await page.route('**/v1/account/delete/request', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ phone, codeLength: 6, resendInSeconds: 30 }) }));
+    await deleteFlow(page, phone, '719 800 401', w, h, 'done');
+    await expect(page.getByTestId('delete-done')).toContainText('Your account is deleted');
+    const out = shell(`from accounts.models import User\nu = User.objects.get(id="${c.id}")\nprint("DEL=", u.deleted_at is not None, u.phone)`);
+    expect(out).toContain('DEL= True None');
+  }
+});
+
+test('public account deletion: a rider still owed money gets an offboarding request', async ({ page, context }) => {
+  await context.addInitScript(({ keys }) => keys.forEach((k) => localStorage.setItem(k, '1')), prime('light'));
+  for (const [w, h] of SIZES) {
+    const phone = '+255719800403';
+    const c = customer(phone, true, true);
+    await page.route('**/v1/account/delete/request', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ phone, codeLength: 6, resendInSeconds: 30 }) }));
+    await deleteFlow(page, phone, '719 800 403', w, h, 'rider-requested');
+    await expect(page.getByTestId('delete-done')).toContainText("We've received your request");
+    const out = shell(`from delivery.models import Rider\nr = Rider.objects.get(user_id="${c.id}")\nprint("REQ=", r.status, r.deletion_source, r.data_erased_at is None)`);
+    expect(out).toContain('REQ= OFFBOARDED web True');
+  }
 });
 
 test('sign-in shows the consent line; a new Terms version asks again on the next visit', async ({ page, context }) => {
@@ -126,6 +173,9 @@ test('sign-in shows the consent line; a new Terms version asks again on the next
     await expect(sheet).not.toContainText('Privacy Policy'); // already accepted, unchanged
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${shots}/legal-updated-sheet-390-light.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${shots}/legal-updated-sheet-1440-light.png` });
     await sheet.getByRole('button', { name: 'Agree' }).click();
     await expect(sheet).toBeHidden();
     expect(shell(`from legal.models import LegalAcceptance\nprint("N=", LegalAcceptance.objects.filter(user_id="${c.id}", document="termsOfService").count())`)).toContain('N= 2');
