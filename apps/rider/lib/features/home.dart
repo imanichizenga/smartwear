@@ -130,7 +130,7 @@ class _Header extends ConsumerWidget {
               const SizedBox(height: 2),
               Row(
                 children: [
-                  Icon(Ic.star, size: 13, color: c.accent),
+                  const RatingStar(size: 13),
                   const SizedBox(width: 3),
                   Flexible(
                     child: Text(

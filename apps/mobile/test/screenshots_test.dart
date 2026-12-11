@@ -310,7 +310,6 @@ void main() {
   swImageProvider = _fixtureImage;
 
   setUpAll(_loadFonts);
-  tearDownAll(() => Future<void>.delayed(const Duration(milliseconds: 100), () => exit(0)));
 
   for (final theme in [ThemeMode.light, ThemeMode.dark]) {
     for (final s in shots.where((s) => _only.isEmpty || _only.any(s.name.startsWith))) {

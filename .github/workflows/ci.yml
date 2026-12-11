@@ -98,17 +98,13 @@ jobs:
         if: always()
         with: { name: rider-screenshots, path: docs/screenshots/rider, retention-days: 14 }
 
-      - name: Shopping app — analyze + tests
+      - name: Shopping app — analyze (warnings fail) + tests
         working-directory: apps/mobile
-        # Pre-existing warnings (unused_result) are tracked for M9; errors still fail. Screenshot shots are run locally.
+        # Screenshot shots are run locally (they rewrite docs/screenshots/mobile).
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test $(ls test/*_test.dart | grep -v screenshots_test) --exclude-tags known-failing
-      - name: Shopping app — known-failing tests (non-blocking, see docs/DECISIONS.md)
-        working-directory: apps/mobile
-        continue-on-error: true
-        run: flutter test $(ls test/*_test.dart | grep -v screenshots_test) --tags known-failing
+          flutter analyze --no-fatal-infos
+          flutter test $(ls test/*_test.dart | grep -v screenshots_test)
 
       - name: Debug APKs (both apps)
         env: { API_URL: "https://smartwearapi.smartwear.co.tz" }

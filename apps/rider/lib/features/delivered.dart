@@ -354,7 +354,7 @@ class _Ratings extends ConsumerWidget {
             const SizedBox(width: SwSpace.s3),
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Row(children: [for (var i = 1; i <= 5; i++) Icon(Ic.star, size: 16, color: i <= avg.round() ? c.accent : c.hairline)]),
+              child: RatingStars(rating: avg, size: 18),
             ),
             const Spacer(),
             Padding(
@@ -371,7 +371,7 @@ class _Ratings extends ConsumerWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Ic.star, size: 14, color: c.accent),
+                const Padding(padding: EdgeInsets.only(top: 2), child: RatingStar(size: 13)),
                 const SizedBox(width: 2),
                 Text('${r.integer('rating')}', style: context.type.caption.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(width: SwSpace.s3),

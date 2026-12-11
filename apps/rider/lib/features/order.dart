@@ -106,11 +106,23 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   DateTime? _downAt;
   double _extent = 0;
 
+  // Camera: the map frames store, rider and client above the sheet's *settled* snap (peek/half/full), and
+  // re-frames on snap, re-route and every ~150 m the rider moves — until the rider pans; then Re-centre.
+  int? _stop;
+  Timer? _settle;
+  bool _following = true;
+  int _recentre = 0;
+  Object? _fitKey, _frozenFit;
+
   @override
   void dispose() {
+    _settle?.cancel();
     _sheet.dispose();
     super.dispose();
   }
+
+  /// Map space hidden by the sheet at a snap. Full covers almost everything, so it keeps the half frame.
+  static double _coveredPx(int stop, double peekPx, double h) => stop == 0 ? peekPx : h * 0.52;
 
   double _peekPx(BuildContext context) => 90 + 22 * MediaQuery.textScalerOf(context).scale(1) + context.safe.bottom;
 
@@ -181,6 +193,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             2 => 0.92,
             _ => 0.52,
           };
+          final stop = _stop ??= (remembered ?? 1).round();
+          final bucket = here == null ? '' : '${(here.lat / 0.0014).round()},${(here.lng / 0.0014).round()}';
+          final fitKey = _fitKey = _following ? 'job-${j.str('id')}|$toStore|$stop|${j.strN('route').hashCode}|$bucket|$_recentre' : _frozenFit;
+          final shownExtent = _extent == 0 ? initial : _extent;
           return Stack(
             children: [
               Positioned.fill(
@@ -188,6 +204,15 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   onPointerDown: (e) {
                     _down = e.position;
                     _downAt = DateTime.now();
+                  },
+                  onPointerMove: (e) {
+                    final d = _down;
+                    if (_following && d != null && (e.position - d).distance > 12) {
+                      setState(() {
+                        _frozenFit = _fitKey;
+                        _following = false;
+                      });
+                    }
                   },
                   onPointerUp: (e) {
                     final d = _down;
@@ -198,9 +223,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   },
                   child: SwMap(
                     key: const ValueKey('order-map'),
-                    fitKey: 'job-${j.str('id')}-$toStore',
-                    // Wide side padding: the store's name chip hangs ~90 dp either side of its pin.
-                    padding: EdgeInsets.only(top: context.safe.top + 80, bottom: h * 0.5, left: 96, right: 96),
+                    fitKey: fitKey,
+                    // Side padding: the store's name chip hangs ~90 dp either side of its pin; the top clears the
+                    // back button; the bottom is the sheet at its settled snap.
+                    padding: EdgeInsets.only(top: context.safe.top + 64, bottom: _coveredPx(stop, peekPx, h), left: 72, right: 72),
                     markers: [
                       if (storePt != null) SwMarker('store', PinKind.store, storePt, label: j.obj('store')?.str('name'), chip: true, merged: nearStore),
                       if (dropPt != null) SwMarker('client', PinKind.client, dropPt, merged: nearDrop),
@@ -230,6 +256,11 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                     if ((n.extent - stops[i]).abs() < (n.extent - stops[k]).abs()) k = i;
                   }
                   if (ref.read(sheetSnapProvider) != k) ref.read(sheetSnapProvider.notifier).set(k.toDouble());
+                  // Re-frame once the sheet has settled, not on every drag frame.
+                  _settle?.cancel();
+                  _settle = Timer(const Duration(milliseconds: 220), () {
+                    if (mounted && _stop != k) setState(() => _stop = k);
+                  });
                   if ((n.extent - _extent).abs() > 0.01) setState(() => _extent = n.extent);
                   return false;
                 },
@@ -245,6 +276,23 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   builder: (context, scroll) => _Sheet(job: j, st: st, scroll: scroll, readOnly: readOnly, onAction: () => _snap(SheetStop.peek, peek)),
                 ),
               ),
+              // Re-centre after the rider panned the map (hidden while the sheet covers the map).
+              if (!_following && shownExtent < 0.7)
+                Positioned(
+                  right: SwSpace.s4,
+                  bottom: shownExtent * h + SwSpace.s3,
+                  child: SwIconButton(
+                    key: const ValueKey('recentre'),
+                    icon: Ic.locateFixed,
+                    semanticLabel: s('track.recentre'),
+                    filled: true,
+                    haptic: true,
+                    onPressed: () => setState(() {
+                      _following = true;
+                      _recentre++;
+                    }),
+                  ),
+                ),
               // "Show details" once the sheet is minimised.
               Positioned(
                 left: 0,

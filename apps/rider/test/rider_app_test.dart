@@ -8,6 +8,7 @@ import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/ui/splash.dart';
+import 'package:roj_flutter/ui/sw_map.dart';
 import 'package:roj_rider/app.dart';
 import 'package:roj_rider/features/history.dart';
 import 'package:roj_rider/router.dart';
@@ -125,6 +126,42 @@ void main() {
     await t.tap(find.byKey(const ValueKey('show-details')));
     await settle(t);
     expect(h.container.read(sheetSnapProvider), 1);
+    await _close(t, h);
+  });
+
+  testWidgets('order map frames store, rider and client above the sheet per snap; a pan offers Re-centre', (t) async {
+    final id = ((fx('rider_me')['jobs'] as List)[1] as Map)['id'];
+    final h = await _open(t, '/jobs/$id');
+    final screen = t.view.physicalSize / t.view.devicePixelRatio;
+    List<Offset> pins() => find.byType(MapPin).evaluate().map((e) => t.getCenter(find.byWidget(e.widget))).toList();
+    // Half: every pin sits in the map space above the sheet, and the trip fills the frame (not a tiny cluster).
+    var p = pins();
+    expect(p.length, greaterThanOrEqualTo(2));
+    final halfTop = screen.height * (1 - 0.52);
+    for (final o in p) {
+      expect(o.dy, lessThan(halfTop), reason: 'pin hidden under the half sheet');
+      expect(o.dy, greaterThan(0));
+    }
+    final xs = p.map((o) => o.dx), ys = p.map((o) => o.dy);
+    final spreadX = xs.reduce((a, b) => a > b ? a : b) - xs.reduce((a, b) => a < b ? a : b);
+    expect(spreadX, greaterThan(screen.width * 0.4), reason: 'markers clustered: camera too far out');
+    final halfLowest = ys.reduce((a, b) => a > b ? a : b);
+    // Peek: the camera re-frames into the larger map area (pins move down with it).
+    await t.tapAt(const Offset(330, 120));
+    await settle(t);
+    await t.pump(const Duration(milliseconds: 600));
+    expect(h.container.read(sheetSnapProvider), 0);
+    final peekLowest = pins().map((o) => o.dy).reduce((a, b) => a > b ? a : b);
+    expect(peekLowest, greaterThan(halfLowest + 40));
+    expect(t.getTopLeft(find.text('Deliver to Neema')).dy, greaterThan(peekLowest));
+    // A pan stops following; Re-centre brings the fitted frame back.
+    expect(find.byKey(const ValueKey('recentre')), findsNothing);
+    await t.dragFrom(const Offset(200, 260), const Offset(90, 60));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('recentre')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('recentre')));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('recentre')), findsNothing);
     await _close(t, h);
   });
 

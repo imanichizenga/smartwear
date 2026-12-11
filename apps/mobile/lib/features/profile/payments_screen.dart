@@ -17,7 +17,8 @@ class PaymentsScreen extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(paymentHistoryProvider);
-    await ref.refresh(paymentMethodsProvider.future);
+    ref.invalidate(paymentMethodsProvider);
+    await ref.read(paymentMethodsProvider.future);
   }
 
   @override

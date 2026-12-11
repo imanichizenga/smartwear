@@ -1,3 +1,0 @@
-tags:
-  # Broken on main before the Rider app split (M4); fix in M9 polish. CI runs these in a non-blocking step.
-  known-failing:

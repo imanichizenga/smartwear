@@ -207,6 +207,7 @@ class PostCard extends ConsumerStatefulWidget {
 
 class _PostCardState extends ConsumerState<PostCard> {
   final _idle = IdleOnce();
+  Timer? _hintOff;
   bool _hint = false;
 
   List<Json> get _slides => widget.post.list('slides');
@@ -227,17 +228,20 @@ class _PostCardState extends ConsumerState<PostCard> {
   void _maybeHint() {
     if (_slides.length < 2 || context.reduceMotion) return;
     if (!widget.focused) return _idle.cancel();
-    _idle.schedule(const Duration(milliseconds: 2500), () async {
+    _idle.schedule(const Duration(milliseconds: 2500), () {
       if (!mounted) return;
       setState(() => _hint = true);
-      await Future<void>.delayed(const Duration(milliseconds: 1400));
-      if (mounted) setState(() => _hint = false);
+      // A cancellable timer (not Future.delayed): a card disposed mid-hint (drawer opened, page left) stops it.
+      _hintOff = Timer(const Duration(milliseconds: 1400), () {
+        if (mounted) setState(() => _hint = false);
+      });
     });
   }
 
   @override
   void dispose() {
     _idle.cancel();
+    _hintOff?.cancel();
     super.dispose();
   }
 

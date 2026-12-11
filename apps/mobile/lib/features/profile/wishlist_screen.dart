@@ -68,7 +68,8 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen> {
             onRefresh: () async {
               setState(_hidden.clear);
               ref.invalidate(wishlistProvider);
-              await ref.refresh(wishlistProductsProvider.future);
+              ref.invalidate(wishlistProductsProvider);
+              await ref.read(wishlistProductsProvider.future);
             },
             child: items.isEmpty
                 ? LayoutBuilder(

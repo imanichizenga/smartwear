@@ -15,8 +15,6 @@ import 'package:smartwear/router.dart';
 import 'package:roj_flutter/ui/sw_image.dart';
 
 /// Fails on main since before M4 (see docs/DECISIONS.md, "Known-failing customer tests"); CI runs it non-blocking.
-const knownFailing = ['known-failing'];
-
 Json _fx(String name) => Map<String, dynamic>.from(jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Map);
 
 const _promo = {'code': 'WELCOME10', 'ok': true, 'discount': 5000, 'freeDelivery': false};
@@ -137,9 +135,12 @@ void main() {
 
   testWidgets('"bag" mode: the box is in the Bag', (t) async {
     final (c, _) = await _pump(t, '/bag', entry: 'bag');
+    // The box sits after the bag lines: below the fold with three 4:5 lines, so the lazy list builds it on scroll.
+    await t.dragUntilVisible(_field, find.byType(ListView).first, const Offset(0, -200));
+    await _settle(t);
     expect(_field, findsOneWidget);
     await _teardown(t, c);
-  }, tags: knownFailing);
+  });
 
   testWidgets('"checkout" mode: none in the Bag; "Have a code?" in Checkout expands to the box', (t) async {
     final (c, _) = await _pump(t, '/bag', entry: 'checkout');

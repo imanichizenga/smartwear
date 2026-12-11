@@ -213,7 +213,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
     final sheetH = MediaQuery.sizeOf(context).height * 0.42;
     // While following a live rider, refit about every 150 m they travel (not on every fix: no camera jitter).
     final bucket = showRider ? '${(_rider!.lat / 0.0014).round()},${(_rider!.lng / 0.0014).round()}' : '';
-    final fitKey = _following ? '${phase.name}|${showRider ? 'r' : ''}|$bucket|$_recentre' : _frozenFit;
+    // A re-route (`job.route`) re-frames too, so the new line is fully visible above the sheet.
+    final fitKey = _following ? '${phase.name}|${showRider ? 'r' : ''}|$bucket|${(_liveRoute ?? d?.strN('route')).hashCode}|$_recentre' : _frozenFit;
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
@@ -596,7 +597,7 @@ class _RiderCard extends ConsumerWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(SwRadius.full), border: Border.all(color: c.hairline)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Ic.star, size: 10, color: c.accent), const SizedBox(width: 2), Text(rider.dbl('rating').toStringAsFixed(1), style: context.type.labelS)]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [const RatingStar(size: 10), const SizedBox(width: 2), Text(rider.dbl('rating').toStringAsFixed(1), style: context.type.labelS)]),
           ),
         ),
       ]),
@@ -745,7 +746,7 @@ class _DeliveredState extends ConsumerState<_Delivered> with SingleTickerProvide
                   scale: i <= _stars ? 1.15 : 1,
                   duration: SwMotion.base,
                   curve: Curves.easeOutBack,
-                  child: Icon(Ic.star, size: 34, color: i <= _stars ? c.accent : c.hairline),
+                  child: RatingStar(size: 34, fill: i <= _stars ? 1 : 0),
                 ),
               ),
             ),

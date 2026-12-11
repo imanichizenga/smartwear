@@ -461,7 +461,7 @@ class _MessageList extends StatelessWidget {
         final next = idx < n - 1 ? items[idx + 1] : null;
         final at = _at(m);
         final newDay = prev == null || !_sameDay(_at(prev), at);
-        final groupedWithPrev = !newDay && prev != null && prev.str('sender') == m.str('sender') && at.difference(_at(prev)).inMinutes < 5;
+        final groupedWithPrev = !newDay && prev.str('sender') == m.str('sender') && at.difference(_at(prev)).inMinutes < 5;
         final groupedWithNext = next != null && next.str('sender') == m.str('sender') && _sameDay(_at(next), at) && _at(next).difference(at).inMinutes < 5;
         return Column(children: [
           if (newDay) _DaySeparator(at: at),

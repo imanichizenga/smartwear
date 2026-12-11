@@ -6,7 +6,6 @@ import 'package:roj_flutter/l10n/strings.dart';
 import 'package:smartwear/ui/social.dart';
 
 /// Fails on main since before M4 (see docs/DECISIONS.md, "Known-failing customer tests"); CI runs it non-blocking.
-const knownFailing = ['known-failing'];
 
 Widget _app(Widget child, {Brightness b = Brightness.light, bool reduceMotion = false, String locale = 'en'}) {
   final c = ProviderContainer();
@@ -64,16 +63,19 @@ void main() {
               SizedBox.square(dimension: 68, child: SourceRing(source: src, seen: seen, child: const ColoredBox(color: Color(0xFF888888)))),
           const SourceBadge(SocialSource.instagram),
           const SourceBadge(SocialSource.whatsapp),
+          const SourceBadge(SocialSource.facebook),
           const SourceBadge(SocialSource.editorial),
         ]),
         b: b,
       ));
       await t.pump(const Duration(seconds: 1));
-      expect(find.byType(SourceRing), findsNWidgets(6));
+      // One ring per source × seen/unseen (Facebook joined as a source in 04ec23f).
+      expect(find.byType(SourceRing), findsNWidgets(SocialSource.values.length * 2));
       expect(find.bySemanticsLabel('Instagram'), findsOneWidget);
       expect(find.bySemanticsLabel('WhatsApp'), findsOneWidget);
+      expect(find.bySemanticsLabel('Facebook'), findsOneWidget);
       expect(t.takeException(), isNull);
-    }, tags: knownFailing);
+    });
   }
 
   Future<int> tickers(WidgetTester t, {required SocialSource source, required bool seen, bool reduceMotion = false}) async {

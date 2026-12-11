@@ -197,7 +197,7 @@ class _HistoryRow extends ConsumerWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Ic.star, size: 12, color: c.accent),
+                    const RatingStar(size: 12),
                     const SizedBox(width: 2),
                     Text('${item.integer('rating')}', style: context.type.caption),
                   ],

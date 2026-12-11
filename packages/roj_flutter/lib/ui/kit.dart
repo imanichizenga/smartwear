@@ -872,22 +872,80 @@ class SwatchPicker extends StatelessWidget {
 }
 
 class RatingStars extends StatelessWidget {
-  const RatingStars({super.key, required this.rating, this.size = 14, this.count});
+  const RatingStars({super.key, required this.rating, this.size = 14, this.count, this.max = 5});
   final double rating;
   final double size;
   final int? count;
+  final int max;
   @override
   Widget build(BuildContext context) {
     final c = context.sw;
+    final r = rating.clamp(0, max.toDouble()).toDouble();
     return Semantics(
-      label: '${rating.toStringAsFixed(1)} out of 5',
+      label: '${r.toStringAsFixed(1)} out of $max',
       excludeSemantics: true,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (var i = 1; i <= 5; i++) Icon(Ic.star, size: size, color: i <= rating.round() ? c.accent : c.hairline),
+        for (var i = 0; i < max; i++)
+          Padding(
+            padding: EdgeInsets.only(right: i == max - 1 ? 0 : size * 0.12),
+            // Each star is filled by its share of the rating: 4.8 → four full stars and one 80 % star.
+            child: CustomPaint(size: Size.square(size), painter: StarPainter(fill: (r - i).clamp(0, 1).toDouble(), color: c.accent, empty: c.hairline)),
+          ),
         if (count != null) Padding(padding: const EdgeInsets.only(left: SwSpace.s1_5), child: Text('($count)', style: context.type.caption.copyWith(color: c.muted))),
       ]),
     );
   }
+}
+
+/// One solid gold star beside a rating number ("★ 4.8"); [fill] < 1 for a partial star, 0 for an empty one.
+class RatingStar extends StatelessWidget {
+  const RatingStar({super.key, this.size = 14, this.fill = 1, this.color});
+  final double size;
+  final double fill;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: CustomPaint(size: Size.square(size), painter: StarPainter(fill: fill, color: color ?? context.sw.accent, empty: context.sw.hairline)),
+      );
+}
+
+/// A rounded five-point star, filled left to right by [fill] (0–1) over an [empty] star.
+class StarPainter extends CustomPainter {
+  const StarPainter({required this.fill, required this.color, required this.empty});
+  final double fill;
+  final Color color, empty;
+
+  static Path star(Size s) {
+    final cx = s.width / 2, cy = s.height * 0.53, ro = s.width * 0.5, ri = ro * 0.45;
+    final p = Path();
+    for (var i = 0; i < 10; i++) {
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final r = i.isEven ? ro : ri;
+      final pt = Offset(cx + r * math.cos(a), cy + r * math.sin(a));
+      i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
+    }
+    return p..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = star(size);
+    final round = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = size.width * 0.08;
+    canvas.drawPath(path, Paint()..color = empty);
+    canvas.drawPath(path, round..color = empty);
+    if (fill <= 0) return;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(-size.width, -size.height, size.width * (1 + fill), size.height * 3));
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawPath(path, round..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(StarPainter old) => old.fill != fill || old.color != color || old.empty != empty;
 }
 
 /* ================================================================ inputs */

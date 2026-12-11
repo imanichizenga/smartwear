@@ -170,6 +170,7 @@ class SwMap extends ConsumerStatefulWidget {
     this.fitKey,
     this.center,
     this.zoom = 14.5,
+    this.maxZoom = 17,
     this.interactive = true,
     this.onCameraIdle,
     this.searching = false,
@@ -178,15 +179,19 @@ class SwMap extends ConsumerStatefulWidget {
   final List<SwMarker> markers;
   final List<SwRoute> routes;
 
-  /// Space covered by sheets/headers, so fitted content stays visible.
+  /// Space covered by sheets/headers, so fitted content stays visible. Fits frame everything inside the rest of
+  /// the map with a small margin; pass the current sheet height (per snap) so the frame is never too small.
   final EdgeInsets padding;
 
-  /// Changing it re-fits the camera to all markers and routes.
+  /// Changing it re-fits the camera to all markers and routes (animated; instant with Reduce Motion).
   final Object? fitKey;
 
   /// Fixed camera centre (set-on-map); with [onCameraIdle] the map reports where it settled.
   final LatLngD? center;
   final double zoom;
+
+  /// The closest a fit may zoom in, so points a few metres apart still keep some street around them.
+  final double maxZoom;
   final bool interactive;
   final ValueChanged<LatLngD>? onCameraIdle;
 
@@ -213,6 +218,37 @@ class _SwMapState extends ConsumerState<SwMap> {
       if (widget.searching) IgnorePointer(child: _SearchRings(padding: widget.padding)),
     ]);
   }
+}
+
+/* ================================================================== fitting */
+
+/// Margin kept around fitted content inside the padded area (marker radius + a little air).
+const _fitMargin = 28.0;
+
+/// Bounds of [pts], widened to at least the span shown at [maxZoom] (≈ 256 dp tiles), so two close points
+/// don't fill the screen edge to edge. Returns (south, west, north, east).
+(double, double, double, double) fitBounds(List<LatLngD> pts, {required double maxZoom, Size? viewport}) {
+  var s = pts.first.lat, n = s, w = pts.first.lng, e = w;
+  for (final p in pts) {
+    s = math.min(s, p.lat);
+    n = math.max(n, p.lat);
+    w = math.min(w, p.lng);
+    e = math.max(e, p.lng);
+  }
+  final vw = viewport?.width ?? 360;
+  final minLng = vw / (256 * math.pow(2, maxZoom)) * 360;
+  if (e - w < minLng) {
+    final c = (e + w) / 2;
+    w = c - minLng / 2;
+    e = c + minLng / 2;
+  }
+  final minLat = minLng * math.cos(((s + n) / 2) * math.pi / 180) * ((viewport?.height ?? 360) / vw).clamp(0.4, 2.5);
+  if (n - s < minLat) {
+    final c = (n + s) / 2;
+    s = c - minLat / 2;
+    n = c + minLat / 2;
+  }
+  return (s, w, n, e);
 }
 
 /* ================================================================== gliding positions */
@@ -361,14 +397,13 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
       c.animateCamera(gm.CameraUpdate.newLatLngZoom(_ll(pts.first), w.zoom));
       return;
     }
-    var s = pts.first.lat, n = s, west = pts.first.lng, e = west;
-    for (final p in pts) {
-      s = math.min(s, p.lat);
-      n = math.max(n, p.lat);
-      west = math.min(west, p.lng);
-      e = math.max(e, p.lng);
-    }
-    c.animateCamera(gm.CameraUpdate.newLatLngBounds(gm.LatLngBounds(southwest: gm.LatLng(s, west), northeast: gm.LatLng(n, e)), 56));
+    final (s, west, n, e) = fitBounds(pts, maxZoom: w.maxZoom, viewport: context.size);
+    final update = gm.CameraUpdate.newLatLngBounds(gm.LatLngBounds(southwest: gm.LatLng(s, west), northeast: gm.LatLng(n, e)), _fitMargin);
+    // After this frame: the map must have its new padding (a sheet snap changes it) before it fits inside it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _c != c) return;
+      context.reduceMotion ? c.moveCamera(update) : c.animateCamera(update);
+    });
   }
 
   @override
@@ -551,7 +586,7 @@ class _TileMapState extends ConsumerState<_TileMap> with TickerProviderStateMixi
       _ctl.move(_ll(pts.first), w.zoom);
       return;
     }
-    _ctl.fitCamera(fm.CameraFit.coordinates(coordinates: pts.map(_ll).toList(), padding: w.padding + const EdgeInsets.all(48), maxZoom: 17));
+    _ctl.fitCamera(fm.CameraFit.coordinates(coordinates: pts.map(_ll).toList(), padding: w.padding + const EdgeInsets.all(_fitMargin + 8), maxZoom: w.maxZoom));
   }
 
   @override
@@ -643,6 +678,14 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
   Offset _pan0 = Offset.zero, _focal0 = Offset.zero;
   Object? _fitted;
 
+  // The camera glides from the last frame to a new fit (sheet snap, re-route, new markers) instead of jumping.
+  // (forward() notifies synchronously from inside build — that frame is already being built, so no setState then.)
+  late final AnimationController _cam = AnimationController(vsync: this, duration: SwMotion.slow)
+    ..addListener(() {
+      if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) setState(() {});
+    });
+  _Projection? _from, _to;
+
   SwMap get w => widget.widget;
 
   @override
@@ -650,6 +693,27 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
     super.initState();
     syncGlides(w.markers);
     _fitted = w.fitKey;
+  }
+
+  _Projection _camera(_Projection target, bool reduce) {
+    final to = _to;
+    if (to == null || reduce) {
+      _to = target;
+      _from = null;
+      return target;
+    }
+    if (!to.closeTo(target)) {
+      _from = _shownProj(to);
+      _to = target;
+      _cam.forward(from: 0);
+    }
+    return _shownProj(_to!);
+  }
+
+  _Projection _shownProj(_Projection to) {
+    final from = _from;
+    if (from == null || !_cam.isAnimating) return to;
+    return _Projection.lerp(from, to, SwMotion.atelier.transform(_cam.value));
   }
 
   @override
@@ -675,6 +739,7 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
 
   @override
   void dispose() {
+    _cam.dispose();
     disposeGlides();
     disposeRoutes();
     super.dispose();
@@ -686,13 +751,18 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
   @override
   Widget build(BuildContext context) {
     final c = context.sw;
+    final reduce = context.reduceMotion;
     return LayoutBuilder(builder: (context, box) {
       final size = Size(box.maxWidth, box.maxHeight);
       final inner = w.padding.deflateRect(Offset.zero & size);
-      final proj = _Projection.fit(
-        w.center != null ? [w.center!] : [...w.markers.map((m) => m.point), ...w.routes.expand((r) => r.points)],
-        inner.deflate(40),
-        zoomForSingle: w.zoom,
+      final proj = _camera(
+        _Projection.fit(
+          w.center != null ? [w.center!] : [...w.markers.map((m) => m.point), ...w.routes.expand((r) => r.points)],
+          inner.deflate(_fitMargin),
+          zoomForSingle: w.zoom,
+          maxZoom: w.maxZoom,
+        ),
+        reduce,
       );
       Offset at(LatLngD p) => (proj.toScreen(p) - inner.center) * _k + inner.center + _pan;
       final body = Stack(clipBehavior: Clip.hardEdge, children: [
@@ -742,7 +812,22 @@ class _Projection {
   static double _merc(double lat) => math.log(math.tan(math.pi / 4 + lat * math.pi / 360)) * 180 / math.pi;
   static double _unmerc(double y) => (2 * math.atan(math.exp(y * math.pi / 180)) - math.pi / 2) * 180 / math.pi;
 
-  factory _Projection.fit(List<LatLngD> pts, Rect r, {double zoomForSingle = 15}) {
+  /// Pixels per degree at a zoom level (256 dp tiles, like Google and OSM).
+  static double _scaleAt(double zoom) => 256 * math.pow(2, zoom) / 360;
+
+  static _Projection lerp(_Projection a, _Projection b, double t) => _Projection(
+        a.cx + (b.cx - a.cx) * t,
+        a.cy + (b.cy - a.cy) * t,
+        // Zoom eases in log space, like a real map camera.
+        math.exp(math.log(a.scale) + (math.log(b.scale) - math.log(a.scale)) * t),
+        Offset.lerp(a.screenCenter, b.screenCenter, t)!,
+      );
+
+  /// Same frame within half a pixel.
+  bool closeTo(_Projection o) =>
+      ((cx - o.cx) * scale).abs() < 0.5 && ((cy - o.cy) * scale).abs() < 0.5 && (scale / o.scale - 1).abs() < 0.002 && (screenCenter - o.screenCenter).distance < 0.5;
+
+  factory _Projection.fit(List<LatLngD> pts, Rect r, {double zoomForSingle = 15, double maxZoom = 17}) {
     if (pts.isEmpty) pts = const [darEsSalaam];
     var s = pts.first.lat, n = s, w = pts.first.lng, e = w;
     for (final p in pts) {
@@ -751,10 +836,12 @@ class _Projection {
       w = math.min(w, p.lng);
       e = math.max(e, p.lng);
     }
-    // A single point gets a neighbourhood-sized frame (~zoom level) instead of infinite zoom.
-    final span = 360 / math.pow(2, zoomForSingle) * 1.2;
-    final dx = math.max(e - w, span), dy = math.max(_merc(n) - _merc(s), span * 0.7);
-    final scale = math.min(r.width / dx, r.height / dy);
+    final dx = e - w, dy = _merc(n) - _merc(s);
+    // A single point gets a neighbourhood frame at [zoomForSingle]; several points fill the frame, but never
+    // closer than [maxZoom] (two dots metres apart still show the street around them).
+    final scale = (dx < 1e-9 && dy < 1e-9)
+        ? _scaleAt(zoomForSingle)
+        : math.min(math.min(dx < 1e-9 ? double.infinity : r.width / dx, dy < 1e-9 ? double.infinity : r.height / dy), _scaleAt(maxZoom));
     return _Projection((w + e) / 2, (_merc(s) + _merc(n)) / 2, scale, r.center);
   }
 

@@ -139,7 +139,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           final count = feed.items.length + 1; // + end-of-feed page
           return SwRefresh(
             onRefresh: () async {
-              await ref.refresh(looksFeedProvider.future);
+              ref.invalidate(looksFeedProvider);
+              await ref.read(looksFeedProvider.future);
               if (_pages.hasClients) _pages.jumpToPage(0);
             },
             child: PageView.builder(
