@@ -728,6 +728,10 @@ class MonitoringThresholds(BaseModel):
     paymentReconcileFailuresPerHour: int = Field(5, ge=1, le=1000)
     dbSizeGb: float = Field(20, ge=0.1, le=10000)
     diskPercent: int = Field(85, ge=50, le=99)
+    # Maps §7: a Google API's calls in the last hour above this many times its 7-day hourly average (and at least
+    # mapsSpikeMinCalls) look like a bug or abuse.
+    mapsSpikeFactor: float = Field(5, ge=1.5, le=100)
+    mapsSpikeMinCalls: int = Field(500, ge=10, le=1_000_000)
 
 
 class Monitoring(BaseModel):

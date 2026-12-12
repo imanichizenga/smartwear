@@ -163,6 +163,29 @@ def check_integrations() -> list[Problem]:
     ]
 
 
+def check_maps() -> list[Problem]:
+    """Maps §7: an open circuit breaker (customers are on the simulation provider for that API), and usage spikes."""
+    from datetime import date
+
+    from core.integrations import google_maps as gm
+
+    if not gm.configured():
+        return []
+    out = [
+        Problem(f"maps_breaker:{api}", "maps", "critical", f"{gm.API_NAMES.get(api, api)} is failing — paused", "Repeated timeouts or server errors from Google. Customers get estimated routes and the offline search for now; it retries every minute.")
+        for api in gm.open_breakers()
+    ]
+    t = _t()
+    days = [(date.today() - timedelta(days=i)).isoformat() for i in range(1, 8)]
+    history = [gm.day_stats(d) for d in days]
+    for api in gm.TIMEOUTS:
+        hour = metrics.total(f"maps_calls:{api}", 60)
+        avg = sum(h.get(api, {}).get("calls", 0) for h in history) / (7 * 24)
+        if hour >= t.mapsSpikeMinCalls and hour >= t.mapsSpikeFactor * max(avg, 1):
+            out.append(Problem(f"maps_spike:{api}", "maps", "warning", f"{gm.API_NAMES.get(api, api)}: {hour} calls in the last hour", f"About {hour / max(avg, 1):.0f}× the usual hourly volume ({avg:.0f}). A loop in the code or abuse can run up the Google bill — check Live Operations and the API logs.", {"hour": hour, "avg": round(avg, 1)}))
+    return out
+
+
 def check_uptime() -> list[Problem]:
     from . import uptime
 
@@ -179,6 +202,7 @@ CHECKS: dict[str, Callable[[], list[Problem]]] = {
     "backup": check_backup,
     "integration": check_integrations,
     "uptime": check_uptime,
+    "maps": check_maps,
 }
 
 

@@ -53,7 +53,7 @@ def test_existing_install_with_a_key_keeps_google():
     settings_service.invalidate("maps.google")
     settings_service._local.clear()
     assert settings_service.get("maps.google").provider == "google"
-    assert maps.get() is google_maps
+    assert maps.get().module is google_maps
 
 
 @pytest.mark.django_db
@@ -192,7 +192,21 @@ def test_explain_covers_routes_quota_and_disabled():
 # ------------------------------------------------------------------ Test connection
 
 
+def _mock_optional_apis(ok: bool = True):
+    """Maps §7: the optional testers (Route Matrix, Roads, Geolocation, Street View metadata, Static Maps)."""
+    if ok:
+        respx.post(google_maps.ROUTE_MATRIX).mock(return_value=httpx.Response(200, json=[{"originIndex": 0, "destinationIndex": 0, "duration": "600s"}]))
+        respx.get(url__startswith=f"{google_maps.ROADS}/nearestRoads").mock(return_value=httpx.Response(200, json={"snappedPoints": [{"location": {}}]}))
+        respx.post(url__startswith=google_maps.GEOLOCATE).mock(return_value=httpx.Response(200, json={"location": {"lat": -6.8, "lng": 39.2}, "accuracy": 1200}))
+        respx.get(url__startswith=f"{google_maps.STREETVIEW}/metadata").mock(return_value=httpx.Response(200, json={"status": "OK"}))
+        respx.get(url__startswith=google_maps.STATICMAP).mock(return_value=httpx.Response(200, content=b"\x89PNG", headers={"content-type": "image/png"}))
+    else:
+        for m, u in (("post", google_maps.ROUTE_MATRIX), ("get", google_maps.ROADS), ("post", google_maps.GEOLOCATE), ("get", google_maps.STREETVIEW), ("get", google_maps.STATICMAP)):
+            getattr(respx, m)(url__startswith=u).mock(return_value=httpx.Response(403, json=fx("routes_403_not_enabled.json")))
+
+
 def _mock_all_ok():
+    _mock_optional_apis()
     respx.get(google_maps.GEOCODE).mock(return_value=httpx.Response(200, json=fx("geocode_ok.json")))
     respx.post(PLACES_AC).mock(return_value=httpx.Response(200, json=fx("places_autocomplete_ok.json")))
     respx.post(google_maps.ROUTES).mock(return_value=httpx.Response(200, json=fx("routes_ok.json")))
@@ -214,7 +228,11 @@ def test_passing_test_switches_simulation_to_google():
     _mock_all_ok()
     res = run_maps_test({})
     assert res["ok"], res
-    assert [c["name"] for c in res["checks"]] == ["Geocoding API", "Places API (New) — Autocomplete", "Routes API", "Provider"]
+    assert [c["name"] for c in res["checks"]] == [
+        "Geocoding API", "Places API (New) — Autocomplete", "Routes API", "Routes API — Route Matrix", "Roads API", "Geolocation API",
+        "Street View Static API (metadata)", "Maps Static API", "Provider",
+    ]
+    assert all(c["ok"] for c in res["checks"])
     assert settings_service.get("maps.google").provider == "google"
 
 
@@ -225,8 +243,13 @@ def test_failing_test_keeps_simulation_and_explains_each_api():
     respx.get(google_maps.GEOCODE).mock(return_value=httpx.Response(200, json=fx("geocode_denied_invalid_key.json")))
     respx.post(PLACES_AC).mock(return_value=httpx.Response(403, json=fx("places_403_not_enabled.json")))
     respx.post(google_maps.ROUTES).mock(return_value=httpx.Response(403, json=fx("routes_403_not_enabled.json")))
+    _mock_optional_apis(ok=False)
     res = run_maps_test({})
     assert res["ok"] is False
+    # Optional APIs fail on their own, explained, without blocking the required three.
+    opt = {c["name"]: c for c in res["checks"] if c.get("optional")}
+    assert set(opt) == {"Routes API — Route Matrix", "Roads API", "Geolocation API", "Street View Static API (metadata)", "Maps Static API"}
+    assert not any(c["ok"] for c in opt.values())
     msgs = {c["name"]: c["message"] for c in res["checks"]}
     assert msgs["Geocoding API"].startswith("The server API key is not valid")
     assert msgs["Places API (New) — Autocomplete"] == "Places API (New) is not enabled for this key — enable it in Google Cloud → APIs & Services."
@@ -243,6 +266,7 @@ def test_settings_test_endpoint_returns_checks_not_a_500(admin_user):
     respx.get(google_maps.GEOCODE).mock(side_effect=httpx.ReadTimeout("slow"))
     respx.post(PLACES_AC).mock(return_value=httpx.Response(200, json=fx("places_autocomplete_ok.json")))
     respx.post(google_maps.ROUTES).mock(return_value=httpx.Response(429, json=fx("routes_429.json")))
+    _mock_optional_apis()
     r = admin_client(admin_user).post("/v1/admin/settings/maps.google/test", {}, format="json")
     assert r.status_code == 200
     body = r.json()

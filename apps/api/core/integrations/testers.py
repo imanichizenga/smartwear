@@ -127,6 +127,45 @@ def test_google_auth(params: dict) -> dict:
     return _result(checks)
 
 
+def _optional_maps_checks(c: httpx.Client, cfg, lat: float, lng: float, checks: list) -> None:
+    from . import google_maps
+    from .google_maps import _json, _rpc_error, explain
+
+    key = cfg.serverApiKey
+
+    def rpc(name: str, api: str, r: httpx.Response, ok_detail) -> None:
+        d = _json(r)
+        if r.is_success:
+            checks.append(_check(name, True, ok_detail(d), optional=True))
+        else:
+            st, msg, reason = _rpc_error(r, d)
+            checks.append(_check(name, False, explain(api, status=st, message=msg, reason=reason), optional=True))
+
+    probes = [
+        ("Routes API — Route Matrix", "matrix", lambda: c.post(google_maps.ROUTE_MATRIX, json={"origins": [{"waypoint": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}}], "destinations": [{"waypoint": {"location": {"latLng": {"latitude": -6.7735, "longitude": 39.2695}}}}], "travelMode": "DRIVE"}, headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": "originIndex,destinationIndex,duration"}), lambda d: "1 × 1 matrix answered"),
+        ("Roads API", "roads", lambda: c.get(f"{google_maps.ROADS}/nearestRoads", params={"points": f"{lat},{lng}", "key": key}), lambda d: f"{len(d.get('snappedPoints', []))} nearest-road point(s)"),
+        ("Geolocation API", "geolocation", lambda: c.post(google_maps.GEOLOCATE, params={"key": key}, json={"considerIp": True}), lambda d: f"±{int(d.get('accuracy', 0))} m from this server's IP"),
+    ]
+    for name, api, call, detail in probes:
+        try:
+            rpc(name, api, call(), detail)
+        except httpx.HTTPError:
+            checks.append(_check(name, False, explain(api, status="NETWORK"), optional=True))
+    for name, api, path in (("Street View Static API (metadata)", "streetview", "/metadata"), ("Maps Static API", "staticmap", "")):
+        try:
+            params = {"location": f"{lat},{lng}", "radius": 50} if api == "streetview" else {"center": f"{lat},{lng}", "zoom": 14, "size": "64x64"}
+            r = google_maps._static_get(path, params, base_url=google_maps.STATICMAP if api == "staticmap" else google_maps.STREETVIEW)
+            if api == "streetview":
+                st = _json(r).get("status", r.status_code)
+                ok = st in ("OK", "ZERO_RESULTS")
+                checks.append(_check(name, ok, "Imagery lookup works" if ok else explain(api, status=st, message=_json(r).get("error_message", "")), optional=True))
+            else:
+                ok = r.is_success and r.headers.get("content-type", "").startswith("image/")
+                checks.append(_check(name, ok, "Map images render" if ok else explain(api, status=r.status_code, message=r.text[:200]), optional=True))
+        except (httpx.HTTPError, google_maps.CircuitOpen):
+            checks.append(_check(name, False, explain(api, status="NETWORK"), optional=True))
+
+
 def test_maps(params: dict, admin=None) -> dict:
     """Geocoding, Places (New) and Routes with the saved server key. Every failure becomes one human sentence
     (google_maps.explain). With no key the simulation provider is checked instead; once every Google check passes,
@@ -172,6 +211,10 @@ def test_maps(params: dict, admin=None) -> dict:
                 checks.append(_check("Routes API", False, explain("routes", status=st, message=msg, reason=reason)))
         except httpx.HTTPError:
             checks.append(_check("Routes API", False, explain("routes", status="NETWORK")))
+        # Maps §7: the other APIs the app uses, one tester each. Optional: each feature degrades on its own.
+        _optional_maps_checks(c, cfg, lat, lng, checks)
+    if google_maps.open_breakers():
+        checks.append(_check("Circuit breakers", False, "Paused after repeated failures: " + ", ".join(google_maps.API_NAMES.get(a, a) for a in google_maps.open_breakers()) + " — the simulation stands in until Google recovers", optional=True))
     result = _result(checks)
     if result["ok"] and cfg.provider == "simulation":
         settings_service.update("maps.google", {"provider": "google"}, admin=admin)

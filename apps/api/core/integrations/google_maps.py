@@ -9,7 +9,12 @@ import hashlib
 import json
 import logging
 import math
+import random
 import re
+import threading
+import time
+from concurrent.futures import Future
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -78,6 +83,181 @@ def explain(api: str, *, status: str | int | None = None, message: str = "", rea
     return f"{name}: {message or st or 'unknown error'}"
 
 
+# ------------------------------------------------------------------ reliability (Maps §7)
+# Every Google call goes through `_send`: a timeout per API, retries with jitter on 429/5xx and network errors, a
+# per-API circuit breaker (repeated transient failures → open for a cooldown; the dispatcher in maps.py then serves
+# the simulation provider so customers can still pin and order), identical concurrent calls coalesced, and per-API
+# counters (calls, errors, latency, breaker trips) for Admin → Reports → Maps quality.
+
+TIMEOUTS = {"places": 6.0, "geocode": 6.0, "routes": 6.0, "matrix": 8.0, "roads": 8.0, "geolocation": 6.0, "streetview": 6.0, "staticmap": 8.0, "routeopt": 20.0, "oauth": 8.0}
+RETRIES = 2  # after the first try
+BREAKER_FAILURES = 5  # transient failures …
+BREAKER_WINDOW_S = 60  # … within this window open the breaker …
+BREAKER_COOLDOWN_S = 60  # … for this long; the next call after it is the trial
+LATENCY_BUCKETS_MS = (100, 200, 400, 800, 1600, 3200, 6400, 12800)
+STATS_TTL_S = 40 * 86400
+_TRANSIENT = {429, 500, 502, 503, 504}
+
+
+class CircuitOpen(Exception):  # noqa: N818 — reads better at call sites than CircuitOpenError
+    """Raised instead of calling Google while an API's breaker is open."""
+
+    def __init__(self, api: str) -> None:
+        super().__init__(f"{API_NAMES.get(api, api)} is paused after repeated failures")
+        self.api = api
+
+
+def _redis():
+    return settings_service.redis_client()
+
+
+def breaker_open(api: str) -> bool:
+    try:
+        return bool(_redis().exists(f"sw:maps:cb:{api}"))
+    except Exception:  # noqa: BLE001 — Redis down must not stop maps
+        return False
+
+
+def open_breakers() -> list[str]:
+    return [a for a in TIMEOUTS if breaker_open(a)]
+
+
+def _stat(api: str, *, ok: bool, ms: float, trip: bool = False) -> None:
+    try:
+        day = datetime.now(UTC).strftime("%Y-%m-%d")
+        k = f"sw:maps:stat:{day}:{api}"
+        bucket = next((b for b in LATENCY_BUCKETS_MS if ms <= b), "inf")
+        p = _redis().pipeline()
+        p.hincrby(k, "calls", 0 if trip else 1)
+        if not ok and not trip:
+            p.hincrby(k, "errors", 1)
+        if trip:
+            p.hincrby(k, "trips", 1)
+        else:
+            p.hincrby(k, f"ms:{bucket}", 1)
+        p.expire(k, STATS_TTL_S)
+        p.execute()
+        if not trip:
+            from monitoring import metrics
+
+            metrics.incr(f"maps_calls:{api}")  # per minute, for the usage-spike alert
+    except Exception:  # noqa: BLE001, S110 — metrics never break the call
+        pass
+
+
+def day_stats(day: str) -> dict[str, dict[str, int]]:
+    """{api: {calls, errors, trips, ms:<bucket>…}} for one UTC day (YYYY-MM-DD)."""
+    out: dict[str, dict[str, int]] = {}
+    try:
+        r = _redis()
+        for api in TIMEOUTS:
+            h = r.hgetall(f"sw:maps:stat:{day}:{api}")
+            if h:
+                out[api] = {(k.decode() if isinstance(k, bytes) else k): int(v) for k, v in h.items()}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _failure(api: str) -> None:
+    try:
+        r = _redis()
+        k = f"sw:maps:cbf:{api}"
+        n = r.incr(k)
+        if n == 1:
+            r.expire(k, BREAKER_WINDOW_S)
+        if n >= BREAKER_FAILURES and r.set(f"sw:maps:cb:{api}", "1", ex=BREAKER_COOLDOWN_S, nx=True):
+            logger.warning("Maps circuit breaker opened for %s", api)
+            _stat(api, ok=False, ms=0, trip=True)
+            try:
+                from monitoring import metrics
+
+                metrics.incr(f"maps_breaker:{api}")
+            except Exception:  # noqa: BLE001, S110
+                pass
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
+def _success(api: str) -> None:
+    try:
+        _redis().delete(f"sw:maps:cbf:{api}")
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
+_inflight: dict[str, Future] = {}
+_inflight_lock = threading.Lock()
+
+
+def _flight_key(method: str, url: str, kw: dict) -> str:
+    h = kw.get("headers") or {}
+    raw = json.dumps([method, url, kw.get("params"), kw.get("json"), kw.get("data"), h.get("X-Goog-FieldMask")], sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode()).hexdigest()  # noqa: S324 — a dedupe key, not security
+
+
+def _sleep(attempt: int, r: httpx.Response | None) -> None:
+    ra = r.headers.get("Retry-After") if r is not None else None
+    try:
+        wait = min(float(ra), 2.0) if ra else 0.0
+    except ValueError:
+        wait = 0.0
+    time.sleep(wait or (0.2 * 2**attempt + random.uniform(0, 0.2)))  # noqa: S311 — jitter
+
+
+def _attempts(api: str, method: str, url: str, kw: dict) -> httpx.Response:
+    kw.setdefault("timeout", TIMEOUTS.get(api, 6.0))
+    t0 = time.monotonic()
+    last_exc: Exception | None = None
+    r: httpx.Response | None = None
+    for attempt in range(RETRIES + 1):
+        try:
+            r = httpx.request(method, url, **kw)
+            last_exc = None
+            if r.status_code not in _TRANSIENT:
+                break
+        except httpx.TransportError as e:  # timeouts, DNS, connection resets
+            last_exc, r = e, None
+        if attempt < RETRIES:
+            _sleep(attempt, r)
+    ms = (time.monotonic() - t0) * 1000
+    if last_exc is not None or (r is not None and r.status_code in _TRANSIENT):
+        _failure(api)
+        _stat(api, ok=False, ms=ms)
+        if last_exc is not None:
+            raise last_exc
+    else:
+        _success(api)
+        _stat(api, ok=r is not None and r.status_code < 400, ms=ms)
+    assert r is not None
+    return r
+
+
+def _send(api: str, method: str, url: str, **kw: Any) -> httpx.Response:
+    """The one door to Google. Raises CircuitOpen while the API's breaker is open, httpx.TransportError after the
+    last retry; otherwise returns the response (status checks stay with the caller)."""
+    if breaker_open(api):
+        raise CircuitOpen(api)
+    key = _flight_key(method, url, kw)
+    with _inflight_lock:
+        fut = _inflight.get(key)
+        leader = fut is None
+        if leader:
+            fut = _inflight[key] = Future()
+    if not leader:
+        return fut.result(timeout=kw.get("timeout", TIMEOUTS.get(api, 6.0)) * (RETRIES + 2))
+    try:
+        r = _attempts(api, method, url, kw)
+        fut.set_result(r)
+        return r
+    except BaseException as e:
+        fut.set_exception(e)
+        raise
+    finally:
+        with _inflight_lock:
+            _inflight.pop(key, None)
+
+
 def _rpc_error(r: httpx.Response, d: dict) -> tuple[str, str, str]:
     """(status, message, reason) from a google.rpc error body ({"error": {code, message, status, details[]}})."""
     e = d.get("error") or {}
@@ -125,7 +305,7 @@ def autocomplete(text: str, *, session_token: str, lat: float | None, lng: float
         body["locationBias"] = {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": float(cfg.autocompleteRadiusMeters)}}
         body["origin"] = {"latitude": lat, "longitude": lng}
     try:
-        r = httpx.post(f"{PLACES}/places:autocomplete", json=body, timeout=6, headers={
+        r = _send("places", "POST", f"{PLACES}/places:autocomplete", json=body, headers={
             "X-Goog-Api-Key": cfg.serverApiKey,
             "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.distanceMeters,suggestions.placePrediction.types",
         })
@@ -167,7 +347,7 @@ def place_details(place_id: str, *, session_token: str | None, language: str = "
     if session_token:
         params["sessionToken"] = session_token
     try:
-        r = httpx.get(f"{PLACES}/places/{place_id}", params=params, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": DETAILS_FIELDS})
+        r = _send("places", "GET", f"{PLACES}/places/{place_id}", params=params, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": DETAILS_FIELDS})
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
     d = _json(r)
@@ -211,7 +391,7 @@ SEARCH_FIELDS = ",".join(f"places.{f}" for f in ("id", "displayName", "formatted
 def _places_post(path: str, body: dict, fields: str, what: str) -> dict:
     cfg = _cfg()
     try:
-        r = httpx.post(f"{PLACES}/{path}", json=body, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": fields})
+        r = _send("places", "POST", f"{PLACES}/{path}", json=body, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": fields})
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
     d = _json(r)
@@ -267,7 +447,7 @@ def place_photo(name: str, *, max_px: int = 400) -> tuple[bytes, str] | None:
     if not re.fullmatch(r"places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+", name):
         return None
     try:
-        r = httpx.get(f"{PLACES}/{name}/media", params={"maxWidthPx": max(1, min(max_px, 1600)), "key": _cfg().serverApiKey}, timeout=8, follow_redirects=True)
+        r = _send("places", "GET", f"{PLACES}/{name}/media", params={"maxWidthPx": max(1, min(max_px, 1600)), "key": _cfg().serverApiKey}, timeout=8, follow_redirects=True)
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
     if r.status_code in (400, 404):
@@ -294,13 +474,13 @@ def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, A
     if descriptors:
         params["extra_computations"] = "ADDRESS_DESCRIPTORS"
     try:
-        r = httpx.get(GEOCODE, params=params, timeout=6)
+        r = _send("geocode", "GET", GEOCODE, params=params)
         d = r.json()
     except (httpx.HTTPError, ValueError) as e:
         raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") == "ZERO_RESULTS":
         try:
-            d = httpx.get(GEOCODE, params={k: v for k, v in params.items() if k != "result_type"}, timeout=6).json()
+            d = _send("geocode", "GET", GEOCODE, params={k: v for k, v in params.items() if k != "result_type"}).json()
         except (httpx.HTTPError, ValueError) as e:
             raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") not in ("OK", "ZERO_RESULTS"):
@@ -366,7 +546,7 @@ def geocode_text(text: str, *, lat: float | None = None, lng: float | None = Non
     if lat is not None and lng is not None:
         params["bounds"] = f"{lat - 0.2},{lng - 0.2}|{lat + 0.2},{lng + 0.2}"
     try:
-        d = httpx.get(GEOCODE, params=params, timeout=6).json()
+        d = _send("geocode", "GET", GEOCODE, params=params).json()
     except (httpx.HTTPError, ValueError) as e:
         raise ApiError.upstream("Google Geocoding", explain("geocode", status="NETWORK")) from e
     if d.get("status") not in ("OK", "ZERO_RESULTS"):
@@ -482,7 +662,7 @@ def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str |
         return fallback
     for m in ([mode, "DRIVE"] if mode != "DRIVE" else ["DRIVE"]):
         try:
-            r = httpx.post(ROUTES, timeout=6, json=route_body(origin, dest, m, purpose), headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": route_fields(purpose)})
+            r = _send("routes", "POST", ROUTES, json=route_body(origin, dest, m, purpose), headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": route_fields(purpose)})
             d = _json(r)
             if r.is_success and d.get("routes"):
                 routes = d["routes"]
@@ -531,7 +711,7 @@ def route_matrix(origins: list[tuple[float, float]], destinations: list[tuple[fl
             if mode in TRAFFIC_MODES:
                 body["routingPreference"] = pref
             try:
-                r = httpx.post(ROUTE_MATRIX, json=body, timeout=8, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration"})
+                r = _send("matrix", "POST", ROUTE_MATRIX, json=body, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration"})
                 rows = r.json() if r.content else []
                 if not r.is_success:
                     st, msg, reason = _rpc_error(r, rows if isinstance(rows, dict) else {})
@@ -559,7 +739,7 @@ def route_matrix(origins: list[tuple[float, float]], destinations: list[tuple[fl
 
 def _roads_get(path: str, params: dict[str, Any]) -> dict:
     try:
-        r = httpx.get(f"{ROADS}/{path}", params={**params, "key": _cfg().serverApiKey}, timeout=8)
+        r = _send("roads", "GET", f"{ROADS}/{path}", params={**params, "key": _cfg().serverApiKey})
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Roads", explain("roads", status="NETWORK")) from e
     d = _json(r)
@@ -658,7 +838,7 @@ def geolocate(wifi: list[dict] | None, cells: list[dict] | None = None, *, radio
         if mnc is not None:
             body["homeMobileNetworkCode"] = int(mnc)
     try:
-        r = httpx.post(GEOLOCATE, params={"key": _cfg().serverApiKey}, json=body, timeout=6)
+        r = _send("geolocation", "POST", GEOLOCATE, params={"key": _cfg().serverApiKey}, json=body)
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Geolocation", explain("geolocation", status="NETWORK")) from e
     d = _json(r)
@@ -696,7 +876,7 @@ def _static_get(path: str, params: dict[str, Any] | list[tuple[str, Any]], *, ba
     pq = f"{base.path}{path}?{qs}"
     if cfg.urlSigningSecret:
         pq = sign_url(pq, cfg.urlSigningSecret)
-    return httpx.get(f"{base.scheme}://{base.netloc}{pq}", timeout=6)
+    return _send("staticmap" if base_url == STATICMAP else "streetview", "GET", f"{base.scheme}://{base.netloc}{pq}")
 
 
 def bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float:

@@ -73,8 +73,8 @@ def _access_token() -> str:
     except (ValueError, KeyError, TypeError) as e:
         raise ApiError.upstream("Google Route Optimization", "The service account JSON is not valid — download a new key in Google Cloud → IAM → Service accounts.") from e
     try:
-        r = httpx.post(TOKEN_URL, data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion}, timeout=8)
-    except httpx.HTTPError as e:
+        r = maps.google_maps._send("oauth", "POST", TOKEN_URL, data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion}, timeout=8)
+    except (httpx.HTTPError, maps.google_maps.CircuitOpen) as e:
         raise ApiError.upstream("Google Route Optimization", maps.google_maps.explain("routeopt", status="NETWORK")) from e
     d = r.json() if r.content else {}
     if not r.is_success or "access_token" not in d:
@@ -138,9 +138,9 @@ def parse_response(d: dict, shipments: list[Shipment], now: datetime) -> dict[st
 def optimize_google(start: tuple[float, float], shipments: list[Shipment], now: datetime) -> dict[str, Any]:
     token = _access_token()
     try:
-        r = httpx.post(ENDPOINT.format(project=_cfg().routeOptimizationProjectId), json=request_body(start, shipments, now), timeout=15,
+        r = maps.google_maps._send("routeopt", "POST", ENDPOINT.format(project=_cfg().routeOptimizationProjectId), json=request_body(start, shipments, now), timeout=15,
                        headers={"Authorization": f"Bearer {token}", "X-Goog-User-Project": _cfg().routeOptimizationProjectId})
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, maps.google_maps.CircuitOpen) as e:
         raise ApiError.upstream("Google Route Optimization", maps.google_maps.explain("routeopt", status="NETWORK")) from e
     d = r.json() if r.content else {}
     if not r.is_success:
