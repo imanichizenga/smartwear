@@ -1,5 +1,10 @@
+import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
@@ -133,6 +138,72 @@ flutter {
     source = "../.."
 }
 
+// The Google Navigation SDK (google_navigation_flutter) bundles the Maps SDK; google_maps_flutter's
+// play-services-maps would duplicate every com.google.android.gms.maps class (checkReleaseDuplicateClasses).
+configurations.all {
+    exclude(group = "com.google.android.gms", module = "play-services-maps")
+}
+
+/**
+ * The Navigation SDK and WebRTC (flutter_webrtc → io.github.webrtc-sdk:android, for LiveKit calls) both embed Chromium's
+ * org.jni_zero runtime. The copies have the same API (Navigation's adds JniZeroJni), so the app keeps Navigation's and
+ * this transform drops the org.jni_zero package from the WebRTC AAR — only on the app's runtime classpath (what gets packaged);
+ * the flutter_webrtc plugin still compiles against the untouched AAR.
+ */
+val jniZeroStripped: Attribute<Boolean> = Attribute.of("roj.jniZeroStripped", Boolean::class.javaObjectType)
+dependencies {
+    attributesSchema { attribute(jniZeroStripped) }
+    artifactTypes.maybeCreate("aar").attributes.attribute(jniZeroStripped, false)
+    registerTransform(StripJniZeroFromWebrtc::class) {
+        from.attribute(jniZeroStripped, false).attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+        to.attribute(jniZeroStripped, true).attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+    }
+}
+configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
+    attributes.attribute(jniZeroStripped, true)
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+}
+
+abstract class StripJniZeroFromWebrtc : TransformAction<TransformParameters.None> {
+    @get:InputArtifact
+    abstract val inputArtifact: Provider<FileSystemLocation>
+
+    override fun transform(outputs: TransformOutputs) {
+        val input = inputArtifact.get().asFile
+        // The WebRTC AAR is named android-<version>.aar (e.g. android-150.7871.09.aar).
+        if (!Regex("""android-\d+\.\d+\.\d+\.aar""").matches(input.name)) {
+            outputs.file(input)
+            return
+        }
+        val output = outputs.file("stripped-${input.name}")
+        ZipFile(input).use { aar ->
+            ZipOutputStream(output.outputStream()).use { out ->
+                for (entry in aar.entries()) {
+                    val bytes = aar.getInputStream(entry).use { it.readBytes() }
+                    out.putNextEntry(ZipEntry(entry.name))
+                    out.write(if (entry.name == "classes.jar") stripJniZero(bytes) else bytes)
+                    out.closeEntry()
+                }
+            }
+        }
+    }
+
+    private fun stripJniZero(jar: ByteArray): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        ZipInputStream(jar.inputStream()).use { zin ->
+            ZipOutputStream(buffer).use { zout ->
+                while (true) {
+                    val entry = zin.nextEntry ?: break
+                    if (entry.name.startsWith("org/jni_zero/")) continue
+                    zout.putNextEntry(ZipEntry(entry.name))
+                    zin.copyTo(zout)
+                    zout.closeEntry()
+                }
+            }
+        }
+        return buffer.toByteArray()
+    }
 }
