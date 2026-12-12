@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import dynamic from 'next/dynamic';
-import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
+import { AdvancedMarker, AdvancedMarkerAnchorPoint, APIProvider, CollisionBehavior, ColorScheme, Map, useMap } from '@vis.gl/react-google-maps';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { RouteFollower, trafficSegments, type TrafficInterval } from '@smartwear/shared';
@@ -189,6 +189,25 @@ export function Pin({ m, style }: { m: MapMarker; style?: CSSProperties }) {
   );
 }
 
+const PIN_COLLISION: Record<PinKind, CollisionBehavior> = {
+  rider: CollisionBehavior.REQUIRED_AND_HIDES_OPTIONAL,
+  client: CollisionBehavior.REQUIRED,
+  store: CollisionBehavior.OPTIONAL_AND_HIDES_LOWER_PRIORITY,
+};
+
+/** One pin as a Google Advanced Marker; the rider glides along its route between fixes, like the HTML pins. */
+function AdvancedPin({ m }: { m: MapMarker }) {
+  const g = useGlide(m.point, m.heading, m.speed, m.track);
+  const pos = m.kind === 'rider' ? { lat: g.lat, lng: g.lng } : m.point;
+  return (
+    <AdvancedMarker position={pos} anchorPoint={AdvancedMarkerAnchorPoint.CENTER} zIndex={m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10} collisionBehavior={PIN_COLLISION[m.kind]}>
+      <span className="relative block size-0" data-advanced-marker={m.kind}>
+        <Pin m={m.kind === 'rider' ? { ...m, heading: g.h } : m} style={{ left: 0, top: 0 }} />
+      </span>
+    </AdvancedMarker>
+  );
+}
+
 export function GlidingPin({ m, project }: { m: MapMarker; project: (p: LatLng) => { x: number; y: number } | null }) {
   const g = useGlide(m.point, m.heading, m.speed, m.track);
   const xy = project(g);
@@ -369,6 +388,8 @@ function GoogleMap(props: SwMapProps & { apiKey: string; mapId?: string; region:
         defaultCenter={start}
         defaultZoom={props.zoom ?? 15}
         mapId={props.mapId}
+        // Maps §6: with a map ID, the cloud style's light/dark variant; without one, our JSON styles.
+        colorScheme={props.mapId ? (dark ? ColorScheme.DARK : ColorScheme.LIGHT) : undefined}
         styles={props.mapId ? undefined : styles}
         disableDefaultUI
         clickableIcons={false}
@@ -377,13 +398,13 @@ function GoogleMap(props: SwMapProps & { apiKey: string; mapId?: string; region:
         backgroundColor={dark ? '#0E0E10' : '#F3F1EC'}
         className="absolute inset-0"
       >
-        <GoogleLayers {...props} />
+        <GoogleLayers {...props} advanced={!!props.mapId} />
       </Map>
     </APIProvider>
   );
 }
 
-function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center, interactive, onCameraIdle, onMoveStart }: SwMapProps) {
+function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center, interactive, onCameraIdle, onMoveStart, advanced = false }: SwMapProps & { advanced?: boolean }) {
   const map = useMap();
   const [, force] = useState(0);
   const overlay = useRef<google.maps.OverlayView | null>(null);
@@ -479,6 +500,9 @@ function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center,
     const pt = proj.fromLatLngToContainerPixel(new google.maps.LatLng(p.lat, p.lng));
     return pt ? { x: pt.x, y: pt.y } : null;
   };
+  // Maps §6: Advanced Markers (needs a map ID) — our pin designs as HTML, with Google's collision handling: store
+  // labels give way first, the rider and the drop-off always show.
+  if (advanced) return <>{markers.map((m) => <AdvancedPin key={m.id} m={m} />)}</>;
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {markers.map((m) =>

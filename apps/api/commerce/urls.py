@@ -30,6 +30,7 @@ urlpatterns = [
     path("maps/geolocate", v.GeolocateView.as_view()),
     path("maps/streetview", v.StreetViewView.as_view()),
     path("maps/streetview/image", v.StreetViewImageView.as_view()),
+    path("maps/static", v.StaticMapView.as_view()),
     path("maps/client-config", v.MapsClientConfigView.as_view()),
     path("delivery/estimate", v.DeliveryEstimateView.as_view()),
     path("checkout/quote", v.CheckoutQuoteView.as_view()),

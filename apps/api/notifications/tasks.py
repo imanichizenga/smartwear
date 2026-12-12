@@ -9,7 +9,7 @@ logger = logging.getLogger("smartwear.notify")
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=20, acks_late=True)
-def deliver_push(self, user_id: str, title: str, body: str, data: dict, notification_id: str | None = None, channel: str = "default", app: str = "customer") -> dict:
+def deliver_push(self, user_id: str, title: str, body: str, data: dict, notification_id: str | None = None, channel: str = "default", app: str = "customer", image: str | None = None) -> dict:
     from accounts.models import User
 
     from .models import Notification
@@ -19,7 +19,7 @@ def deliver_push(self, user_id: str, title: str, body: str, data: dict, notifica
     if user is None:
         return {"sent": 0}
     try:
-        res = send_to_user(user, title, body, data, channel=channel, sound="job.wav" if channel in ("jobs", "assignments") else "default", app=app)
+        res = send_to_user(user, title, body, data, channel=channel, sound="job.wav" if channel in ("jobs", "assignments") else "default", app=app, image=image)
     except Exception as e:  # noqa: BLE001
         raise self.retry(exc=e) from e
     if notification_id and res.get("ok"):

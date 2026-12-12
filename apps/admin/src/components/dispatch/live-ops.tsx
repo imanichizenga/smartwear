@@ -7,6 +7,7 @@ import { AlertTriangle, Bell, BellOff, Bike, CheckCircle2, Clock, Crosshair, Gri
 import { toast } from 'sonner';
 import { LoaderA } from '@/components/brand/LoaderA';
 import { LiveMap, type MapLabel, type MapMarker, type MapRoute } from '@/components/maps/live-map';
+import type { HeatPoint } from '@/components/maps/map-layers';
 import { MapLegend } from '@/components/maps/markers';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,9 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
   const [queue, setQueue] = useState<Queue>('assign');
   const [zone, setZone] = useState('');
   const [storeId, setStoreId] = useState('');
+  // Maps §6: demand heatmap (where orders went over the last two weeks), fetched only while it is shown.
+  const [heatOn, setHeatOn] = useState(false);
+  const heat = useQuery({ queryKey: ['dispatch', 'heatmap', storeId], queryFn: () => api<{ points: HeatPoint[]; orders: number }>('/admin/dispatch/heatmap', { query: { days: 14, storeId: storeId || undefined } }), enabled: heatOn, staleTime: 5 * 60_000 });
   const [selJob, setSelJob] = useState<string | null>(null);
   const [selRider, setSelRider] = useState<string | null>(null);
   const [tab, setTab] = useState<DrawerTab>('order');
@@ -342,6 +346,9 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
           padding={{ right: drawerOpen ? DRAWER_W : 0, top: 56, bottom: replayId ? 120 : 0 }}
           follow={followed?.location ?? null}
           onUserPan={() => follow && setFollow(null)}
+          cluster={live && !follow}
+          heat={live && heatOn ? (heat.data?.points ?? null) : null}
+          layers={live ? { traffic: true, heat: { on: heatOn, onChange: setHeatOn } } : undefined}
         />
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2 transition-[right] duration-300" style={{ right: drawerOpen ? DRAWER_W + 12 : 12 }}>
           {/* With the drawer open the map is narrow: keep only the follow chip. */}

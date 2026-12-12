@@ -21,6 +21,7 @@ from ..models import LoyaltyLedger, Order, OrderEvent
 logger = logging.getLogger("smartwear.orders")
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 TIMESTAMP_FIELD = {"CONFIRMED": "confirmed_at", "READY_FOR_PICKUP": "ready_at", "PICKED_UP": "picked_up_at", "DELIVERED": "delivered_at", "CANCELLED": "cancelled_at"}
+MAP_PUSH_STATUSES = ("ASSIGNED", "ON_THE_WAY", "ARRIVED")
 NOTIFY_KEY = {"CONFIRMED": "order.confirmed", "ASSIGNED": "order.rider_assigned", "ON_THE_WAY": "order.on_the_way", "ARRIVED": "order.arrived", "DELIVERED": "order.delivered", "CANCELLED": "order.cancelled"}
 
 
@@ -100,7 +101,16 @@ def transition(order: Order, to: str, *, actor: str, actor_id: str = "", reason:
         vars_ = {"orderNumber": order.number, "pin": reveal_pin(order) or "", "eta": _eta_label(order)}
         if to == "ASSIGNED" and hasattr(order, "delivery") and order.delivery.rider_id:
             vars_["riderName"] = order.delivery.rider.user.name.split(" ")[0] or "Your rider"
-        notify(order.user, NOTIFY_KEY[to], vars_, data={"orderId": str(order.id), "status": to})
+        # Maps §6: delivery updates carry a branded static map (store, rider, drop-off, the live route).
+        # The push shows the light map; the in-app inbox picks light or dark with the theme.
+        img = img_dark = None
+        if to in MAP_PUSH_STATUSES:
+            from .static_maps import order_map_url
+
+            img = order_map_url(order)
+            img_dark = order_map_url(order, dark=True) if img else None
+        maps_data = {"mapImage": img, "mapImageDark": img_dark} if img else {}
+        notify(order.user, NOTIFY_KEY[to], vars_, data={"orderId": str(order.id), "status": to, **maps_data}, image_url=img)
     return order
 
 

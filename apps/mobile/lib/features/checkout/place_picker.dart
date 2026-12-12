@@ -12,6 +12,7 @@ import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/street_view.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 import '../../state/providers.dart';
 import 'checkout_state.dart';
@@ -637,7 +638,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
                         ]),
                 ),
               ),
-              if (_sv != null) _StreetViewPeek(sv: _sv!),
+              if (_sv != null) Padding(padding: const EdgeInsets.only(top: SwSpace.s3), child: StreetViewPeek(sv: _sv!)),
               if (_nearby.isNotEmpty && !_moving) _NearbyChips(places: _nearby, onTap: _useNearby),
               if (_road != null && !_moving)
                 Padding(
@@ -709,42 +710,3 @@ class _NearbyChips extends ConsumerWidget {
 }
 
 /// A small Street View frame of the pin's street, facing the pin (Google attribution shown with it).
-class _StreetViewPeek extends ConsumerWidget {
-  const _StreetViewPeek({required this.sv});
-  final Json sv;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.s;
-    final c = context.sw;
-    final date = sv.strN('date');
-    return Padding(
-      padding: const EdgeInsets.only(top: SwSpace.s3),
-      child: Semantics(
-        image: true,
-        label: s('checkout.streetView.label'),
-        child: Row(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(SwRadius.sm),
-            child: SizedBox(
-              width: 104,
-              height: 64,
-              child: Image(image: swImageProvider(sv.str('imageUrl')), fit: BoxFit.cover, errorBuilder: (_, _, _) => ColoredBox(color: c.blush)),
-            ),
-          ),
-          const SizedBox(width: SwSpace.s3),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s('checkout.streetView.title'), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text(
-                [s('checkout.streetView.credit'), ?date].join(' · '),
-                style: context.type.caption.copyWith(color: c.muted),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-}

@@ -6,14 +6,15 @@ import type * as Leaflet from 'leaflet';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { boundsOf, type LatLng } from '@/lib/geo';
 import { reportAdminMapLoad } from './map-telemetry';
-import { DAR, LabelLayer, padOf, SchematicPin, toPath, TrafficSvg, type LiveMapProps } from './live-map';
+import { ClusteredPins, DAR, LabelLayer, padOf, toPath, TrafficSvg, type LiveMapProps } from './live-map';
+import { clusterPoints, HeatCanvas, heatRadiusPx } from './map-layers';
 
 /**
  * Development fallback while maps.provider = "simulation" (non-production builds only — OSM tile usage policy):
  * OpenStreetMap streets toned to the brand silver/dark styles, with the exact same zones, routes and live pins as
  * the Google and plan renderers drawn through Leaflet's projection.
  */
-export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR, dark }: LiveMapProps & { dark: boolean }) {
+export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR, dark, cluster, heat }: LiveMapProps & { dark: boolean }) {
   const pad4 = padOf(padding);
   const panned = useRef(onUserPan);
   useEffect(() => {
@@ -82,6 +83,11 @@ export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, pa
       <div ref={box} className={`sw-osm absolute inset-0 bg-canvas ${dark ? 'sw-osm-dark' : ''}`} />
       {map && (
         <>
+          {heat && (
+            <div className="pointer-events-none absolute inset-0 z-[401]">
+              <HeatCanvas points={heat} project={project} width={map.getSize().x} height={map.getSize().y} radiusPx={heatRadiusPx(map.getZoom())} frame={`${map.getCenter().lat},${map.getCenter().lng},${map.getZoom()}`} />
+            </div>
+          )}
           <svg className="pointer-events-none absolute inset-0 z-[401] h-full w-full" aria-hidden>
             {zones.map((z) => (
               <polygon key={z.id} points={z.polygon.map(([lng, lat]) => { const p = project({ lat, lng }); return `${p.x},${p.y}`; }).join(' ')} fill={z.color} fillOpacity={0.08} stroke={z.color} strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" />
@@ -102,9 +108,10 @@ export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, pa
             })}
           </svg>
           <div className="pointer-events-none absolute inset-0 z-[402] [&>*]:pointer-events-auto">
-            {markers.map((m) => (
-              <SchematicPin key={m.id} m={m} project={project} unproject={(x, y) => { const ll = map.containerPointToLatLng([x, y]); return { lat: ll.lat, lng: ll.lng }; }} />
-            ))}
+            <ClusteredPins markers={markers} cluster={!!cluster} project={project} zoom={map.getZoom()} unproject={(x, y) => { const ll = map.containerPointToLatLng([x, y]); return { lat: ll.lat, lng: ll.lng }; }} onZoom={(c) => {
+              const b = boundsOf(clusterPoints(c));
+              if (b) map.fitBounds([[b.s, b.w], [b.n, b.e]], { padding: [80, 80], maxZoom: 17 });
+            }} />
             <LabelLayer labels={labels} project={project} zoom={map.getZoom()} size={{ w: map.getSize().x, h: map.getSize().y }} />
           </div>
           <div style={{ right: pad4.right + 12 }} className="absolute bottom-8 z-[403] flex transition-[right] duration-300 flex-col overflow-hidden rounded-sm border border-hairline bg-surface shadow-floating">

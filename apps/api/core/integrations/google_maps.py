@@ -25,6 +25,7 @@ ROUTE_MATRIX = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatr
 ROADS = "https://roads.googleapis.com/v1"
 GEOLOCATE = "https://www.googleapis.com/geolocation/v1/geolocate"
 STREETVIEW = "https://maps.googleapis.com/maps/api/streetview"
+STATICMAP = "https://maps.googleapis.com/maps/api/staticmap"
 PLUS_CODE_RE = re.compile(r"^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}(\s.+)?$", re.I)
 DETOUR_FACTOR = 1.32  # urban road distance vs straight line, Dar es Salaam average
 
@@ -43,7 +44,7 @@ def _require():
 
 
 # Admin-facing names of each Google API (as they appear in Google Cloud → APIs & Services).
-API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API", "geolocation": "Geolocation API", "streetview": "Street View Static API", "roads": "Roads API", "routeopt": "Route Optimization API"}
+API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API", "geolocation": "Geolocation API", "streetview": "Street View Static API", "roads": "Roads API", "routeopt": "Route Optimization API", "staticmap": "Maps Static API"}
 
 
 def explain(api: str, *, status: str | int | None = None, message: str = "", reason: str = "") -> str:
@@ -685,12 +686,13 @@ def sign_url(path_and_query: str, secret: str) -> str:
     return f"{path_and_query}&signature={sig}"
 
 
-def _static_get(path: str, params: dict[str, Any]) -> httpx.Response:
+def _static_get(path: str, params: dict[str, Any] | list[tuple[str, Any]], *, base_url: str = STREETVIEW) -> httpx.Response:
     from urllib.parse import urlencode, urlparse
 
     cfg = _cfg()
-    base = urlparse(STREETVIEW)
-    qs = urlencode({**params, "key": cfg.serverApiKey})
+    base = urlparse(base_url)
+    pairs = list(params.items()) if isinstance(params, dict) else list(params)
+    qs = urlencode([*pairs, ("key", cfg.serverApiKey)])
     pq = f"{base.path}{path}?{qs}"
     if cfg.urlSigningSecret:
         pq = sign_url(pq, cfg.urlSigningSecret)
@@ -742,6 +744,77 @@ def streetview_image(pano_id: str, *, heading: int, width: int = 640, height: in
     if not r.is_success:
         raise ApiError.upstream("Google Street View", explain("streetview", status=r.status_code, message=r.text[:200]))
     return r.content, r.headers.get("content-type", "image/jpeg")
+
+
+# ------------------------------------------------------------------ Maps Static API (Maps §6)
+
+# Our pins, as colours for the default markers when the icons can't be fetched by Google (no public HTTPS URL).
+STATIC_PIN_COLOR = {"store": "0xB8955A", "client": "0x000000", "rider": "0x1E6BFF"}
+STATIC_ROUTE_COLOR = {False: "0x0B0B0CE6", True: "0xF5F2ECE6"}
+
+
+def static_style_params(style: list[dict[str, Any]]) -> list[str]:
+    """Our JSON map style → Static API `style=` values (feature:…|element:…|color:0x…), used when no Static map ID
+    is configured, so a static map still has the minimal silver / dark brand look."""
+    out = []
+    for rule in style or []:
+        parts = []
+        if rule.get("featureType"):
+            parts.append(f"feature:{rule['featureType']}")
+        if rule.get("elementType"):
+            parts.append(f"element:{rule['elementType']}")
+        for st in rule.get("stylers") or []:
+            for k, v in st.items():
+                if isinstance(v, str) and v.startswith("#"):
+                    v = "0x" + v[1:]
+                parts.append(f"{k}:{str(v).lower() if isinstance(v, bool) else v}")
+        if len(parts) > (1 if rule.get("featureType") or rule.get("elementType") else 0):
+            out.append("|".join(parts))
+    return out
+
+
+def static_pin_icon(kind: str, *, dark: bool = False) -> str | None:
+    """Public HTTPS URL of our pin PNG (core/static/maps), or None when Google couldn't fetch it (local dev)."""
+    from django.conf import settings as dj
+
+    base = (getattr(dj, "PUBLIC_API_URL", "") or "").rstrip("/")
+    return f"{base}/static/maps/pin-{kind}.png" if base.startswith("https://") else None
+
+
+def static_map_params(spec: dict[str, Any]) -> list[tuple[str, Any]]:
+    """The Static API query for a delivery map: our pins (custom icons, ≤ 5 distinct per request), the route as an
+    encoded polyline, brand styling (Static map ID with light/dark, or our JSON style), scale 2 for sharp phones."""
+    cfg = _cfg()
+    dark = bool(spec.get("dark"))
+    w, h = min(int(spec.get("w", 600)), 640), min(int(spec.get("h", 300)), 640)
+    q: list[tuple[str, Any]] = [("size", f"{w}x{h}"), ("scale", 2), ("format", "png"), ("language", cfg.language), ("region", cfg.regionCode)]
+    if cfg.mapIdStatic:
+        q += [("map_id", cfg.mapIdStatic), ("colorscheme", "dark" if dark else "light")]
+    else:
+        q += [("style", s) for s in static_style_params(cfg.mapStyleDark if dark else cfg.mapStyleLight)]
+    if spec.get("route"):
+        q.append(("path", f"color:{STATIC_ROUTE_COLOR[dark]}|weight:5|enc:{spec['route']}"))
+    for m in spec.get("markers") or []:
+        icon = static_pin_icon(m["kind"], dark=dark)
+        style = f"anchor:center|icon:{icon}" if icon else f"color:{STATIC_PIN_COLOR[m['kind']]}|size:mid"
+        q.append(("markers", f"{style}|{m['lat']:.6f},{m['lng']:.6f}"))
+    if not spec.get("markers") and not spec.get("route"):
+        q += [("center", f"{spec.get('lat', -6.7924)},{spec.get('lng', 39.2083)}"), ("zoom", 14)]
+    return q
+
+
+def static_map(spec: dict[str, Any]) -> tuple[bytes, str]:
+    """PNG bytes for our signed static-map proxy (the key and signature never leave the server). Not stored: every
+    fetch of our link is one Static API request (Google Maps content may not be cached beyond the HTTP response)."""
+    _require()
+    try:
+        r = _static_get("", static_map_params(spec), base_url=STATICMAP)
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Maps Static", explain("staticmap", status="NETWORK")) from e
+    if not r.is_success or not r.headers.get("content-type", "").startswith("image/"):
+        logger.warning("staticmap %s: %s", r.status_code, r.text[:200])
+        raise ApiError.upstream("Google Maps Static", explain("staticmap", status=r.status_code, message=r.text[:200]))
+    return r.content, r.headers.get("content-type", "image/png")
 
 
 # ------------------------------------------------------------------ offline fallback (no Maps key / Google down)

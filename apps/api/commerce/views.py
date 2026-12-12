@@ -531,6 +531,32 @@ class StreetViewView(APIView):
         return Response({**meta, "imageUrl": request.build_absolute_uri(f"/v1/maps/streetview/image?{q}")})
 
 
+class StaticMapView(APIView):
+    """Maps §6: the image behind a signed static-map link (delivery pushes, admin order list). Google Static API with
+    our pins and brand style, or the simulation's PNG; never stored, so each fetch is one request upstream."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        from django.http import HttpResponse
+
+        from .services import static_maps
+
+        q = request.query_params
+        try:
+            spec = static_maps.verify(q["s"], int(q["exp"]), q.get("t", ""))
+        except (KeyError, ValueError) as e:
+            raise ApiError.bad_request("Invalid map link") from e
+        if spec is None:
+            raise ApiError.not_found("Map")
+        ratelimit.enforce("staticmap", client_ip(request) or "", 240, 600, "Too many maps — try again in a moment")
+        body, ctype = maps.get().static_map(spec)
+        resp = HttpResponse(body, content_type=ctype)
+        resp["Cache-Control"] = "private, max-age=600"
+        return resp
+
+
 class StreetViewImageView(APIView):
     permission_classes = [AllowAny]
     authentication_classes: list = []

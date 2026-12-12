@@ -184,7 +184,7 @@ function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: 
         <div className="flex flex-col gap-3">
           <RegisterLocation onFix={setFix} onUse={(f) => void applyFix(f)} used={!!reg} />
           <div className="overflow-hidden rounded-md border border-hairline">
-            <LiveMap className="h-[340px]" markers={markers} zones={zones} fitKey={`${draft.id ?? 'new'}:${reg?.accuracyMeters ?? ''}:${fix ? 'gps' : ''}`} onMapClick={(p) => set({ location: p })} />
+            <LiveMap className="h-[340px]" layers={{ satellite: true }} markers={markers} zones={zones} fitKey={`${draft.id ?? 'new'}:${reg?.accuracyMeters ?? ''}:${fix ? 'gps' : ''}`} onMapClick={(p) => set({ location: p })} />
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted tabular">
             <MapPin className="size-3.5" strokeWidth={1.5} />

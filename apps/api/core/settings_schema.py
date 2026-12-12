@@ -81,7 +81,15 @@ class MapsGoogle(BaseModel):
     provider: Literal["google", "simulation"] = "simulation"
     serverApiKey: str = ""
     browserApiKey: str = ""
-    mapId: str = ""
+    # Maps §6 — cloud-based map styling. A map ID belongs to one platform (JavaScript, Android, iOS, Static), so each
+    # surface has its own; each map ID carries a light and a dark style. Empty → the JSON styles below (and, on the
+    # web storefront, HTML pins instead of Advanced Markers, which need a map ID).
+    mapId: str = ""  # JavaScript: web storefront + admin
+    mapIdAndroid: str = ""
+    mapIdIos: str = ""
+    mapIdStatic: str = ""
+    # Branded static maps (Maps Static API) on delivery pushes and the admin order list.
+    staticMaps: bool = True
     regionCode: str = Field("tz", min_length=2, max_length=2)
     language: str = "en"
     autocompleteRadiusMeters: int = Field(30000, ge=1000, le=50000)
@@ -798,7 +806,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "checkout": ["extraFields", "slideToConfirm", "allowGuestCheckout", "minOrderAmount", "showDeliveryEstimateOnPdp", "locationMode", "manualDetailFields", "promoCodeEntry", "autoConfirmAccuracyMeters", "locateTargetAccuracyMeters", "locateTimeoutSeconds", "savedPlaceNearMeters", "highConfidenceAccuracyMeters", "highConfidenceMinSamples", "maxFixAgeSeconds", "geolocationFallback", "streetViewPreview"],
     "localization": "*",
     "auth": ["googleWebClientId", "googleIosClientId", "googleAndroidClientId", "otpLength", "otpResendCooldownSeconds", "requirePhoneForCheckout", "defaultCountry", "defaultDialCode"],
-    "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider"],
+    "maps.google": ["mapStyleLight", "mapStyleDark", "regionCode", "provider", "mapIdAndroid", "mapIdIos"],
     "pricing.wholesale": ["visibility", "autoTiersForRetail", "currency", "taxInclusive"],
     "delivery.pricing": ["options", "currency", "freeDeliveryThreshold"],
     "delivery.dispatch": ["deliveryPinEnabled", "offerTimeoutSeconds", "arrivalRadiusMeters", "arrivalDwellSeconds", "startRequiresNearStore", "startMaxDistanceFromStoreMeters", "proofPhotoRequired", "codRequiresCashConfirm", "assignmentSound", "locationIntervalMovingSeconds", "locationIntervalIdleSeconds", "chatReadOnlyAfterHours"],

@@ -79,6 +79,8 @@ Json _withTraffic() {
   return {...me, 'jobs': jobs};
 }
 
+const _streetView = {'available': true, 'panoId': 'P1', 'date': '2024-03', 'heading': 41, 'imageUrl': 'https://api.test/v1/maps/streetview/image?pano=P1&t=x'};
+
 Json _withPlan() {
   final me = fx('rider_me');
   final jobs = me['jobs'] as List;
@@ -132,6 +134,8 @@ final shots = <Shot>[
   Shot('12-order-start', '/jobs/${_new['id']}', snap: 1),
   Shot('maps4-1-traffic', '/jobs/${_onRoute['id']}', snap: 0, overrides: {'/rider/me': _withTraffic}),
   Shot('maps4-2-plan', '/', overrides: {'/rider/me': _withPlan}),
+  // Maps §6: what the drop-off looks like (Street View Static, when Google has imagery there).
+  Shot('maps6-1-streetview', '/jobs/${_onRoute['id']}', snap: 2, overrides: {'/maps/streetview': () => _streetView}),
   Shot('13-order-peek', '/jobs/${_onRoute['id']}', snap: 0),
   Shot('14-order-half', '/jobs/${_onRoute['id']}', snap: 1),
   Shot('15-order-full', '/jobs/${_onRoute['id']}', snap: 2),

@@ -625,6 +625,35 @@ class AdminDispatchSuggestView(APIView):
         return Response({"items": dispatch.suggest_riders(j)})
 
 
+class AdminDemandHeatmapView(APIView):
+    """Maps §6: Live Operations demand heatmap — where orders were delivered to over the last `days` (1–90), counted
+    on a ~110 m grid (never individual addresses). Optional `storeId`."""
+
+    permission_classes = [AdminPerm("dispatch.view")]
+    CELL = 0.001  # degrees ≈ 110 m in Dar es Salaam
+
+    def get(self, request):
+        from collections import Counter
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from commerce.models import Order
+
+        try:
+            days = min(max(int(request.query_params.get("days", 14)), 1), 90)
+        except ValueError:
+            days = 14
+        qs = Order.objects.filter(placed_at__gte=timezone.now() - timedelta(days=days), destination__isnull=False).exclude(status__in=["PENDING_PAYMENT", "FAILED"])
+        if request.query_params.get("storeId"):
+            qs = qs.filter(store_id=request.query_params["storeId"])
+        cells: Counter[tuple[int, int]] = Counter()
+        for p in qs.values_list("destination", flat=True)[:50000]:
+            cells[(round(p.y / self.CELL), round(p.x / self.CELL))] += 1
+        points = [{"lat": round(a * self.CELL, 4), "lng": round(b * self.CELL, 4), "weight": n} for (a, b), n in cells.most_common(3000)]
+        return Response({"days": days, "orders": sum(cells.values()), "cellMeters": 110, "points": points})
+
+
 class AdminRiderOptimiseView(APIView):
     """Maps §4: "Optimise route" — the best order of a rider's pickups and drop-offs now."""
 

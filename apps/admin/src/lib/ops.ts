@@ -31,6 +31,8 @@ export interface OrderRow {
   sla: Sla;
   promisedBy: string | null;
   ready: boolean;
+  /** Maps §6: signed link to a small branded static map (store → drop-off, live route while delivering). */
+  mapThumb?: string | null;
 }
 
 export interface RiderPublic {

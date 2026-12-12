@@ -49,6 +49,13 @@ enum MapRenderer { google, osm, plan }
 /// recognise their roof or gate). Only the native Google renderer has imagery; the others ignore it.
 enum SwMapType { normal, hybrid }
 
+/// The map ID for this platform from the public config (`maps_google.mapIdAndroid` / `mapIdIos`), or null.
+String? nativeMapId(Map<String, dynamic>? cfg) {
+  if (cfg == null || kIsWeb) return null;
+  final v = (Platform.isIOS ? cfg['mapIdIos'] : Platform.isAndroid ? cfg['mapIdAndroid'] : null)?.toString() ?? '';
+  return v.isEmpty ? null : v;
+}
+
 /// Whether a satellite toggle makes sense for the current maps provider (native Google maps only).
 bool satelliteAvailable(String? provider) => mapRendererFor(provider) == MapRenderer.google;
 
@@ -201,9 +208,13 @@ class SwMap extends ConsumerStatefulWidget {
     this.onCameraIdle,
     this.searching = false,
     this.mapType = SwMapType.normal,
+    this.traffic = false,
   });
 
   final SwMapType mapType;
+
+  /// Maps §6: Google's live traffic layer (native Google maps only; the toggle is hidden elsewhere).
+  final bool traffic;
 
   final List<SwMarker> markers;
   final List<SwRoute> routes;
@@ -442,10 +453,18 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
     final cfg = ref.watch(configProvider).value?.obj('maps_google');
     final style = cfg == null ? null : (context.isDark ? cfg['mapStyleDark'] : cfg['mapStyleLight']);
     final start = w.center ?? (w.markers.isNotEmpty ? w.markers.first.point : darEsSalaam);
+    // Maps §6: cloud-based styling. A map ID (one per platform, set in Admin → Settings → Google Maps) carries the
+    // brand's light and dark styles; the scheme is fixed when the map is created, so the map is rebuilt on a theme
+    // change. Without one, the JSON styles keep the same look.
+    final mapId = nativeMapId(cfg);
     return gm.GoogleMap(
+      key: mapId == null ? null : ValueKey('gm-${context.isDark ? 'dark' : 'light'}'),
+      mapId: mapId,
+      colorScheme: mapId == null ? null : (context.isDark ? gm.MapColorScheme.dark : gm.MapColorScheme.light),
+      trafficEnabled: w.traffic,
       initialCameraPosition: gm.CameraPosition(target: _ll(start), zoom: w.zoom),
       // Styles only apply to the vector base map; satellite imagery keeps Google's labels.
-      style: w.mapType == SwMapType.normal && style is List && style.isNotEmpty ? jsonEncode(style) : null,
+      style: mapId == null && w.mapType == SwMapType.normal && style is List && style.isNotEmpty ? jsonEncode(style) : null,
       mapType: w.mapType == SwMapType.hybrid ? gm.MapType.hybrid : gm.MapType.normal,
       padding: w.padding,
       myLocationEnabled: false,

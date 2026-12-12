@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../brand/roomofjeans.g.dart';
 import '../core/api.dart';
+import '../core/maps_urls.dart';
 import '../core/location.dart';
 import '../design/theme.dart';
 import '../l10n/strings.dart';
@@ -126,7 +127,7 @@ class ChatLocationCard extends StatelessWidget {
   final bool mine;
   final void Function(String url) onOpen;
 
-  static String mapsUrl(Json d) => 'https://www.google.com/maps/search/?api=1&query=${d['lat']},${d['lng']}';
+  static String mapsUrl(Json d) => mapsSearchUrl((d['lat'] as num).toDouble(), (d['lng'] as num).toDouble()).toString();
 
   @override
   Widget build(BuildContext context) {

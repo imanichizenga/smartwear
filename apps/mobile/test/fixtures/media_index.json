@@ -52,5 +52,7 @@
  "/smartwear-media/media/2026/11/c46f45564bb59392": "2fb991b3f2085773.webp",
  "/smartwear-media/media/2026/11/08fd727a4314f93b": "ef221dcae542140d.webp",
  "/smartwear-media/media/2026/11/bb3163837e6d8fc4": "e2ddb8ba499558cf.webp",
- "/v1/maps/streetview": "streetview_placeholder.webp"
+ "/v1/maps/streetview": "streetview_placeholder.webp",
+ "/v1/maps": "static_map_sample.png",
+ "/v1/maps/dark": "static_map_sample_dark.png"
 }

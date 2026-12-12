@@ -201,6 +201,14 @@ Json _trackWithTraffic() {
 
 const _nearestRoad = {'suggest': true, 'location': {'lat': -6.77065, 'lng': 39.2402}, 'distanceMeters': 48};
 
+final _inboxWithMap = {
+  'unread': 1,
+  'items': [
+    {'id': 'n1', 'type': 'order', 'title': 'Your order is on the way', 'body': 'Juma is bringing order RJ-2322-28. About 7 min.', 'data': {'orderId': '8d8c66a8-36c1-4e04-af56-0939f5a07585', 'status': 'ON_THE_WAY', 'mapImage': 'https://api.test/v1/maps/static?s=x&exp=1&t=x', 'mapImageDark': 'https://api.test/v1/maps/dark/static?s=x&exp=1&t=x'}, 'image': null, 'readAt': null, 'createdAt': DateTime.now().subtract(const Duration(minutes: 2)).toUtc().toIso8601String()},
+    {'id': 'n2', 'type': 'order', 'title': 'Order confirmed', 'body': 'Your order RJ-2322-28 is confirmed. We are preparing it now.', 'data': {'orderId': '8d8c66a8-36c1-4e04-af56-0939f5a07585', 'status': 'CONFIRMED'}, 'image': null, 'readAt': DateTime.now().toUtc().toIso8601String(), 'createdAt': DateTime.now().subtract(const Duration(minutes: 24)).toUtc().toIso8601String()},
+  ],
+};
+
 const _roughFix = LocFix(LatLngD(-6.7712, 39.2399), accuracy: 120, precise: true, samples: 1);
 final _streetView = {'available': true, 'panoId': 'P1', 'date': '2024-03', 'heading': 41, 'imageUrl': 'https://api.test/v1/maps/streetview/image?pano=P1&t=x'};
 final _homeWithHandover = {
@@ -314,6 +322,9 @@ final shots = <Shot>[
   Shot('maps4-390-10-2-track-traffic-sw', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', locale: 'sw', overrides: {'/me/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585': _trackWithTraffic}, rounds: 12),
   Shot('maps4-390-10-3-nearest-road', '/checkout', fix: _roughFix, overrides: {..._searchApi, '/maps/nearest-road': () => _nearestRoad}),
   Shot('maps4-390-10-4-nearest-road-sw', '/checkout', locale: 'sw', fix: _roughFix, overrides: {..._searchApi, '/maps/nearest-road': () => _nearestRoad}),
+  // Maps §6: delivery notifications carry a branded static map.
+  Shot('maps6-390-10-1-notification-map', '/notifications', overrides: {'/me/notifications': () => _inboxWithMap}),
+  Shot('maps6-390-10-2-notification-map-sw', '/notifications', locale: 'sw', overrides: {'/me/notifications': () => _inboxWithMap}),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
   const Shot('92-track-delivered', '/orders/a0900983-b389-4416-87ea-7aedc07199c1/track'),

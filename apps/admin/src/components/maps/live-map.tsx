@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { AdvancedMarker, APIProvider, ColorScheme, Map as GMap, Polygon, Polyline, useMap } from '@vis.gl/react-google-maps';
+import { AdvancedMarker, APIProvider, CollisionBehavior, ColorScheme, Map as GMap, Polygon, Polyline, useMap } from '@vis.gl/react-google-maps';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { trafficSegments, type TrafficInterval } from '@smartwear/shared';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { boundsOf, decodePolyline, type LatLng } from '@/lib/geo';
 import { LABEL_H, labelScale, labelWidth, placeLabels, type Placement } from '@/lib/live-ops';
+import { ClusterBubble, clusterMarkers, clusterPoints, HeatCanvas, heatRadiusPx, LayerToggles, type HeatPoint, type MapLayerOptions, type MarkerCluster } from './map-layers';
 import { MarkerDot, type MarkerKind, type RiderState } from './markers';
 import { devTilesAllowed, reportAdminMapLoad } from './map-telemetry';
 import { useGlide } from './use-glide';
@@ -103,7 +104,16 @@ export interface LiveMapProps {
   onMapClick?: (p: LatLng) => void;
   /** Fallback centre when there is nothing to show (Dar es Salaam). */
   center?: LatLng;
+  /** Maps §6: merge nearby riders / drop-offs into count bubbles when zoomed out (Live Operations). */
+  cluster?: boolean;
+  /** Maps §6: demand heatmap cells (Live Operations), drawn under the pins. */
+  heat?: HeatPoint[] | null;
+  /** Maps §6: which layer toggles to offer over the map. */
+  layers?: MapLayerOptions;
 }
+
+/** What the renderers get on top of the props: the current layer switches. */
+type RendererProps = LiveMapProps & { traffic?: boolean; satellite?: boolean };
 
 interface MapsConfig {
   browserApiKey: string | null;
@@ -127,9 +137,16 @@ export function LiveMap(props: LiveMapProps) {
   useEffect(() => {
     if (renderer === 'plan') reportAdminMapLoad('ready', 'plan');
   }, [renderer]);
+  const [traffic, setTraffic] = useState(false);
+  const [satellite, setSatellite] = useState(false);
+  const r: RendererProps = { ...props, traffic, satellite };
+  const pad4 = padOf(props.padding);
   return (
     <div className={cn('relative overflow-hidden bg-canvas', props.className)}>
-      {renderer === null ? <div className="sw-skeleton absolute inset-0 rounded-none" /> : renderer === 'leaflet' ? <OsmLiveMap {...props} dark={dark} /> : renderer === 'google' ? <GoogleLiveMap {...props} cfg={cfg!} /> : <SchematicMap {...props} />}
+      {renderer === null ? <div className="sw-skeleton absolute inset-0 rounded-none" /> : renderer === 'leaflet' ? <OsmLiveMap {...r} dark={dark} /> : renderer === 'google' ? <GoogleLiveMap {...r} cfg={cfg!} /> : <SchematicMap {...r} />}
+      {props.layers && renderer && (
+        <LayerToggles options={props.layers} google={renderer === 'google'} traffic={traffic} satellite={satellite} onTraffic={setTraffic} onSatellite={setSatellite} style={{ top: pad4.top + 12, left: pad4.left + 12 }} />
+      )}
       {props.overlay}
     </div>
   );
@@ -148,7 +165,7 @@ function useDark() {
   return dark;
 }
 
-function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR, cfg }: LiveMapProps & { cfg: MapsConfig }) {
+function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR, cfg, cluster, heat, traffic, satellite }: RendererProps & { cfg: MapsConfig }) {
   const dark = useDark();
   return (
     <APIProvider apiKey={cfg.browserApiKey!} region={cfg.regionCode.toUpperCase()} language={cfg.language}>
@@ -161,6 +178,7 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, paddin
         disableDefaultUI
         clickableIcons={false}
         colorScheme={dark ? ColorScheme.DARK : ColorScheme.LIGHT}
+        mapTypeId={satellite ? 'hybrid' : 'roadmap'}
         onClick={(e) => e.detail.latLng && onMapClick?.(e.detail.latLng)}
         onDragstart={() => onUserPan?.()}
       >
@@ -181,9 +199,7 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, paddin
                 <Polyline key={`${r.id}-t${k}`} path={t.points} strokeColor={cssVar(TRAFFIC_VAR[t.speed], t.speed === 'SLOW' ? '#D08A1E' : '#A3241E')} strokeOpacity={1} strokeWeight={4} zIndex={3} />
               )),
         )}
-        {markers.map((m) => (
-          <GoogleMarker key={m.id} m={m} />
-        ))}
+        <GoogleMarkerLayers markers={markers} cluster={!!cluster} heat={heat ?? null} traffic={!!traffic} />
         <FitBounds markers={markers} routes={routes} fitKey={fitKey} fitTo={fitTo} padding={padding} />
         <Follow follow={follow} padding={padding} />
         {labels.length > 0 && <GoogleLabels labels={labels} />}
@@ -193,13 +209,77 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, paddin
   );
 }
 
+/**
+ * Pins, cluster bubbles, the heatmap canvas and the traffic layer on the Google map. A projection overlay gives the
+ * same screen-pixel clustering and heatmap as the other renderers.
+ */
+function GoogleMarkerLayers({ markers, cluster, heat, traffic }: { markers: MapMarker[]; cluster: boolean; heat: HeatPoint[] | null; traffic: boolean }) {
+  const map = useMap();
+  // The overlay lives in state (set once Google adds it) so render can project through it.
+  const [overlay, setOverlay] = useState<google.maps.OverlayView | null>(null);
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    if (!map) return;
+    const o = new google.maps.OverlayView();
+    o.onAdd = () => setOverlay(o);
+    o.draw = () => setFrame((n) => n + 1);
+    o.onRemove = () => setOverlay(null);
+    o.setMap(map);
+    const l = map.addListener('bounds_changed', () => setFrame((n) => n + 1));
+    return () => {
+      l.remove();
+      o.setMap(null);
+    };
+  }, [map]);
+  // Google's live traffic layer (Maps JavaScript API TrafficLayer).
+  useEffect(() => {
+    if (!map || !traffic) return;
+    const t = new google.maps.TrafficLayer();
+    t.setMap(map);
+    return () => t.setMap(null);
+  }, [map, traffic]);
+  const project = (p: LatLng) => {
+    const pt = overlay?.getProjection()?.fromLatLngToContainerPixel(new google.maps.LatLng(p.lat, p.lng));
+    return pt ? { x: pt.x, y: pt.y } : null;
+  };
+  const zoom = map?.getZoom() ?? 13;
+  const ready = !!overlay?.getProjection();
+  const { singles, clusters } = cluster && ready ? clusterMarkers(markers, project, zoom) : { singles: markers, clusters: [] };
+  const div = map?.getDiv();
+  return (
+    <>
+      {heat && ready && div && (
+        <div className="pointer-events-none absolute inset-0 z-[1]">
+          <HeatCanvas points={heat} project={project} width={div.clientWidth} height={div.clientHeight} radiusPx={heatRadiusPx(zoom)} frame={frame} />
+        </div>
+      )}
+      {singles.map((m) => (
+        <GoogleMarker key={m.id} m={m} />
+      ))}
+      {clusters.map((c) => (
+        <AdvancedMarker key={c.id} position={c.position} zIndex={35} anchorPoint={['50%', '50%']} collisionBehavior={CollisionBehavior.REQUIRED}>
+          <ClusterBubble c={c} onZoom={(cl) => { const b = new google.maps.LatLngBounds(); clusterPoints(cl).forEach((p) => b.extend(p)); map?.fitBounds(b, 80); }} />
+        </AdvancedMarker>
+      ))}
+    </>
+  );
+}
+
+const COLLISION: Partial<Record<MarkerKind, CollisionBehavior>> = {
+  rider: CollisionBehavior.REQUIRED_AND_HIDES_OPTIONAL,
+  client: CollisionBehavior.REQUIRED,
+  store: CollisionBehavior.OPTIONAL_AND_HIDES_LOWER_PRIORITY,
+};
+
 function GoogleMarker({ m }: { m: MapMarker }) {
   const g = useGlide(m.position, m.heading, m.track);
   return (
     <AdvancedMarker
       position={g.pos}
       onClick={m.onClick}
-      zIndex={m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10}
+      zIndex={m.selected ? 40 : m.kind === 'rider' ? 30 : m.kind === 'client' ? 20 : 10}
+      // Maps §6: when pins collide, store pins (and their labels) give way first; riders and drop-offs always show.
+      collisionBehavior={COLLISION[m.kind] ?? CollisionBehavior.REQUIRED}
       anchorPoint={['50%', '50%']}
       draggable={!!m.onDragEnd}
       onDragEnd={(e) => e.latLng && m.onDragEnd?.({ lat: e.latLng.lat(), lng: e.latLng.lng() })}
@@ -311,7 +391,7 @@ function DropZone({ onDrop, children }: { onDrop?: (d: string) => void; children
  * Web-Mercator plan view drawn in SVG + HTML pins: zones, routes and live pins, with wheel/drag zoom.
  * Used until a Google Maps browser key is added, so dispatch keeps working on day one.
  */
-function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR }: LiveMapProps) {
+function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding, labels = [], follow, onUserPan, onMapClick, center = DAR, cluster, heat }: RendererProps) {
   const pad4 = padOf(padding);
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 500 });
@@ -430,6 +510,7 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding
         }
       }}
     >
+      {heat && <HeatCanvas points={heat} project={project} width={size.w} height={size.h} radiusPx={heatRadiusPx(zoomLevel)} frame={`${view.k},${view.x},${view.y}`} />}
       <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h} aria-hidden>
         {zones.map((z) => (
           <g key={z.id}>
@@ -460,9 +541,13 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding
           </span>
         );
       })}
-      {markers.map((m) => (
-        <SchematicPin key={m.id} m={m} project={project} unproject={unproject} />
-      ))}
+      <ClusteredPins markers={markers} cluster={!!cluster} project={project} unproject={unproject} zoom={zoomLevel} onZoom={(c) => {
+        const b = boundsOf(clusterPoints(c));
+        if (!b) return;
+        const mid = base({ lat: (b.n + b.s) / 2, lng: (b.e + b.w) / 2 });
+        const k = Math.min(12, viewRef.current.k * 2.5);
+        animateTo({ k, x: -mid.x * k, y: -mid.y * k });
+      }} />
       <LabelLayer labels={labels} project={project} zoom={zoomLevel} size={size} />
       <div className="absolute bottom-3 flex flex-col overflow-hidden rounded-sm border border-hairline bg-surface shadow-floating transition-[right] duration-300" style={{ right: pad4.right + 12 }} onPointerDown={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1.4)} className="flex size-9 items-center justify-center hover:bg-ink/5"><Plus className="size-4" strokeWidth={1.5} /></button>
@@ -471,6 +556,26 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding
       </div>
       <p className="pointer-events-none absolute bottom-3 max-w-[60%] text-[11px] text-subtle" style={{ left: pad4.left + 12 }}>Plan view · add a Google Maps browser key in Settings → Maps for street maps</p>
     </div>
+  );
+}
+
+/** HTML pins for the SVG renderers (plan view, OSM), with cluster bubbles when zoomed out. */
+export function ClusteredPins({ markers, cluster, project, unproject, zoom, onZoom }: { markers: MapMarker[]; cluster: boolean; project: (p: LatLng) => { x: number; y: number }; unproject?: (x: number, y: number) => LatLng; zoom: number; onZoom: (c: MarkerCluster) => void }) {
+  const { singles, clusters } = cluster ? clusterMarkers(markers, project, zoom) : { singles: markers, clusters: [] };
+  return (
+    <>
+      {singles.map((m) => (
+        <SchematicPin key={m.id} m={m} project={project} unproject={unproject} />
+      ))}
+      {clusters.map((c) => {
+        const p = project(c.position);
+        return (
+          <div key={c.id} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: p.x, top: p.y, zIndex: 40 }}>
+            <ClusterBubble c={c} onZoom={onZoom} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

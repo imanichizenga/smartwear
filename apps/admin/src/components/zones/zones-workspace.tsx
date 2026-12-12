@@ -150,7 +150,11 @@ function ZoneDialog({ draft, setDraft, others, storeMarkers, onSave }: { draft: 
   const [mode, setMode] = useState<'points' | 'octagon'>(draft.polygon.length ? 'points' : 'octagon');
   const [radius, setRadius] = useState(1.2);
   const ring = draft.polygon;
-  const vertexMarkers: MapMarker[] = useMemo(() => ring.map(([lng, lat], i) => ({ id: `v${i}`, kind: 'client', position: { lat, lng }, label: `Point ${i + 1}` })), [ring]);
+  // Maps §6: every corner can be dragged to fine-tune the zone (all renderers; Google's Drawing Library is gone).
+  const vertexMarkers: MapMarker[] = ring.map(([lng, lat], i) => ({
+    id: `v${i}`, kind: 'client', position: { lat, lng }, label: `Point ${i + 1}`,
+    onDragEnd: (p: LatLng) => setDraft({ ...draft, polygon: ring.map((pt, k) => (k === i ? [p.lng, p.lat] : pt)) }),
+  }));
   const zoneLayer: MapZone[] = [...others.map((z) => ({ ...z, color: '#A29D95' })), ...(ring.length >= 2 ? [{ id: 'draft', name: draft.name || 'New zone', polygon: ring, color: draft.color }] : [])];
   const onClick = (p: LatLng) => {
     if (mode === 'octagon') {

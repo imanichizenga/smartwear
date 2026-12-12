@@ -97,6 +97,19 @@ class _Item extends ConsumerWidget {
               Text(n.str('title'), style: context.type.titleS.copyWith(fontWeight: unread ? FontWeight.w700 : FontWeight.w600)),
               const SizedBox(height: 2),
               Text(n.str('body'), style: context.type.bodyS.copyWith(color: c.muted), maxLines: 3, overflow: TextOverflow.ellipsis),
+              // Maps §6: delivery updates carry a branded map (store, rider, your pin, the route).
+              if ((context.isDark ? n.obj('data')?.strN('mapImageDark') : null) ?? n.obj('data')?.strN('mapImage') case final map?)
+                Padding(
+                  key: const ValueKey('notification-map'),
+                  padding: const EdgeInsets.only(top: SwSpace.s2),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(SwRadius.sm),
+                    child: AspectRatio(
+                      aspectRatio: 2,
+                      child: Image(image: swImageProvider(map), fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    ),
+                  ),
+                ),
               if (at != null) Padding(padding: const EdgeInsets.only(top: SwSpace.s1), child: Text(_ago(context, at), style: context.type.caption.copyWith(color: c.subtle))),
             ]),
           ),

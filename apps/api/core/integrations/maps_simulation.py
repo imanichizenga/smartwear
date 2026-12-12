@@ -374,3 +374,63 @@ def nearest_road(lat: float, lng: float) -> dict[str, Any] | None:
     on_lng = (lat, round(lng / g) * g)
     best = min((on_lat, on_lng), key=lambda p: haversine_m((lat, lng), p))
     return {"lat": round(best[0], 6), "lng": round(best[1], 6), "distanceMeters": round(haversine_m((lat, lng), best)), "placeId": ""}
+
+
+# ------------------------------------------------------------------ Maps Static API equivalent (Maps §6)
+
+_SIM_STATIC = {
+    False: {"canvas": (243, 241, 236), "block": (250, 248, 244), "road": (255, 255, 255), "route": (11, 11, 12)},
+    True: {"canvas": (14, 14, 16), "block": (24, 24, 27), "road": (38, 38, 42), "route": (245, 242, 236)},
+}
+_SIM_PIN = {"store": (184, 149, 90), "client": (0, 0, 0), "rider": (30, 107, 255)}
+
+
+def static_map(spec: dict[str, Any]) -> tuple[bytes, str]:
+    """A branded PNG in the plan-view look (blocks, white roads, ink route, our pins) — same request shape as Google's,
+    so emails, pushes and admin thumbnails work with no key. Web Mercator, fitted to the pins and route at scale 2."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from . import polyline as pl
+
+    dark = bool(spec.get("dark"))
+    pal = _SIM_STATIC[dark]
+    w, h = min(int(spec.get("w", 600)), 640) * 2, min(int(spec.get("h", 300)), 640) * 2
+    pts: list[tuple[float, float]] = [(m["lat"], m["lng"]) for m in spec.get("markers") or []]
+    route = pl.decode(spec["route"]) if spec.get("route") else []
+    every = pts + route or [(float(spec.get("lat", -6.7924)), float(spec.get("lng", 39.2083)))]
+
+    def merc(p: tuple[float, float]) -> tuple[float, float]:
+        x = (p[1] + 180) / 360
+        s = math.sin(math.radians(p[0]))
+        return x, 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)
+
+    xs, ys = zip(*(merc(p) for p in every), strict=False)
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    span = max(max(xs) - min(xs), (max(ys) - min(ys)) * w / h, 0.00004)
+    k = (w * 0.72) / span  # pixels per world unit, with a margin around the content
+    k = min(k, 256 * 2 ** 17 * 2)  # never closer than zoom 17
+
+    def px(p: tuple[float, float]) -> tuple[float, float]:
+        x, y = merc(p)
+        return (x - cx) * k + w / 2, (y - cy) * k + h / 2
+
+    img = Image.new("RGB", (w, h), pal["canvas"])
+    d = ImageDraw.Draw(img)
+    cell = 112
+    for gx in range(-cell, w + cell, cell):
+        for gy in range(-cell, h + cell, cell):
+            d.rounded_rectangle([gx + 10, gy + 10, gx + cell - 10, gy + cell - 10], radius=10, fill=pal["block"])
+    if len(route) > 1:
+        line = [px(p) for p in route]
+        d.line(line, fill=pal["road"], width=22, joint="curve")
+        d.line(line, fill=pal["route"], width=10, joint="curve")
+    for m in spec.get("markers") or []:
+        x, y = px((m["lat"], m["lng"]))
+        r = 26 if m["kind"] == "store" else 20
+        d.ellipse([x - r - 7, y - r - 7, x + r + 7, y + r + 7], fill=(255, 255, 255))
+        d.ellipse([x - r, y - r, x + r, y + r], fill=_SIM_PIN[m["kind"]])
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), "image/png"

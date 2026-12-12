@@ -42,7 +42,22 @@ def _row(o: Order) -> dict:
         "total": o.total, "currency": o.currency, "items": sum(i.qty for i in o.items.all()), "payment": {"method": o.payment_method, "status": o.payment_status},
         "fulfilment": o.fulfilment, "area": o.destination_area or None, "delivery": {"status": job.status, "rider": job.rider.user.name if job.rider_id else None} if job else None,
         "sla": sla(o), "promisedBy": o.promised_by.isoformat() if o.promised_by else None, "ready": o.ready_at is not None,
+        # Maps §6: a small branded static map (store → drop-off, the live route while delivering). One day link.
+        "mapThumb": _map_thumb(o),
     }
+
+
+def _map_thumb(o: Order) -> str | None:
+    if o.fulfilment != "delivery" or o.destination is None:
+        return None
+    from core import settings_service
+
+    from .services.static_maps import order_spec, signed_url
+
+    if not settings_service.get("maps.google").staticMaps:
+        return None
+    spec = order_spec(o, w=160, h=96)
+    return signed_url(spec, ttl=86400) if spec else None
 
 
 def _filter_orders(qs, q):

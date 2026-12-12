@@ -29,6 +29,7 @@ urlpatterns = [
     path("admin/dispatch/jobs/<uuid:jid>/auto", v.AdminDispatchAutoView.as_view()),
     path("admin/dispatch/jobs/<uuid:jid>/riders", v.AdminDispatchSuggestView.as_view()),
     path("admin/dispatch/riders/<uuid:rid>/optimise", v.AdminRiderOptimiseView.as_view()),
+    path("admin/dispatch/heatmap", v.AdminDemandHeatmapView.as_view()),
     path("admin/zones", v.AdminZonesView.as_view()),
     path("admin/zones/<uuid:zid>", v.AdminZoneView.as_view()),
     path("admin/stores", v.AdminStoresView.as_view()),

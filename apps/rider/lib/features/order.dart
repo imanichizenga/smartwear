@@ -11,7 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
 import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/app_providers.dart';
 import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_flutter/core/maps_urls.dart';
 import 'package:roj_flutter/core/money.dart';
 import 'package:roj_flutter/core/traffic.dart';
 import 'package:roj_flutter/core/upload.dart';
@@ -20,6 +22,7 @@ import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/core/calls.dart';
 import 'package:roj_flutter/ui/call.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/street_view.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 
 import '../state/app_state.dart';
@@ -71,7 +74,7 @@ Future<void> navigateTo(LatLngD p, {String? fallbackUrl}) async {
     return;
   }
   await launchUrl(
-    Uri.parse(fallbackUrl ?? 'https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving'),
+    fallbackUrl != null ? Uri.parse(fallbackUrl) : mapsDirectionsUrl(p.lat, p.lng),
     mode: LaunchMode.externalApplication,
   );
 }
@@ -114,6 +117,9 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   int? _stop;
   Timer? _settle;
   bool _following = true;
+
+  /// Maps §6: Google's live traffic layer on the order map (native Google maps only).
+  bool _traffic = false;
   int _recentre = 0;
   Object? _fitKey, _frozenFit;
 
@@ -238,9 +244,26 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                         SwMarker('me', PinKind.rider, here, heading: st?.heading, track: route.isEmpty ? null : route),
                     ],
                     routes: routes,
+                    traffic: _traffic,
                   ),
                 ),
               ),
+              // Traffic layer toggle (Google maps only).
+              if (satelliteAvailable(ref.watch(configProvider).value?.obj('maps_google')?['provider']?.toString()))
+                Positioned(
+                  top: context.safe.top + SwSpace.s2,
+                  right: SwSpace.s4,
+                  child: SwIconButton(
+                    key: const ValueKey('traffic-toggle'),
+                    icon: Ic.route,
+                    semanticLabel: s(_traffic ? 'map.traffic.hide' : 'map.traffic.show'),
+                    filled: true,
+                    active: _traffic,
+                    color: _traffic ? context.sw.accent : null,
+                    haptic: true,
+                    onPressed: () => setState(() => _traffic = !_traffic),
+                  ),
+                ),
               // Back
               Positioned(
                 top: context.safe.top + SwSpace.s2,
@@ -506,6 +529,9 @@ class _Sheet extends ConsumerWidget {
               PaymentBadge(job: j),
             ],
           ),
+          // Maps §6: what the drop-off looks like (Street View, when Google has imagery there).
+          if (LatLngD.fromJson(drop['location']) case final dp? when !const {'COMPLETED', 'CANCELLED'}.contains(status))
+            StreetViewPreview(point: dp, title: s('rapp.streetView.title'), padding: const EdgeInsets.only(top: SwSpace.s4)),
           if (drop.strN('landmark') != null || drop.strN('locationDetails') != null || drop.strN('deliveryNotes') != null) ...[
             _Section(s('rapp.landmark')),
             if (drop.strN('landmark') != null) Text('“${drop.str('landmark')}”', style: context.type.bodyM),

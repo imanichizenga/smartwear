@@ -150,12 +150,17 @@ function OrdersTable({ status, q, payment, onStatus }: { status: string; q: stri
                     {o.fulfilment === 'pickup' ? (
                       <span className="flex items-center gap-1.5 text-muted"><Store className="size-3.5" strokeWidth={1.5} /> Pickup · {o.store}</span>
                     ) : (
-                      <>
-                        <div className="truncate">{o.area ?? '—'}</div>
-                        <div className="flex items-center gap-1.5 text-xs text-muted">
-                          <Bike className="size-3.5" strokeWidth={1.5} /> {o.delivery?.rider ?? (o.delivery ? jobLabel(o.delivery.status) : 'Not dispatched')}
+                      <div className="flex items-center gap-3">
+                        {o.mapThumb && (
+                          <img src={o.mapThumb} alt={`Map: ${o.store} to ${o.area ?? 'the customer'}`} width={80} height={48} loading="lazy" className="h-12 w-20 shrink-0 rounded-sm border border-hairline object-cover" data-map-thumb />
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate">{o.area ?? '—'}</div>
+                          <div className="flex items-center gap-1.5 text-xs text-muted">
+                            <Bike className="size-3.5" strokeWidth={1.5} /> {o.delivery?.rider ?? (o.delivery ? jobLabel(o.delivery.status) : 'Not dispatched')}
+                          </div>
                         </div>
-                      </>
+                      </div>
                     )}
                   </td>
                   <td className="px-3 py-3.5">

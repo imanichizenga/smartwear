@@ -23,7 +23,7 @@ def _template(key: str, channel: str):
     return None
 
 
-def notify(user, key: str, variables: dict[str, Any] | None = None, *, data: dict | None = None, image_id=None, push: bool = True, inbox: bool = True) -> Notification | None:
+def notify(user, key: str, variables: dict[str, Any] | None = None, *, data: dict | None = None, image_id=None, image_url: str | None = None, push: bool = True, inbox: bool = True) -> Notification | None:
     variables = variables or {}
     data = {"key": key, **(data or {})}
     locale = getattr(user, "locale", "en")
@@ -44,7 +44,7 @@ def notify(user, key: str, variables: dict[str, Any] | None = None, *, data: dic
             app = "rider" if category == "rider" else "customer"
             # Rider app channels: "assignments" (high, its own sound) for a new job, "job_updates" for the rest.
             channel = "orders" if category == "order" else (("assignments" if key == "rider.assigned" else "job_updates") if category == "rider" else "default")
-            transaction.on_commit(lambda: deliver_push.delay(str(user.id), title, body, data, nid, channel, app))
+            transaction.on_commit(lambda: deliver_push.delay(str(user.id), title, body, data, nid, channel, app, image_url))
     sms = _template(key, "sms")
     if sms and sms.enabled and user.phone and prefs.get("sms", True):
         from .tasks import deliver_sms
