@@ -21,6 +21,7 @@ urlpatterns = [
     path("me/loyalty", v.LoyaltyView.as_view()),
     path("maps/autocomplete", v.PlaceAutocompleteView.as_view()),
     path("maps/search", v.MapsSearchView.as_view()),
+    path("maps/search/select", v.MapsSearchSelectView.as_view()),
     path("maps/textsearch", v.MapsTextSearchView.as_view()),
     path("maps/nearby", v.MapsNearbyView.as_view()),
     path("maps/photo", v.PlacePhotoView.as_view()),

@@ -121,3 +121,11 @@ One line per decision where the brief was silent or a default was superseded.
 - **One door to Google** (`google_maps._send`) for every web-service call, Route Optimization and its OAuth token included. It sets a timeout per API, retries twice with jitter on 429/5xx and network errors, coalesces identical concurrent calls (in-process, per worker; most results are also cached in Redis), and counts calls, errors, latency buckets and breaker trips per API per day in Redis (kept 40 days) for the Maps quality dashboard.
 - **Circuit breaker per API, not per key.** A failing Roads API must not take search down. Only transient failures count (429, 5xx, timeouts). A bad key or a disabled API is a configuration problem that *Test connection* and the integration check explain, and serving simulated data would hide it. While an API's breaker is open, `maps.get()` serves that call from the simulation provider. The breaker closes after a 60 s cooldown on the next good call.
 - **Field masks stay explicit** and a test fails if `*` ever appears.
+
+## Maps §8 — measuring map quality (Dec 2026)
+
+- **Admin → Reports → Maps quality** shows four groups (location, search, routes/ETA, Google reliability). Every metric has a 7-day and a 30-day value, each compared with the period before (green when it moves the right way), plus a 30-day sparkline. Days without data are gaps, not zeros.
+- **Sources, no new tracking SDKs:** `Order.location_meta` (auto-confirm, accuracy, pin moved, approximate permission), the rider's hand-over point, `PlaceSearchSession` (one row per Places session token: query count, zero-result queries, first selection, its position and time), `DeliveryJob` first predictions vs actual arrivals, re-routes and per-leg navigation mode, and the per-API counters from `google_maps._send`.
+- **Privacy:** search sessions keep no query text except the latest *zero-result* query, which helps add landmarks and synonyms. Rows hold no user or position data.
+- **Pins edited** means moved ≥ 3 m. Smaller moves are nudges.
+- **CSV export** of the metric table works like every other report. Fixed along the way: DRF had been reading `?format=csv` as a renderer name and answering 404 for every CSV export (orders and reports). `URL_FORMAT_OVERRIDE` is now off.

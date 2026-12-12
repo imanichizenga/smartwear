@@ -18,7 +18,7 @@ import { fmtMoney, fmtNum, fmtPct, titleCase } from '@/lib/format';
 import { PAYMENT_LABEL } from '@/lib/ops';
 import { downloadApiFile } from '@/lib/upload';
 
-type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap' | 'search';
+type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap' | 'search' | 'maps-quality';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
 const short = (s: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(s));
@@ -49,13 +49,13 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
         actions={report !== 'heatmap' && <ActionButton variant="secondary" icon={<Download strokeWidth={1.5} />} onAction={exportCsv}>Export CSV</ActionButton>} />
       <Card className="mb-4 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-3">
-          <Tabs id="reports" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }, { key: 'search', label: 'Search' }]} />
-          <div className="flex flex-wrap items-center gap-1.5 py-2">
+          <Tabs id="reports" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }, { key: 'search', label: 'Search' }, { key: 'maps-quality', label: 'Maps quality' }]} />
+          {report === 'maps-quality' ? <p className="py-2 text-[12.5px] text-muted">Last 7 and 30 days, each against the period before.</p> : <div className="flex flex-wrap items-center gap-1.5 py-2">
             {[7, 30, 90].map((n) => <button key={n} type="button" onClick={() => preset(n)} className={cn('h-8 rounded-full px-3 text-[12.5px] font-semibold transition-colors', span === n && range.to === iso(new Date()) ? 'bg-ink text-on-ink' : 'text-muted hover:bg-ink/5')}>{n}d</button>)}
             <Input type="date" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36 [&_input]:h-8" aria-label="From" />
             <span className="text-muted">–</span>
             <Input type="date" value={range.to} min={range.from} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-8 w-36 [&_input]:h-8" aria-label="To" />
-          </div>
+          </div>}
         </div>
       </Card>
       <AnimatePresence mode="wait">
@@ -68,6 +68,7 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
               {report === 'delivery-times' && <Times d={q.data as never} />}
               {report === 'heatmap' && <Heat d={q.data as never} />}
               {report === 'search' && <SearchReport d={q.data as never} />}
+              {report === 'maps-quality' && <MapsQuality d={q.data as never} />}
             </div>
           )}
         </motion.div>
@@ -340,5 +341,128 @@ function ZeroRow({ row }: { row: { query: string; searches: number } }) {
         </div>
       )}
     </li>
+  );
+}
+
+/* ------------------------------------------------------------------ Maps quality (Maps §8) */
+
+type QualityMetric = {
+  key: string; group: 'location' | 'search' | 'routes' | 'reliability'; label: string; unit: string; better: 'up' | 'down'; hint: string;
+  d7: number | null; prev7: number | null; d30: number | null; prev30: number | null; n7: number; n30: number;
+  series: { date: string; value: number | null }[];
+};
+type QualityApi = { api: string; name: string; open: boolean; calls7: number; calls30: number; errorRate30: number | null; p50: number | null; p95: number | null; trips30: number };
+const QUALITY_GROUPS: { key: QualityMetric['group']; title: string; description: string }[] = [
+  { key: 'location', title: 'Location', description: 'How precisely shoppers’ delivery points are found and confirmed.' },
+  { key: 'search', title: 'Search', description: 'Delivery-address search: do people find the place?' },
+  { key: 'routes', title: 'Routes and ETA', description: 'Predicted vs actual arrival, re-routes, and in-app navigation.' },
+  { key: 'reliability', title: 'Google reliability', description: 'Errors, latency and circuit-breaker trips across the Maps APIs.' },
+];
+
+const fmtQ = (v: number | null, unit: string) => (v == null ? '—' : unit === '%' ? `${v.toFixed(1)}%` : unit === 'ms' ? `${fmtNum(Math.round(v))} ms` : `${Number.isInteger(v) ? fmtNum(v) : v.toFixed(1)}${unit ? ` ${unit}` : ''}`);
+
+function Trend({ now, before, better, unit }: { now: number | null; before: number | null; better: 'up' | 'down'; unit: string }) {
+  if (now == null || before == null) return <span className="text-xs text-muted">no earlier data</span>;
+  const diff = now - before;
+  if (Math.abs(diff) < 0.05) return <span className="text-xs text-muted">no change</span>;
+  const good = better === 'up' ? diff > 0 : diff < 0;
+  return (
+    <span className={cn('text-xs font-semibold tabular', good ? 'text-success' : 'text-danger')} data-trend={good ? 'good' : 'bad'}>
+      {diff > 0 ? '▲' : '▼'} {fmtQ(Math.abs(diff), unit === '%' ? ' pts' : unit).replace('%', '')}
+    </span>
+  );
+}
+
+function MapsQuality({ d }: { d: { metrics: QualityMetric[]; apis: QualityApi[]; zeroResultQueries: { q: string; count: number }[] } }) {
+  return (
+    <div className="grid gap-6" data-maps-quality>
+      {QUALITY_GROUPS.map((g) => {
+        const ms = d.metrics.filter((m) => m.group === g.key);
+        return (
+          <section key={g.key} aria-labelledby={`mq-${g.key}`}>
+            <div className="mb-3">
+              <h2 id={`mq-${g.key}`} className="font-display text-xl">{g.title}</h2>
+              <p className="text-[13px] text-muted">{g.description}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {ms.map((m, i) => (
+                <Rise key={m.key} i={i}>
+                  <Card className="h-full p-4" data-metric={m.key}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold">{m.label}</div>
+                        {m.hint && <div className="mt-0.5 text-xs text-muted">{m.hint}</div>}
+                      </div>
+                      <Spark series={m.series} />
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      <div>
+                        <div className="t-label text-muted">7 days</div>
+                        <div className="font-display text-2xl tabular">{fmtQ(m.d7, m.unit)}</div>
+                        <Trend now={m.d7} before={m.prev7} better={m.better} unit={m.unit} />
+                      </div>
+                      <div>
+                        <div className="t-label text-muted">30 days</div>
+                        <div className="font-display text-2xl tabular">{fmtQ(m.d30, m.unit)}</div>
+                        <Trend now={m.d30} before={m.prev30} better={m.better} unit={m.unit} />
+                      </div>
+                    </div>
+                    <div className="mt-2 text-[11.5px] text-muted tabular">{m.group === 'reliability' ? 'From the API’s own counters' : `${fmtNum(m.n7)} in 7 days · ${fmtNum(m.n30)} in 30`}</div>
+                  </Card>
+                </Rise>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        <Card className="overflow-hidden">
+          <CardHeader title="By Google API (30 days)" description="An open breaker means the simulation is standing in for that API right now." />
+          {d.apis.length === 0 ? <EmptyState title="No Google calls yet" body="With the simulation provider nothing is called or billed." /> : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-xs text-muted">{['API', 'Calls (7d)', 'Calls (30d)', 'Errors', 'P50', 'P95', 'Trips'].map((h) => <th key={h} className="px-5 py-2 font-semibold">{h}</th>)}</tr></thead>
+                <tbody className="divide-y divide-hairline">
+                  {d.apis.map((a) => (
+                    <tr key={a.api} data-api={a.api}>
+                      <td className="px-5 py-2.5 font-semibold">{a.name}{a.open && <span className="ml-2 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">Paused</span>}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtNum(a.calls7)}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtNum(a.calls30)}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtQ(a.errorRate30, '%')}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtQ(a.p50, 'ms')}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtQ(a.p95, 'ms')}</td>
+                      <td className="px-5 py-2.5 tabular">{fmtNum(a.trips30)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+        <Card className="overflow-hidden">
+          <CardHeader title="Addresses not found (30 days)" description="Landmarks and informal places shoppers typed that returned nothing." />
+          {d.zeroResultQueries.length === 0 ? <EmptyState icon={<MapPin />} title="Every address search found something" /> : (
+            <ul className="divide-y divide-hairline">
+              {d.zeroResultQueries.map((z) => (
+                <li key={z.q} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"><span className="truncate">{z.q}</span><span className="text-xs text-muted tabular">{fmtNum(z.count)}×</span></li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Spark({ series }: { series: { date: string; value: number | null }[] }) {
+  if (!series.some((p) => p.value != null)) return <div className="h-9 w-24" aria-hidden />;
+  return (
+    <div className="h-9 w-24 shrink-0" aria-hidden>
+      <ResponsiveContainer>
+        <AreaChart data={series} margin={{ top: 2, right: 0, left: 0, bottom: 2 }}>
+          <Area dataKey="value" type="monotone" stroke="var(--sw-accent)" strokeWidth={1.5} fill="var(--sw-accent)" fillOpacity={0.12} connectNulls isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
   );
 }

@@ -615,6 +615,13 @@ class AdminReportsView(APIView):
         elif report == "heatmap":
             data = [{"lat": round(o.destination.y, 3), "lng": round(o.destination.x, 3), "weight": 1} for o in base.filter(destination__isnull=False).only("destination")[:5000]]
             extra = {}
+        elif report == "maps-quality":
+            # Maps §8: fixed 7- and 30-day windows (with the window before each), not the picked range.
+            from .services import maps_quality
+
+            rep = maps_quality.report()
+            data = maps_quality.csv_rows(rep)
+            extra = rep
         else:
             raise ApiError.not_found("Report")
         if q.get("format") == "csv" and data:

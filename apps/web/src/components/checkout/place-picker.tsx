@@ -139,9 +139,15 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
     return [str(r, 'primary'), str(r, 'secondary')].filter(Boolean).join(' ');
   };
 
+  /** Maps §8: which result ended the search (1-based position in what was shown). Best effort. */
+  const reportPick = (item: Json) => {
+    const i = (textResults ?? results).indexOf(item);
+    if (i >= 0) void api.post('/maps/search/select', { session: tok.current, position: i + 1, kind: str(item, 'kind') }).catch(() => undefined);
+  };
   const pick = async (item: Json) => {
     const kind = str(item, 'kind');
     if (item.outsideTanzania === true) return;
+    if (kind !== 'query') reportPick(item);
     if (kind === 'query') {
       const at = here();
       setActive(-1);

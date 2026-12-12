@@ -340,3 +340,19 @@ class LoyaltyLedger(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class PlaceSearchSession(models.Model):
+    """Maps §8: one delivery-address search session (one Places session token) for the Maps quality report —
+    how many searches it took, zero-result queries, whether it ended in a selection, how long that took and which
+    position was chosen. No query text is kept except the last zero-result one (to improve synonyms/landmarks)."""
+
+    session = models.CharField(max_length=64, unique=True)
+    started_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    queries = models.PositiveIntegerField(default=0)
+    zero_result_queries = models.PositiveIntegerField(default=0)
+    last_zero_query = models.CharField(max_length=80, blank=True, default="")
+    selected_at = models.DateTimeField(null=True, blank=True)
+    position = models.PositiveSmallIntegerField(null=True, blank=True)  # 1-based
+    result_kind = models.CharField(max_length=16, blank=True, default="")  # saved | recent | handover | place | query | direct …
+

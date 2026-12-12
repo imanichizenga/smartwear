@@ -121,10 +121,19 @@ class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
     if (mounted) Navigator.of(context).pop(true);
   }
 
+  /// Maps §8: which result ended the search (1-based position in what was shown). Best effort.
+  void _reportPick(Json item) {
+    final rows = _textResults ?? _results;
+    final i = rows.indexOf(item);
+    if (i < 0) return;
+    unawaited(ref.read(apiProvider).post<Json>('/maps/search/select', {'session': _session0, 'position': i + 1, 'kind': item.str('kind')}).then<void>((_) {}, onError: (_) {}));
+  }
+
   Future<void> _pick(Json item) async {
     final kind = item.str('kind');
     if (item.flag('outsideTanzania')) return;
     if (kind == 'query') return _textSearch(item.str('primary'));
+    _reportPick(item);
     final loc = LatLngD.fromJson(item['location']);
     if (loc != null) {
       final saved = kind == 'saved' || kind == 'recent' || kind == 'handover';

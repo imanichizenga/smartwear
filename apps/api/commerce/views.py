@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import secrets
 import uuid
 
@@ -46,6 +47,9 @@ def _user(request):
 
 
 # ================================================================ bag
+
+logger = logging.getLogger(__name__)
+
 class CartView(APIView):
     permission_classes = [IsCustomer]
 
@@ -334,8 +338,53 @@ class MapsSearchView(APIView):
         q = request.query_params
         token = (q.get("session") or "")[:64] or str(uuid.uuid4())
         lat, lng = _opt_point(q)
-        items = place_search.search(q.get("q") or "", user=_search_user(request), lat=lat, lng=lng, session=token, language=locale_of(request))
+        text = q.get("q") or ""
+        items = place_search.search(text, user=_search_user(request), lat=lat, lng=lng, session=token, language=locale_of(request))
+        _record_search(token, text, items)
         return Response({"session": token, "items": items, "attribution": _attribution(items)})
+
+
+def _record_search(token: str, text: str, items: list[dict]) -> None:
+    """Maps §8 telemetry; never fails the search. An empty box (suggestions only) isn't a query."""
+    text = " ".join(text.split())[:80]
+    if not text:
+        return
+    try:
+        from django.db.models import F
+
+        from .models import PlaceSearchSession
+
+        s, _ = PlaceSearchSession.objects.get_or_create(session=token)
+        upd: dict = {"queries": F("queries") + 1}
+        # The "search for …" row is always offered; zero results means nothing else came back.
+        if not any(i.get("kind") != "query" for i in items):
+            upd |= {"zero_result_queries": F("zero_result_queries") + 1, "last_zero_query": text}
+        PlaceSearchSession.objects.filter(pk=s.pk).update(**upd)
+    except Exception:  # noqa: BLE001
+        logger.warning("place search telemetry failed", exc_info=True)
+
+
+class MapsSearchSelectView(APIView):
+    """`POST /v1/maps/search/select` {session, position (1-based), kind} — the shopper chose a result (Maps §8)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        _maps_rate(request)
+        d = request.data if isinstance(request.data, dict) else {}
+        token = str(d.get("session") or "")[:64]
+        try:
+            pos = int(d.get("position"))
+        except (TypeError, ValueError):
+            pos = 0
+        if not token or not 1 <= pos <= 50:
+            raise ApiError.bad_request("session and position (1–50) are required")
+        from .models import PlaceSearchSession
+
+        s, _ = PlaceSearchSession.objects.get_or_create(session=token)
+        if s.selected_at is None:  # the first choice counts; going back and picking again doesn't double-count
+            PlaceSearchSession.objects.filter(pk=s.pk).update(selected_at=timezone.now(), position=pos, result_kind=str(d.get("kind") or "")[:16])
+        return Response({"ok": True})
 
 
 def _attribution(items: list[dict]) -> str | None:

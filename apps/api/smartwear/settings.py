@@ -103,6 +103,8 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
+    # `?format=csv` is ours (orders and reports export CSV); DRF would otherwise read it as a renderer and 404.
+    "URL_FORMAT_OVERRIDE": None,
 }
 SPECTACULAR_SETTINGS = {"TITLE": "SmartWear API", "DESCRIPTION": "Fashion & beauty commerce — customers, riders, admin.", "VERSION": "1.0.0", "SERVE_INCLUDE_SCHEMA": False, "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"], "SERVE_AUTHENTICATION": [], "COMPONENT_SPLIT_REQUEST": True}
 
