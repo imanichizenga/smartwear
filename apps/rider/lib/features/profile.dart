@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/app_providers.dart';
@@ -116,6 +117,7 @@ class ProfileScreen extends ConsumerWidget {
                     if (context.mounted) showSwToast(context, s('rapp.profile.soundPlayed'), icon: Ic.bell);
                   },
                 ),
+                ProfileRow(key: const ValueKey('profile-battery'), icon: Ic.zap, label: s('rapp.battery.title'), onTap: () => context.push('/battery')),
                 ProfileRow(icon: Ic.messageCircle, label: s('rapp.profile.support'), onTap: () => callSupport(context, ref)),
               ],
             ),

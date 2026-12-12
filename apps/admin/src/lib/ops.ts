@@ -152,7 +152,7 @@ export interface DispatchJob {
   ready: boolean;
   sla: Sla;
   /** Why it needs a dispatcher (server view at snapshot time; the client re-evaluates as time passes). */
-  problems?: ('no_rider' | 'stuck' | 'rider_offline' | 'eta_blown')[];
+  problems?: ('no_rider' | 'stuck' | 'rider_offline' | 'location_lost' | 'eta_blown')[];
   total: number;
   currency?: string;
   paymentMethod?: string;

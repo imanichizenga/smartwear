@@ -14,6 +14,7 @@ import 'package:roj_flutter/ui/kit.dart';
 import 'package:roj_flutter/ui/legal.dart';
 import 'package:roj_flutter/ui/offline_banner.dart';
 
+import 'features/battery.dart' show LocationLostBanner;
 import 'router.dart';
 import 'state/app_state.dart';
 
@@ -61,7 +62,7 @@ class RiderApp extends ConsumerWidget {
               child: LegalUpdateGate(
                 navigatorContext: () => riderNavigatorKey.currentContext,
                 canShow: () => const {'/', '/history', '/delivered', '/profile'}.contains(router.routerDelegate.currentConfiguration.uri.path),
-                child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+                child: Stack(fit: StackFit.expand, children: [child!, const LocationLostBanner(), const OfflineBanner(), const CallHost()]),
               ),
             ),
           ),

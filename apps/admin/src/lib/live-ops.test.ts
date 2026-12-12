@@ -70,6 +70,9 @@ describe('problemsOf (mirrors the server)', () => {
     expect(problemsOf(job({}), rider({ presence: 'OFFLINE' }), NOW, cfg)).toEqual(['rider_offline']);
     expect(problemsOf(job({}), rider({ location: { lat: 0, lng: 0, heading: null, at: ago(4) } }), NOW, cfg)).toEqual(['rider_offline']);
     expect(problemsOf(job({}), undefined, NOW, cfg)).toEqual(['rider_offline']);
+    // M10 §5: online but no fix for over a minute (and less than the silent limit) → location lost.
+    expect(problemsOf(job({}), rider({ location: { lat: 0, lng: 0, heading: null, at: ago(1.5) } }), NOW, cfg)).toEqual(['location_lost']);
+    expect(problemsOf(job({}), rider({ location: { lat: 0, lng: 0, heading: null, at: ago(0.5) } }), NOW, cfg)).toEqual([]);
   });
   it('stuck after the last step, and ETA blown past promise + grace', () => {
     expect(problemsOf(job({ lastStepAt: ago(21) }), rider(), NOW, cfg)).toEqual(['stuck']);

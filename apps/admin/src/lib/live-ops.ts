@@ -6,9 +6,11 @@
 import { distanceMeters, type LatLng } from './geo';
 import type { DispatchBoard, DispatchJob, RiderAdmin } from './ops';
 
-export type Problem = 'no_rider' | 'stuck' | 'rider_offline' | 'eta_blown';
-export const PROBLEM_LABEL: Record<Problem, string> = { no_rider: 'No rider', stuck: 'Stuck', rider_offline: 'Rider offline', eta_blown: 'ETA blown' };
-export const PROBLEM_ORDER: Problem[] = ['no_rider', 'rider_offline', 'stuck', 'eta_blown'];
+export type Problem = 'no_rider' | 'stuck' | 'rider_offline' | 'location_lost' | 'eta_blown';
+export const PROBLEM_LABEL: Record<Problem, string> = { no_rider: 'No rider', stuck: 'Stuck', rider_offline: 'Rider offline', location_lost: 'Location lost', eta_blown: 'ETA blown' };
+export const PROBLEM_ORDER: Problem[] = ['no_rider', 'rider_offline', 'location_lost', 'stuck', 'eta_blown'];
+/** M10 §5: no fix for this long while holding a job (the server pushes the rider; the rider app warns). */
+export const LOCATION_LOST_MS = 60_000;
 
 /** The point halfway along a path (by distance), where the route's label sits. */
 export function routeMidpoint(path: LatLng[]): LatLng | null {
@@ -102,6 +104,7 @@ export function problemsOf(j: DispatchJob, rider: RiderAdmin | undefined, now: n
   if (holding && j.rider) {
     const seen = rider?.location?.at ? Date.parse(rider.location.at) : null;
     if (!rider || rider.presence === 'OFFLINE' || seen == null || minutes(now - seen) >= cfg.riderSilentMinutes) out.push('rider_offline');
+    else if (now - seen >= LOCATION_LOST_MS) out.push('location_lost');
   }
   if (holding && j.lastStepAt && minutes(now - Date.parse(j.lastStepAt)) >= cfg.stuckMinutes) out.push('stuck');
   const active = !['DELIVERED', 'CANCELLED', 'REFUNDED', 'FAILED', 'PENDING_PAYMENT'].includes(j.orderStatus);

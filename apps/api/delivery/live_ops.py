@@ -51,6 +51,8 @@ def job_problems(j: DeliveryJob, *, now: datetime | None = None, cfg=None) -> li
         silent = r.last_seen_at is None or now - r.last_seen_at >= timedelta(minutes=cfg.problemRiderSilentMinutes)
         if r.presence == "OFFLINE" or silent:
             out.append("rider_offline")
+        elif j.location_lost_at:
+            out.append("location_lost")
     step = last_step_at(j)
     if j.status in HOLDING and step and now - step >= timedelta(minutes=cfg.problemStuckMinutes):
         out.append("stuck")

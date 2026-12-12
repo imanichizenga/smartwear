@@ -22,6 +22,7 @@ import 'package:roj_flutter/core/realtime.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/sw_image.dart';
 import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_rider/features/battery.dart';
 import 'package:roj_rider/features/navigation.dart';
 import 'package:roj_rider/main.dart';
 
@@ -288,4 +289,26 @@ void phone(WidgetTester t, {double width = 390, double height = 844, double text
   t.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+}
+
+/// M10 §5: the battery-optimisation helper without the platform channel.
+class FakeBattery implements BatteryHelper {
+  FakeBattery(this.manufacturer, {this.ignoring = false});
+  final String manufacturer;
+  bool ignoring;
+  int asks = 0, vendorOpens = 0;
+  @override
+  Future<BatteryInfo> info() async => BatteryInfo(manufacturer: manufacturer, brand: manufacturer, model: 'X', ignoring: ignoring, supported: true);
+  @override
+  Future<bool> requestIgnore() async {
+    asks++;
+    ignoring = true;
+    return true;
+  }
+
+  @override
+  Future<bool> openVendor() async {
+    vendorOpens++;
+    return true;
+  }
 }

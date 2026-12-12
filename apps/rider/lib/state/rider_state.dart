@@ -15,6 +15,7 @@ import 'package:roj_flutter/l10n/strings.dart';
 
 import 'app_state.dart';
 import 'location_sender.dart';
+import 'location_watch.dart';
 
 bool get _testing => !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
 
@@ -138,6 +139,9 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
           ref.read(assignmentAlertProvider).play();
         }
         refresh().ignore();
+      case 'job.location_lost':
+        // M10 §5: the server hasn't had a fix for a minute — warn even if the OS thinks it's sending.
+        ref.read(locationWatchProvider.notifier).serverLost();
       case 'rider.plan':
         // Maps §4: the optimised order of this rider's stops changed.
         state = AsyncData(s.copy(me: {...s.me, 'plan': e['plan'] ?? const <String, dynamic>{}}));
@@ -246,6 +250,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
         )
         .listen(_onFix, onError: (_) {});
     _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) => _sender?.flush());
+    ref.read(locationWatchProvider.notifier).started(forJob: active != null);
     _readBattery();
     _batteryTimer = Timer.periodic(const Duration(minutes: 1), (_) => _readBattery());
   }
@@ -265,11 +270,17 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     _sender?.flush();
     _sender = null;
     _trackingFor = '';
+    try {
+      ref.read(locationWatchProvider.notifier).stopped();
+    } catch (_) {
+      // Disposing: the watch goes with the session.
+    }
   }
 
   void _onFix(LocFix f) {
     final s = state.value;
     if (s != null) state = AsyncData(s.copy(here: f.point, heading: f.heading));
+    ref.read(locationWatchProvider.notifier).fix();
     _sender?.onFix(f, battery: _battery);
   }
 

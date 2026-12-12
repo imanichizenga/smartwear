@@ -6,6 +6,7 @@ import 'package:roj_flutter/core/app_providers.dart';
 import 'package:roj_flutter/ui/splash.dart';
 
 import 'features/auth.dart';
+import 'features/battery.dart';
 import 'features/chat.dart';
 import 'features/delivered.dart';
 import 'features/history.dart';
@@ -94,6 +95,7 @@ final riderRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: riderNavigatorKey,
         builder: (c, s) => OrderScreen(jobId: s.pathParameters['id']!),
       ),
+      GoRoute(path: '/battery', parentNavigatorKey: riderNavigatorKey, builder: (c, s) => const BatteryGuideScreen()),
       GoRoute(
         path: '/jobs/:id/navigate',
         parentNavigatorKey: riderNavigatorKey,

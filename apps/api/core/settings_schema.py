@@ -514,6 +514,7 @@ DEFAULT_TEMPLATES = [
     NotificationTemplate(key="wishlist.price_drop", channel="push", title="Price drop", body="{{productTitle}} is now {{price}}."),
     NotificationTemplate(key="rider.assigned", channel="push", title="New delivery assigned", body="{{orderNumber}} · pickup at {{storeName}}", bodySw="{{orderNumber}} · chukua {{storeName}}"),
     NotificationTemplate(key="rider.new_job", channel="push", title="New delivery request", body="Pickup at {{storeName}} · {{distance}} · {{earning}}"),
+    NotificationTemplate(key="rider.location_lost", channel="push", title="We can't see your location", body="Order {{orderNumber}}: open the app and check Location is on.", bodySw="Oda {{orderNumber}}: fungua programu na hakikisha Location imewashwa."),
     NotificationTemplate(key="rider.payout_sent", channel="push", title="Earnings paid", body="{{amount}} is on its way to {{phone}}.", bodySw="{{amount}} zinatumwa kwa {{phone}}."),
     NotificationTemplate(key="rider.payout_failed", channel="push", title="Payout didn't go through", body="{{amount}} couldn't be sent. Support will retry.", bodySw="{{amount}} hazikuweza kutumwa. Tutajaribu tena."),
     NotificationTemplate(key="wholesale.approved", channel="push", title="Wholesale approved", body="Your wholesale account is active. Bulk prices are now shown."),

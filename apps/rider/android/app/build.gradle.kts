@@ -114,6 +114,11 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
+            // M10 §5: R8 shrinks and obfuscates the Java/Kotlin side; keep rules in proguard-rules.pro.
+            // The Dart side is obfuscated by `flutter build … --obfuscate --split-debug-info=build/symbols`.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

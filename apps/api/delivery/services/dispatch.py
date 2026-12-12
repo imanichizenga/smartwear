@@ -122,6 +122,12 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     now = timezone.now()
     at = recorded_at or now
     jobs = list(DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).select_related("order"))
+    lost = [j for j in jobs if j.location_lost_at]
+    if lost:  # the phone is talking again
+        DeliveryJob.objects.filter(pk__in=[j.pk for j in lost]).update(location_lost_at=None)
+        for j in lost:
+            j.location_lost_at = None
+            broadcast("dispatch", {"type": "job.location_recovered", "jobId": str(j.id), "riderId": str(rider.id), "number": j.order.number})
     moving = speed is None or speed >= 1.0
     cadence = (cfg.locationIntervalMovingSeconds if (jobs and moving) else cfg.locationIntervalIdleSeconds, 8)
     if battery is not None and battery < 0.2:
@@ -792,7 +798,37 @@ def watchdog() -> dict[str, int]:
     if cfg.mode != "manual":
         for job in DeliveryJob.objects.filter(status="SEARCHING").values_list("id", flat=True)[:50]:
             run_round(str(job))
-    return {"alerted": alerted, "staleRiders": stale}
+    return {"alerted": alerted, "staleRiders": stale, "locationLost": location_watchdog(now)}
+
+
+LOCATION_LOST_SECONDS = 60
+
+
+def location_watchdog(now=None) -> int:
+    """M10 §5: a rider holding a job whose last fix is older than 60 s (and who accepted more than 60 s ago) is
+    "location lost": dispatch sees it on Live operations and the rider gets one push per episode. The app shows its
+    own full-width warning from the same 60 s rule; the next fix clears both."""
+    from notifications.service import notify
+
+    now = now or timezone.now()
+    cutoff = now - timedelta(seconds=LOCATION_LOST_SECONDS)
+    n = 0
+    jobs = DeliveryJob.objects.filter(status__in=state.RIDER_HOLDS, rider__isnull=False, location_lost_at__isnull=True, accepted_at__lt=cutoff).select_related("rider__user", "order")
+    for job in jobs:
+        seen = job.rider.last_seen_at
+        if seen is not None and seen >= cutoff:
+            continue
+        if not DeliveryJob.objects.filter(pk=job.pk, location_lost_at__isnull=True).update(location_lost_at=now):
+            continue  # another beat got there first
+        n += 1
+        payload = {"type": "job.location_lost", "jobId": str(job.id), "riderId": str(job.rider_id), "number": job.order.number, "lastSeenAt": seen.isoformat() if seen else None}
+        broadcast("dispatch", payload | {"alert": True})
+        broadcast(f"rider.{job.rider_id}", payload)
+        try:
+            notify(job.rider.user, "rider.location_lost", {"orderNumber": job.order.number}, data={"jobId": str(job.id)}, inbox=False)
+        except Exception:  # noqa: BLE001
+            logger.warning("location-lost push failed", exc_info=True)
+    return n
 
 
 # ================================================================ output

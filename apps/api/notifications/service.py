@@ -17,9 +17,16 @@ TYPE_FOR_KEY = {"order": "order", "drop": "drop", "wishlist": "price_drop", "who
 
 
 def _template(key: str, channel: str):
-    for t in settings_service.get("notifications.templates").templates:
+    saved = settings_service.get("notifications.templates").templates
+    for t in saved:
         if t.key == key and t.channel == channel:
             return t
+    # A template added in a release after the admin saved theirs isn't in the saved list: use its default, unless
+    # the admin has that key at all (then they removed or renamed this channel on purpose).
+    if not any(t.key == key for t in saved):
+        from core.settings_schema import DEFAULT_TEMPLATES
+
+        return next((t for t in DEFAULT_TEMPLATES if t.key == key and t.channel == channel), None)
     return None
 
 

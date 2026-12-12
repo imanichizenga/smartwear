@@ -141,6 +141,9 @@ class DeliveryJob(UUIDModel):
     # dashboard, and when the Navigation SDK said the rider arrived at the customer (an extra arrival signal).
     navigation = models.JSONField(default=dict, blank=True)
     nav_arrived_at = models.DateTimeField(null=True, blank=True)
+    # M10 §5: set when no fix has arrived for LOCATION_LOST_SECONDS during the job (rider pushed once); cleared by
+    # the next fix.
+    location_lost_at = models.DateTimeField(null=True, blank=True)
     # Arrival rule: when the rider's fixes first came (and stayed) within the arrival radius; cleared on leaving.
     inside_since = models.DateTimeField(null=True, blank=True)
     cash_collected_at = models.DateTimeField(null=True, blank=True)

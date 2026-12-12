@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:roj_flutter/core/api.dart';
@@ -19,7 +20,9 @@ import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/ui/splash.dart';
 import 'package:roj_rider/app.dart';
+import 'package:roj_rider/features/battery.dart';
 import 'package:roj_rider/router.dart';
+import 'package:roj_rider/state/location_watch.dart';
 import 'package:roj_rider/state/app_state.dart';
 
 import 'support.dart' hide settle;
@@ -28,7 +31,7 @@ final _only = (Platform.environment['SHOTS'] ?? '').split(',').where((e) => e.is
 final _out = Directory('$root/../../docs/screenshots/rider')..createSync(recursive: true);
 
 class Shot {
-  const Shot(this.name, this.path, {this.overrides = const {}, this.signedIn = true, this.snap, this.after, this.prefs = const {}, this.here = _onTheWay});
+  const Shot(this.name, this.path, {this.overrides = const {}, this.signedIn = true, this.snap, this.after, this.prefs = const {}, this.here = _onTheWay, this.extra = const []});
   final String name, path;
   final LocFix here;
   final Map<String, Object Function()> overrides;
@@ -36,6 +39,7 @@ class Shot {
   final double? snap;
   final Future<void> Function(WidgetTester t, Harness h)? after;
   final Map<String, Object> prefs;
+  final List<Override> extra;
 }
 
 /// Mid-route between Mlimani City and Mikocheni (the order screen shows the rider on the road); the arrival shot
@@ -145,6 +149,17 @@ final shots = <Shot>[
       await settle(t);
     },
   ),
+  // M10 §5: the location watchdog's warning, and the battery guide for the rider's phone maker.
+  Shot(
+    'm10-5-1-location-lost',
+    '/',
+    after: (t, h) async {
+      h.container.read(locationWatchProvider.notifier).started(forJob: true, at: DateTime.now().subtract(const Duration(seconds: 90)));
+      await t.pump(const Duration(seconds: 6));
+    },
+  ),
+  Shot('m10-5-2-battery-guide-tecno', '/battery', extra: [batteryHelperProvider.overrideWithValue(FakeBattery('TECNO'))]),
+  Shot('m10-5-3-battery-guide-samsung-ok', '/battery', extra: [batteryHelperProvider.overrideWithValue(FakeBattery('samsung', ignoring: true))]),
   Shot('maps6-1-streetview', '/jobs/${_onRoute['id']}', snap: 2, overrides: {'/maps/streetview': () => _streetView}),
   Shot('13-order-peek', '/jobs/${_onRoute['id']}', snap: 0),
   Shot('14-order-half', '/jobs/${_onRoute['id']}', snap: 1),
@@ -230,7 +245,7 @@ void main() {
           final file = '${width.toInt()}-${scale == 1 ? '10' : '13'}-${s.name}-${theme.name}.png';
           testWidgets(file, (t) async {
             phone(t, width: width, height: width == 360 ? 780 : 844, textScale: scale);
-            final h = await Harness.create(overrides: s.overrides, signedIn: s.signedIn, prefs: {'sw.theme': theme.name, ...s.prefs}, here: s.here);
+            final h = await Harness.create(overrides: s.overrides, signedIn: s.signedIn, prefs: {'sw.theme': theme.name, ...s.prefs}, here: s.here, extra: s.extra);
             h.container.read(splashDoneProvider.notifier).done();
             if (s.snap != null) h.container.read(sheetSnapProvider.notifier).set(s.snap!);
             await h.container.read(configProvider.future);

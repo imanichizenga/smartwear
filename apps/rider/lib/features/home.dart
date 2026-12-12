@@ -18,6 +18,7 @@ import 'package:roj_flutter/ui/rows.dart';
 
 import '../state/app_state.dart';
 import '../state/rider_state.dart';
+import 'battery.dart';
 import 'widgets.dart';
 
 /// "always" | "while_in_use" | "denied" | "off" — re-read on resume (the rider may have changed it in Settings).
@@ -79,6 +80,8 @@ class _HomeList extends ConsumerWidget {
           const SizedBox(height: SwSpace.s5),
           _Today(st: st),
           if (locWarn) ...[const SizedBox(height: SwSpace.s4), _LocationOff(access: access)],
+          // M10 §5: battery saving can stop the app on many Android phones; the guide fixes it.
+          if (st.online || st.jobs.isNotEmpty) ...[const SizedBox(height: SwSpace.s4), const BatteryCard()],
           if (st.planStops.length > 1) ...[
             SectionHeader(s('rapp.plan.title'), padding: const EdgeInsets.only(top: SwSpace.s8, bottom: SwSpace.s3)),
             PlanStops(stops: st.planStops),
