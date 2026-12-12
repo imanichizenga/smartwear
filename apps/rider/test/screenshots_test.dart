@@ -135,6 +135,16 @@ final shots = <Shot>[
   Shot('maps4-1-traffic', '/jobs/${_onRoute['id']}', snap: 0, overrides: {'/rider/me': _withTraffic}),
   Shot('maps4-2-plan', '/', overrides: {'/rider/me': _withPlan}),
   // Maps §6: what the drop-off looks like (Street View Static, when Google has imagery there).
+  // Maps §5: in-app guidance (the Navigation SDK view is a stand-in here) with our order card on top.
+  Shot('maps5-1-guidance', '/jobs/${_onRoute['id']}/navigate'),
+  Shot(
+    'maps5-2-guidance-card',
+    '/jobs/${_onRoute['id']}/navigate',
+    after: (t, h) async {
+      await t.tap(find.byKey(const ValueKey('nav-card-toggle')));
+      await settle(t);
+    },
+  ),
   Shot('maps6-1-streetview', '/jobs/${_onRoute['id']}', snap: 2, overrides: {'/maps/streetview': () => _streetView}),
   Shot('13-order-peek', '/jobs/${_onRoute['id']}', snap: 0),
   Shot('14-order-half', '/jobs/${_onRoute['id']}', snap: 1),

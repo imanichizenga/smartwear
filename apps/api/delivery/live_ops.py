@@ -11,6 +11,7 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import Count, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -215,7 +216,8 @@ class AdminLiveFinishedView(APIView):
             DeliveryJob.objects.filter(Q(completed_at__gte=start, completed_at__lt=end) | Q(cancelled_at__gte=start, cancelled_at__lt=end))
             .select_related("order", "store", "rider__user")
             .annotate(n_pings=Count("pings"))
-            .order_by("-completed_at", "-cancelled_at")[:200]
+            # Newest finish first, completed or cancelled alike (a plain "-completed_at" puts every NULL first).
+            .order_by(Coalesce("completed_at", "cancelled_at").desc())[:200]
         )
         return Response({"items": [{
             "jobId": str(j.id), "orderId": str(j.order_id), "number": j.order.number, "status": j.status, "store": {"id": str(j.store_id), "name": j.store.name},

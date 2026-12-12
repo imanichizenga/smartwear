@@ -27,6 +27,7 @@ import 'package:roj_flutter/ui/sw_map.dart';
 
 import '../state/app_state.dart';
 import '../state/rider_state.dart';
+import 'navigation.dart';
 import 'widgets.dart';
 
 /// Within this distance of the store / customer the rider's dot merges into a blue ring around that marker.
@@ -433,7 +434,7 @@ class _Sheet extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: SwSpace.s3),
-          if (!readOnly) _PrimaryAction(job: j, onDone: onAction) else Align(alignment: Alignment.centerLeft, child: JobStatusChip(status)),
+          if (!readOnly) JobPrimaryAction(job: j, onDone: onAction) else Align(alignment: Alignment.centerLeft, child: JobStatusChip(status)),
           const SizedBox(height: SwSpace.s4),
           // ---- half: navigate / call / chat, items, money, landmark
           if (!readOnly)
@@ -441,12 +442,26 @@ class _Sheet extends ConsumerWidget {
               children: [
                 Expanded(
                   child: SwButton(
+                    key: const ValueKey('navigate'),
                     label: s('rapp.navigate'),
                     icon: Ic.navigation,
                     variant: SwButtonVariant.secondary,
-                    onPressed: target == null ? null : () => navigateTo(target, fallbackUrl: j.strN('navigationUrl')),
+                    onPressed: target == null
+                        ? null
+                        : () => inAppNavigation(ref) ? context.push('/jobs/${j.str('id')}/navigate') : openExternalNavigation(ref, j, target),
                   ),
                 ),
+                // The external hand-off stays as a secondary action (and is the fallback when the SDK can't start).
+                if (target != null && inAppNavigation(ref)) ...[
+                  const SizedBox(width: SwSpace.s2),
+                  SwIconButton(
+                    key: const ValueKey('open-in-maps'),
+                    icon: Ic.externalLink,
+                    semanticLabel: s('rapp.nav.openInMaps'),
+                    filled: true,
+                    onPressed: () => openExternalNavigation(ref, j, target),
+                  ),
+                ],
                 const SizedBox(width: SwSpace.s2),
                 SwIconButton(
                   icon: Ic.phone,
@@ -699,15 +714,18 @@ class _ReleaseSheetState extends ConsumerState<_ReleaseSheet> {
 
 /* ================================================================== the next step */
 
-class _PrimaryAction extends ConsumerStatefulWidget {
-  const _PrimaryAction({required this.job, required this.onDone});
+class JobPrimaryAction extends ConsumerStatefulWidget {
+  const JobPrimaryAction({super.key, required this.job, required this.onDone, this.inNavigation = false});
   final Json job;
   final VoidCallback onDone;
+
+  /// Shown on the in-app navigation card (Maps §5): a new leg re-routes there instead of opening guidance again.
+  final bool inNavigation;
   @override
-  ConsumerState<_PrimaryAction> createState() => _PrimaryActionState();
+  ConsumerState<JobPrimaryAction> createState() => JobPrimaryActionState();
 }
 
-class _PrimaryActionState extends ConsumerState<_PrimaryAction> {
+class JobPrimaryActionState extends ConsumerState<JobPrimaryAction> {
   String? _photoId;
   bool _uploading = false;
 
@@ -719,6 +737,11 @@ class _PrimaryActionState extends ConsumerState<_PrimaryAction> {
       _photoId = null;
     } on ApiException catch (e) {
       if (mounted) showSwToast(context, e.message, error: true);
+      return;
+    }
+    // Maps §5: "Start" guides to the store; "Picked up" to the customer.
+    if (mounted && !widget.inNavigation && (step == 'STARTED' || step == 'PICKED_UP') && inAppNavigation(ref)) {
+      unawaited(context.push('/jobs/${j.str('id')}/navigate'));
     }
   }
 

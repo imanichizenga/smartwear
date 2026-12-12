@@ -231,6 +231,19 @@ def _history_item(j: DeliveryJob) -> dict:
     }
 
 
+class RiderJobNavigationView(APIView):
+    """`POST /v1/rider/jobs/<id>/navigation` {event: started|arrived, mode: in_app|external} — Maps §5."""
+
+    permission_classes = [IsRider]
+
+    def post(self, request, jid):
+        j = DeliveryJob.objects.filter(id=jid, rider__user=request.user.user, status__in=state.RIDER_HOLDS).select_related("order", "rider").first()
+        if j is None:
+            raise ApiError.not_found("Delivery")
+        j = dispatch.navigation_event(j, str(request.data.get("event", "")), str(request.data.get("mode", "")))
+        return Response({"status": j.status, "navigation": j.navigation})
+
+
 class RiderJobRouteView(APIView):
     """`GET /v1/rider/jobs/<id>/route` — the recorded pings of one of the rider's own jobs, for the History replay."""
 

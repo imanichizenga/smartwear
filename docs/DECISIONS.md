@@ -104,3 +104,14 @@ One line per decision where the brief was silent or a default was superseded.
 - **Street View on the rider's order card:** a free metadata check first, and the image only when one exists, through the same proxy as checkout.
 - **Maps URLs** (`/maps/search/?api=1`, `/maps/dir/?api=1&dir_action=navigate`, place ID when known) for sharing a location in chat and opening external navigation. They need no key.
 - **Deliberately not used:** Solar, Pollen, Air Quality, Elevation, Time Zone, Aerial View and Photorealistic 3D Tiles. None of them helps deliver clothes in Dar es Salaam, and each would add cost and surface.
+
+## Maps §5 — in-app turn-by-turn navigation (Dec 2026)
+
+- **The rider app uses the Google Navigation SDK for Flutter** (`google_navigation_flutter` 0.13, Navigation SDK 8.1). It brings voice guidance, lane guidance, speed limits and traffic-aware rerouting, all in the SDK's own UI. "Start" opens guidance to the store, and "Picked up" re-routes to the customer on the same screen. Our order card floats on top: folded to one line, or open with the next step, Open in Maps, voice and exit. The "Order arrived — call…" banner still comes from our server.
+- **Voice language:** guidance is spoken in the phone's language when the SDK supports it. Swahili isn't offered, so Swahili riders get English voice with a Swahili UI. Voice is on by default (`riderApp.navigationVoice`), and riders can mute it on the card.
+- **Night mode follows our theme** (forced day/night), not the time of day.
+- **The SDK's arrival is only an extra signal.** It goes to `POST /rider/jobs/<id>/navigation {event: "arrived"}`. The server rule still decides arrival from GPS fixes, and when the SDK agrees, the rider needs half the dwell inside the radius. The SDK alone never marks ARRIVED: a rider 600 m away stays EN_ROUTE.
+- **How each leg was navigated** (`in_app` / `external`, and in-app wins) is stored on the job for the Maps quality dashboard.
+- **Fallback:** when the SDK can't start (web, unsupported device, terms declined, project not enabled, no route), the rider sees a short note and Google Maps / Apple Maps opens. "Open in Maps" stays as a secondary action. `riderApp.inAppNavigation` turns in-app guidance off entirely.
+- **Battery and data:** guidance runs in the SDK's foreground service (`TaskRemovedBehavior.continueService`), next to our location service. The rider app needs Android 7.0+ (minSdk 24) with core-library desugaring (NIO) on Android, and iOS 17 with Swift Package Manager.
+- **Fleet Engine / Last Mile Fleet Solution: not adopted now.** It requires a Mobility services agreement with Google and would replace our working dispatch, tracking, ETA and Live Operations stack. Revisit it when there are several cities or hundreds of riders, where Google-managed fleet state and shipment tracking would pay off.

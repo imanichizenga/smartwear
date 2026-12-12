@@ -21,6 +21,8 @@ import 'package:roj_flutter/core/location.dart';
 import 'package:roj_flutter/core/realtime.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/sw_image.dart';
+import 'package:roj_flutter/core/geo.dart';
+import 'package:roj_rider/features/navigation.dart';
 import 'package:roj_rider/main.dart';
 
 final root = Directory.current.path; // apps/rider
@@ -203,10 +205,35 @@ Future<void> loadFonts() async {
   await family('Lucide300', ['Lucide300.ttf']);
 }
 
+/// Maps §5: stands in for the Google Navigation SDK. [result] decides how `start` ends; [arrive] fires the SDK's
+/// arrival; [calls] records what the app asked for.
+class FakeNavigator implements RiderNavigator {
+  NavStart result = NavStart.started;
+  final calls = <String>[];
+  final _arrivals = StreamController<void>.broadcast();
+  void arrive() => _arrivals.add(null);
+
+  @override
+  Stream<void> get arrivals => _arrivals.stream;
+  @override
+  Future<NavStart> start({required LatLngD to, required String title, required String termsTitle, required String company, required bool voice}) async {
+    calls.add('start:${to.lat.toStringAsFixed(4)},${to.lng.toStringAsFixed(4)}|voice=$voice');
+    return result;
+  }
+
+  @override
+  Future<void> setVoice(bool on) async => calls.add('voice:$on');
+  @override
+  Future<void> stop() async => calls.add('stop');
+  @override
+  Widget view({required bool dark}) => ColoredBox(key: const ValueKey('fake-nav-view'), color: dark ? const Color(0xFF1B2233) : const Color(0xFFDDE5EE));
+}
+
 /// A ready-to-pump Rider app: fixture API, fake socket, fixed location, signed in (unless [user] is null).
 class Harness {
-  Harness._(this.container, this.api, this.rt, this.launcher);
+  Harness._(this.container, this.api, this.rt, this.launcher, this.nav);
   final ProviderContainer container;
+  final FakeNavigator nav;
   final FixtureApi api;
   final FakeRealtime rt;
   final FakeLauncher launcher;
@@ -229,9 +256,11 @@ class Harness {
     final launcher = FakeLauncher();
     UrlLauncherPlatform.instance = launcher;
     final me = fx('rider_me').obj('rider')!;
+    final nav = FakeNavigator();
     final container = ProviderContainer(
       overrides: [
         ...riderOverrides(p, tokens: tokens),
+        riderNavigatorProvider.overrideWithValue(nav),
         apiProvider.overrideWithValue(api),
         realtimeProvider.overrideWithValue(rt),
         locationServiceProvider.overrideWithValue(loc ?? FixedLoc(here ?? LocationService.testFix)),
@@ -240,7 +269,7 @@ class Harness {
       ],
     );
     container.read(localeProvider.notifier).set(locale);
-    return Harness._(container, api, rt, launcher);
+    return Harness._(container, api, rt, launcher, nav);
   }
 }
 

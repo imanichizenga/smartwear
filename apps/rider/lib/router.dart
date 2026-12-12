@@ -10,6 +10,7 @@ import 'features/chat.dart';
 import 'features/delivered.dart';
 import 'features/history.dart';
 import 'features/home.dart';
+import 'features/navigation.dart';
 import 'features/order.dart';
 import 'features/profile.dart';
 import 'features/shell.dart';
@@ -92,6 +93,11 @@ final riderRouterProvider = Provider<GoRouter>((ref) {
         path: '/jobs/:id',
         parentNavigatorKey: riderNavigatorKey,
         builder: (c, s) => OrderScreen(jobId: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/jobs/:id/navigate',
+        parentNavigatorKey: riderNavigatorKey,
+        builder: (c, s) => NavigationScreen(jobId: s.pathParameters['id']!),
       ),
       GoRoute(
         path: '/history/:id',

@@ -188,6 +188,10 @@ class RiderApp(BaseModel):
     assignmentSound: Literal["chime", "bell", "horn"] = "chime"
     # Shown on the "waiting for approval" / "not registered" sign-in screens and in Profile → Support.
     supportPhone: str = ""
+    # Maps §5: in-app turn-by-turn (Google Navigation SDK). Off, or when the SDK can't start, "Navigate" opens
+    # Google Maps / Apple Maps instead. Voice guidance can be muted by default; riders can still turn it on.
+    inAppNavigation: bool = True
+    navigationVoice: bool = True
 
 
 class Payments(BaseModel):

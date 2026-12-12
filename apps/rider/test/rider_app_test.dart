@@ -183,6 +183,10 @@ void main() {
     await settle(t);
     final sent = h.api.posts.lastWhere((p) => p.$1 == '/rider/jobs/$id').$2 as Map;
     expect(sent['step'], 'STARTED');
+    // Maps §5: Start opens in-app guidance to the store; its card holds the next step.
+    expect(find.byKey(const ValueKey('fake-nav-view')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('nav-card-toggle')));
+    await settle(t);
     expect(find.text('Arrived at store'), findsOneWidget);
     await _close(t, h);
   });

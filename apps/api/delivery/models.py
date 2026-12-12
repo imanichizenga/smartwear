@@ -137,6 +137,10 @@ class DeliveryJob(UUIDModel):
     travelled_m = models.PositiveIntegerField(null=True, blank=True)
     snapped_polyline = models.TextField(blank=True, default="")
     nearby_notified_at = models.DateTimeField(null=True, blank=True)
+    # Maps §5: how each leg was navigated ({"to_store": "in_app" | "external", "to_client": …}) for the Maps quality
+    # dashboard, and when the Navigation SDK said the rider arrived at the customer (an extra arrival signal).
+    navigation = models.JSONField(default=dict, blank=True)
+    nav_arrived_at = models.DateTimeField(null=True, blank=True)
     # Arrival rule: when the rider's fixes first came (and stayed) within the arrival radius; cleared on leaving.
     inside_since = models.DateTimeField(null=True, blank=True)
     cash_collected_at = models.DateTimeField(null=True, blank=True)

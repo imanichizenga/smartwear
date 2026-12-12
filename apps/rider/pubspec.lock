@@ -653,6 +653,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.5"
+  google_navigation_flutter:
+    dependency: "direct main"
+    description:
+      name: google_navigation_flutter
+      sha256: "9a2ab87c48cbd24257e38241c8bfa40395f0acd78b9f91334b150bad500ad117"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.13.0"
   gsettings:
     dependency: transitive
     description:

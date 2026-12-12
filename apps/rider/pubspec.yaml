@@ -31,6 +31,7 @@ dependencies:
   # "Fewer location updates below 20 % battery".
   battery_plus: ^7.0.0
   intl: ^0.20.2
+  google_navigation_flutter: ^0.13.0
 
 dev_dependencies:
   flutter_test:

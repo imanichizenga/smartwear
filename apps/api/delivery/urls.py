@@ -10,6 +10,7 @@ urlpatterns = [
     path("rider/offers/<int:offer_id>/<str:action>", v.RiderOfferView.as_view()),
     path("rider/jobs/<uuid:jid>", v.RiderJobView.as_view()),
     path("rider/jobs/<uuid:jid>/route", v.RiderJobRouteView.as_view()),
+    path("rider/jobs/<uuid:jid>/navigation", v.RiderJobNavigationView.as_view()),
     path("rider/history", v.RiderHistoryView.as_view()),
     path("rider/documents", v.RiderDocumentsView.as_view()),
     path("rider/app-state", v.RiderAppStateView.as_view()),

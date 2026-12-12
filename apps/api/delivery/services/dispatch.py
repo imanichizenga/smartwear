@@ -183,9 +183,44 @@ def _arrival_rule(job: DeliveryJob, lat: float, lng: float, accuracy: float | No
     if job.inside_since is None:
         job.inside_since = at
         DeliveryJob.objects.filter(pk=job.pk).update(inside_since=at)
-    if (at - job.inside_since).total_seconds() >= cfg.arrivalDwellSeconds:
+    # The Navigation SDK's own arrival (Maps §5) is an extra signal: inside the radius, it halves the dwell.
+    dwell = cfg.arrivalDwellSeconds // 2 if job.nav_arrived_at else cfg.arrivalDwellSeconds
+    if (at - job.inside_since).total_seconds() >= dwell:
         advance(job, "ARRIVED", actor="system")
         job.refresh_from_db()
+
+
+NAV_MODES = ("in_app", "external")
+
+
+def navigation_event(job: DeliveryJob, event: str, mode: str) -> DeliveryJob:
+    """Maps §5. `started`: the rider began navigating the current leg, in the app or in Google/Apple Maps.
+    `arrived`: the Navigation SDK reached the customer. That alone never marks ARRIVED: the server rule still
+    decides, from the rider's last fresh fix, with a shorter dwell."""
+    if event not in ("started", "arrived") or mode not in NAV_MODES:
+        raise ApiError.bad_request("event must be started|arrived and mode in_app|external")
+    leg = "to_store" if job.status in ("ACCEPTED", "STARTED", "AT_STORE") else "to_client"
+    if event == "started":
+        nav = dict(job.navigation or {})
+        # In-app wins: a rider who used in-app guidance and glanced at Google Maps still navigated in the app.
+        if nav.get(leg) != "in_app":
+            nav[leg] = mode
+            job.navigation = nav
+            DeliveryJob.objects.filter(pk=job.pk).update(navigation=nav)
+        return job
+    if leg != "to_client" or mode != "in_app" or job.status not in ("PICKED_UP", "EN_ROUTE"):
+        return job
+    now = timezone.now()
+    if job.nav_arrived_at is None:
+        job.nav_arrived_at = now
+        DeliveryJob.objects.filter(pk=job.pk).update(nav_arrived_at=now)
+    r = job.rider
+    if job.status == "PICKED_UP":
+        advance(job, "EN_ROUTE", actor="system")
+        job.refresh_from_db()
+    if r and r.last_location is not None and r.last_seen_at and (now - r.last_seen_at).total_seconds() <= 60:
+        _arrival_rule(job, r.last_location.y, r.last_location.x, None, now)
+    return job
 
 
 def _refresh_eta(job: DeliveryJob, lat: float, lng: float, *, at=None) -> None:

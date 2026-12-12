@@ -82,13 +82,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // flutter_local_notifications uses java.time on older Android versions.
+        // flutter_local_notifications uses java.time on older Android versions; the Navigation SDK needs the NIO libs.
         isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
         applicationId = "tz.co.roomofjeans.rider"
-        minSdk = flutter.minSdkVersion
+        // The Google Navigation SDK (Maps §5) needs Android 7.0+.
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -128,5 +129,5 @@ flutter {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

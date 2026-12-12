@@ -83,6 +83,8 @@
 	<string>Take a photo of the order at pickup or as proof of delivery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo as proof of delivery.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Turn-by-turn navigation uses motion to keep your position accurate while you ride.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
