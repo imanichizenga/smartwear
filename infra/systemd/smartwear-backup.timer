@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly SmartWear database backup (02:30 East Africa Time)
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

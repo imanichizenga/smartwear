@@ -223,6 +223,34 @@ def admin_view(group: str) -> dict[str, Any]:
     }
 
 
+SIMULATED = {"maps.google": ("provider", "simulation"), "push": ("provider", "sandbox")}
+
+
+def simulated_groups() -> list[str]:
+    """Settings groups still on a simulated provider (Maps simulation, push sandbox)."""
+    out = []
+    for group, (field, value) in SIMULATED.items():
+        try:
+            if getattr(get(group), field) == value:
+                out.append(group)
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return out
+
+
+def _refuse_simulation_in_production(group: str, before: dict, parsed) -> None:
+    """M10 §3: production never *switches* to simulated Maps or sandbox push unless ALLOW_SIMULATION=1. (A fresh
+    production database starts simulated so the admin can sign in and enter the keys; launch_check reports it.)"""
+    from django.conf import settings as dj
+
+    rule = SIMULATED.get(group)
+    if not rule or getattr(dj, "APP_ENV", "") != "production" or getattr(dj, "ALLOW_SIMULATION", False):
+        return
+    field, value = rule
+    if getattr(parsed, field, None) == value and before.get(field) not in (None, value):
+        raise ApiError.bad_request("Production can't switch to simulation. Set ALLOW_SIMULATION=1 on the server if you really mean it.", details={"field": field})
+
+
 def update(group: str, patch: dict[str, Any], *, admin=None, request=None, expected_version: int | None = None) -> dict[str, Any]:
     """Merge-patch a group. Secret fields equal to the placeholder / masked value keep their stored ciphertext."""
     from .audit import audit
@@ -249,6 +277,7 @@ def update(group: str, patch: dict[str, Any], *, admin=None, request=None, expec
             incoming.pop("jwtSecret", None)
         _deep_merge(merged, incoming)
         parsed = _validate(group, merged)
+        _refuse_simulation_in_production(group, before_plain, parsed)
         stored = parsed.model_dump(mode="json")
         for p in _secret_paths(group):
             plain = get_path(stored, p)

@@ -171,7 +171,7 @@ def test_notify_email_and_sms_report_missing_setup():
 
 def test_readyz_and_scheduler_health(api):
     r = api.get("/readyz")
-    assert r.status_code == 200 and r.json()["checks"] == {"database": True, "redis": True} and r.json()["release"]
+    assert r.status_code == 200 and r.json()["checks"] == {"database": True, "redis": True, "migrations": True} and r.json()["release"]
     assert api.get("/readyz/scheduler").status_code == 503
     metrics.beat()
     assert api.get("/readyz/scheduler").json()["ok"] is True

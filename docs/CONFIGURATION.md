@@ -1,6 +1,6 @@
 # Configuration
 
-Everything is edited in **Admin → Settings** and stored encrypted in the database (see the brief, §4). Environment variables are only `DATABASE_URL`, `REDIS_URL`, `MASTER_ENCRYPTION_KEY`, plus native build-time values below.
+Everything is edited in **Admin → Settings** and stored encrypted in the database (see the brief, §4). Environment variables are only `DATABASE_URL`, `REDIS_URL`, `MASTER_ENCRYPTION_KEY`, plus native build-time values below. Production servers add a few deployment variables (`APP_ENV`, `ALLOWED_HOSTS`, `HSTS_SECONDS`, …), listed in [DEPLOYMENT.md §4](DEPLOYMENT.md#4-environment-reference).
 
 ## Payments — Snippe (Settings → Payments)
 

@@ -1,0 +1,17 @@
+# Nightly logical backup of PostgreSQL to S3 (infra/scripts/backup.sh). Triggered by smartwear-backup.timer.
+[Unit]
+Description=SmartWear database backup to S3
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=smartwear
+Group=smartwear
+EnvironmentFile=/etc/smartwear/api.env
+EnvironmentFile=/etc/smartwear/backup.env
+ExecStart=/srv/smartwear/current/infra/scripts/backup.sh
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+NoNewPrivileges=true

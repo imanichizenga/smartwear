@@ -1,0 +1,43 @@
+# API — Django ASGI (HTTP + websockets) under gunicorn with Uvicorn workers, behind nginx on 127.0.0.1:8000.
+# Reload without dropping requests: sudo systemctl reload smartwear-api  (gunicorn re-forks workers on SIGHUP)
+[Unit]
+Description=SmartWear API (gunicorn + uvicorn workers)
+After=network-online.target redis-server.service postgresql.service
+Wants=network-online.target
+PartOf=smartwear.target
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=smartwear
+Group=smartwear
+WorkingDirectory=/srv/smartwear/current/apps/api
+EnvironmentFile=/etc/smartwear/api.env
+EnvironmentFile=-/srv/smartwear/current/RELEASE.env
+Environment=PYTHONUNBUFFERED=1
+RuntimeDirectory=smartwear
+RuntimeDirectoryPreserve=yes
+ExecStart=/srv/smartwear/current/apps/api/.venv/bin/gunicorn -c /srv/smartwear/current/infra/gunicorn.conf.py smartwear.asgi:application
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=40
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=smartwear.target

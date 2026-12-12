@@ -42,3 +42,15 @@ APP_ENV = env("APP_ENV", "production" if NODE_ENV == "production" else "developm
 ADMIN_ORIGINS = [o.strip() for o in env("ADMIN_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
 PUBLIC_API_URL = env("PUBLIC_API_URL", "http://localhost:4000")
 LOG_LEVEL = env("LOG_LEVEL", "INFO").upper()
+
+# ---- deployment (M10 §3) — set in /etc/smartwear/api.env on the server; development needs none of them.
+# Hostnames this API answers to (comma-separated): the API host AND the web and admin hosts (nginx forwards their
+# same-origin /api/ calls with their own Host). Production refuses "*"; when unset, the hosts of PUBLIC_API_URL and
+# ADMIN_ORIGINS are used. localhost/127.0.0.1 are always allowed for nginx/systemd health checks.
+ALLOWED_HOSTS = [h.strip() for h in env("ALLOWED_HOSTS", "").split(",") if h.strip()]
+# Strict-Transport-Security max-age. Start at one day (86400); raise to 31536000 once HTTPS is stable everywhere.
+HSTS_SECONDS = int(env("HSTS_SECONDS", "86400") or 0)
+HSTS_PRELOAD = env("HSTS_PRELOAD", "0") == "1"
+# Production refuses to switch Maps to simulation or push to sandbox (and launch_check fails on them) unless set.
+ALLOW_SIMULATION = env("ALLOW_SIMULATION", "0") == "1"
+# (GIT_SHA — the deployed commit — is written by infra/deploy.sh and read by monitoring/sentry.py:release().)

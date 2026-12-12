@@ -1,0 +1,41 @@
+# web — Next.js standalone server on 127.0.0.1:3001 (nginx in front).
+[Unit]
+Description=SmartWear web (Next.js)
+After=network-online.target smartwear-api.service
+Wants=network-online.target
+PartOf=smartwear.target
+
+[Service]
+Type=simple
+User=smartwear
+Group=smartwear
+WorkingDirectory=/srv/smartwear/current/apps/web/.next/standalone/apps/web
+EnvironmentFile=/etc/smartwear/web.env
+EnvironmentFile=-/srv/smartwear/current/RELEASE.env
+Environment=NODE_ENV=production
+Environment=HOSTNAME=127.0.0.1
+Environment=PORT=3001
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+MemoryMax=1G
+# Next writes its fetch/route cache here (created by deploy.sh).
+ReadWritePaths=-/srv/smartwear/current/apps/web/.next/standalone/apps/web/.next/cache
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=smartwear.target

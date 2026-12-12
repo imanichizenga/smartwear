@@ -5,6 +5,7 @@ from . import views_launch as lv
 
 urlpatterns = [
     path("health", v.HealthView.as_view()),
+    path("healthz", v.HealthView.as_view()),  # liveness: the process answers (no DB, no Redis)
     path("ready", v.ReadyView.as_view()),
     path("v1/config/public", v.PublicConfigView.as_view()),
     path("v1/admin/maps/config", v.AdminMapsConfigView.as_view()),

@@ -1,0 +1,35 @@
+# Celery beat — exactly ONE per environment (it schedules the dispatch watchdog, reconciliations, monitoring…).
+[Unit]
+Description=SmartWear Celery beat
+After=network-online.target redis-server.service postgresql.service
+Wants=network-online.target
+PartOf=smartwear.target
+
+[Service]
+Type=simple
+User=smartwear
+Group=smartwear
+WorkingDirectory=/srv/smartwear/current/apps/api
+EnvironmentFile=/etc/smartwear/api.env
+EnvironmentFile=-/srv/smartwear/current/RELEASE.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/smartwear/current/apps/api/.venv/bin/celery -A smartwear beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=smartwear.target

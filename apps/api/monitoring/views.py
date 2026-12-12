@@ -35,8 +35,28 @@ class ReadyzView(APIView):
             state["redis"] = bool(settings_service.redis_client().ping())
         except Exception:  # noqa: BLE001
             state["redis"] = False
+        state["migrations"] = state["database"] and _migrations_applied()
         ok = all(state.values())
         return Response({"ok": ok, "checks": state, "release": release()}, status=200 if ok else 503)
+
+
+_MIGRATED = {"ok": False}
+
+
+def _migrations_applied() -> bool:
+    """No unapplied migrations (M10 §3): a release whose migrations didn't run is not ready. Once true it stays
+    true for the life of the process (migrations only ever run before the new code starts)."""
+    if _MIGRATED["ok"]:
+        return True
+    try:
+        from django.db import connection as conn
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(conn)
+        _MIGRATED["ok"] = not executor.migration_plan(executor.loader.graph.leaf_nodes())
+    except Exception:  # noqa: BLE001
+        return False
+    return _MIGRATED["ok"]
 
 
 class SchedulerHealthView(APIView):

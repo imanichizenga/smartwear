@@ -9,7 +9,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = E.NODE_ENV == "development"
 # Django's SECRET_KEY is only used for signing framework internals (not our tokens); derive it from the master key.
 SECRET_KEY = "sw-" + E.MASTER_ENCRYPTION_KEY.split(",")[0]
-ALLOWED_HOSTS = ["*"]
+# During a key rotation (new key first, old after it) signatures made with the old key stay valid.
+SECRET_KEY_FALLBACKS = ["sw-" + k.strip() for k in E.MASTER_ENCRYPTION_KEY.split(",")[1:] if k.strip()]
+APP_ENV = E.APP_ENV
+PRODUCTION = APP_ENV == "production"
+_LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+if E.ALLOWED_HOSTS:
+    ALLOWED_HOSTS = [*E.ALLOWED_HOSTS, *_LOCAL_HOSTS]
+elif APP_ENV in ("production", "staging"):
+    # The API host, plus the web and admin hosts: nginx forwards their same-origin /api/ calls with their own Host.
+    ALLOWED_HOSTS = [h for h in [urlparse(u).hostname for u in [E.PUBLIC_API_URL, *E.ADMIN_ORIGINS]] if h] + _LOCAL_HOSTS
+else:
+    ALLOWED_HOSTS = ["*"]
+if PRODUCTION and "*" in ALLOWED_HOSTS:
+    raise RuntimeError("ALLOWED_HOSTS may not contain * in production")
 CSRF_TRUSTED_ORIGINS = E.ADMIN_ORIGINS
 
 INSTALLED_APPS = [
@@ -121,6 +134,19 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+# M10 §3 — HTTPS hardening behind nginx (which terminates TLS and sets X-Forwarded-Proto). Health checks from the
+# box itself come over plain HTTP, so they're exempt from the redirect.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+if APP_ENV in ("production", "staging"):
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^healthz$", r"^readyz", r"^health$", r"^ready$"]
+    SECURE_HSTS_SECONDS = E.HSTS_SECONDS
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = E.HSTS_SECONDS >= 31536000
+    SECURE_HSTS_PRELOAD = E.HSTS_PRELOAD
 
 LANGUAGE_CODE = "en"
 TIME_ZONE = "UTC"
@@ -142,7 +168,7 @@ LOGGING = {
 }
 
 PUBLIC_API_URL = E.PUBLIC_API_URL
-APP_ENV = E.APP_ENV
+ALLOW_SIMULATION = E.ALLOW_SIMULATION
 ADMIN_ORIGINS = E.ADMIN_ORIGINS
 MASTER_ENCRYPTION_KEY = E.MASTER_ENCRYPTION_KEY
 REDIS_URL = E.REDIS_URL

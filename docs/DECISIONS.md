@@ -147,3 +147,25 @@ One line per decision where the brief was silent or a default was superseded.
 - **New notification templates reach existing installs.** When a release adds a template (here `rider.location_lost`) that isn't in the admin's saved list, its default is used. A key the admin kept but changed is respected.
 - **"→" became "›" in shared strings.** The bundled Manrope has no arrow glyph, so the apps drew a box.
 - **Release builds:** R8 minify and resource shrinking are on for both apps, with keep rules for FCM, local notifications (Gson), Maps, the Navigation SDK, LiveKit/WebRTC, CallKit, media3 and secure storage. Dart code is obfuscated with `--obfuscate --split-debug-info`. Play gets an AAB; direct installs use `--split-per-abi`. A missing keep rule only shows in a release build, so the first release build after a plugin change must be installed and opened before it ships (see the QA checklist).
+
+## M10 §3 — production deployment (Dec 2026)
+
+- **nginx + gunicorn + systemd, no Docker** (owner's choice). Gunicorn manages Uvicorn workers
+  (`smartwear.workers.SmartWearWorker`), so one process type serves REST and Channels websockets, with lifespan off and proxy headers trusted only from 127.0.0.1.
+  Next.js runs as `output: 'standalone'` (`node server.js`). Celery worker and beat are their own units, grouped by `smartwear.target`.
+- **Releases are folders, `current` is a symlink.** Build, migrate and check happen before the switch, and the switch is one `mv -T`.
+  A failed health check rolls back automatically. Rollback never reverses migrations, so migrations must be expand-then-contract.
+- **`launch_check` gates every deploy.** It blocks on unapplied migrations, DEBUG, wildcard hosts, no admin, and simulated Maps or sandbox push in production. It only warns on short HSTS, leftover demo data and monitoring off.
+  `FIRST_DEPLOY=1` allows simulation for that one check, because the keys can only be entered once the admin is running.
+- **Production can't switch back to simulation** from Admin › Settings unless `ALLOW_SIMULATION=1` is set on the server. A fresh database
+  still *starts* simulated; the guard only stops a later switch, so an admin mistake can't quietly turn off real Maps or push.
+- **Client IP comes from nginx's overwrite of `X-Forwarded-For`**, never an appended chain. nginx limits are flood limits only, set generously for CGNAT;
+  the API keeps the real limits.
+- **CSP** is set in production only (`next dev` needs eval). It allows https images and media, and https/wss connections, rather than listing every CDN
+  host, because the CDN and LiveKit hosts are runtime settings.
+- **Key rotation**: `rotate_encryption_key` re-encrypts every stored ciphertext in one transaction. `SECRET_KEY_FALLBACKS` keeps
+  Django signatures valid while both keys are configured.
+- **Backups**: a nightly `pg_dump` to a separate S3 bucket, recorded in `monitoring.lastBackupAt` so the existing backup alert works. The
+  restore drill restores into a scratch database and refuses to target the live one.
+- Not verified here: `nginx -t` (nginx isn't installed in the dev container) and a full `next build` standalone run (disk). The units passed
+  `systemd-analyze verify`, gunicorn with the worker class served `/healthz`, and the template renders with balanced blocks.

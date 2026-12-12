@@ -31,6 +31,7 @@ def create_session(admin: AdminUser, request, *, mfa_passed: bool) -> tuple[Admi
 
 
 def password_login(email: str, password: str, request) -> tuple[AdminUser, AdminSession, str]:
+    # Per-IP limit: AdminLoginView (20 / 15 min); the per-account lockout below covers one account.
     admin = AdminUser.objects.select_related("role").filter(email__iexact=(email or "").strip()).first()
     now = timezone.now()
     if admin and admin.locked_until and admin.locked_until > now:

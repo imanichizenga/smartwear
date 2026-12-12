@@ -7,6 +7,8 @@ logger = logging.getLogger("smartwear.audit")
 
 
 def client_ip(request) -> str | None:
+    """The caller's IP. Behind nginx this is X-Forwarded-For, which infra/nginx *overwrites* with $remote_addr
+    (never appends), so its first entry can't be forged by the client."""
     if request is None:
         return None
     req = getattr(request, "_request", request)

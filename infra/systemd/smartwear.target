@@ -1,0 +1,7 @@
+# Starts and stops every SmartWear service together:  sudo systemctl restart smartwear.target
+[Unit]
+Description=SmartWear (API, workers, beat, web, admin)
+Wants=smartwear-api.service smartwear-worker.service smartwear-beat.service smartwear-web.service smartwear-admin.service
+
+[Install]
+WantedBy=multi-user.target

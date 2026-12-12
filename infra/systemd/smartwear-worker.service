@@ -1,0 +1,41 @@
+# Celery worker — every queue the API uses (dispatch and notifications are latency-sensitive; media is heavy).
+# Scale later by splitting queues into separate units (see docs/DEPLOYMENT.md › Scaling).
+[Unit]
+Description=SmartWear Celery worker
+After=network-online.target redis-server.service postgresql.service
+Wants=network-online.target
+PartOf=smartwear.target
+
+[Service]
+Type=simple
+User=smartwear
+Group=smartwear
+WorkingDirectory=/srv/smartwear/current/apps/api
+EnvironmentFile=/etc/smartwear/api.env
+EnvironmentFile=-/srv/smartwear/current/RELEASE.env
+Environment=PYTHONUNBUFFERED=1
+Environment=CELERY_CONCURRENCY=4
+ExecStart=/srv/smartwear/current/apps/api/.venv/bin/celery -A smartwear worker -l info -O fair --concurrency ${CELERY_CONCURRENCY} -Q celery,dispatch,notifications,sms,scheduled,media --hostname worker@%H
+# Let running tasks finish (warm shutdown) before systemd kills them.
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=always
+RestartSec=5
+# ffmpeg (media renditions) writes to the private /tmp.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=smartwear.target

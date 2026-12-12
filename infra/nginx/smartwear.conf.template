@@ -1,0 +1,137 @@
+# SmartWear / Room Of Jeans — nginx site (M10 §3). Rendered by infra/scripts/deploy.sh with envsubst from
+# /etc/smartwear/deploy.env (API_HOST, WEB_HOST, ADMIN_HOST) into /etc/nginx/sites-available/smartwear.conf.
+#
+#   ${API_HOST}    API + websockets  → gunicorn (Uvicorn workers) on 127.0.0.1:8000
+#   ${WEB_HOST}    web shop          → Next standalone on 127.0.0.1:3001 (/api and /realtime go straight to Django)
+#   ${ADMIN_HOST}  admin             → Next standalone on 127.0.0.1:3002 (same), optional IP allowlist
+#
+# TLS certificates come from certbot (Let's Encrypt), renewed by certbot's systemd timer.
+
+upstream smartwear_api   { server 127.0.0.1:8000; keepalive 32; }
+upstream smartwear_web   { server 127.0.0.1:3001; keepalive 16; }
+upstream smartwear_admin { server 127.0.0.1:3002; keepalive 8; }
+
+map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
+
+server_tokens off;
+# `gzip on;` is already set in Ubuntu's /etc/nginx/nginx.conf; these extend it.
+gzip_vary on;
+gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml application/manifest+json;
+
+# Per-IP flood limits in front of everything. Deliberately generous: mobile carriers put many phones behind one
+# address (CGNAT). The API enforces the real limits per account / phone / endpoint.
+limit_req_zone $binary_remote_addr zone=sw_api:20m rate=50r/s;
+limit_req_zone $binary_remote_addr zone=sw_auth:10m rate=60r/m;
+limit_req_status 429;
+
+# ---------------------------------------------------------------- HTTP → HTTPS (and ACME challenges)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${API_HOST} ${WEB_HOST} www.${WEB_HOST} ${ADMIN_HOST};
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# ---------------------------------------------------------------- API
+server {
+    # `listen … ssl http2` works on Ubuntu 24.04's nginx 1.24 (newer nginx prefers `http2 on;`, same effect).
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name ${API_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${API_HOST}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${API_HOST}/privkey.pem;
+    include /etc/nginx/snippets/smartwear-tls.conf;
+    include /etc/nginx/snippets/smartwear-security.conf;
+
+    client_max_body_size 25m;   # media uploads go straight to S3; this covers proof photos and CSV imports
+
+    location /realtime/ {
+        proxy_pass http://smartwear_api;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+        include /etc/nginx/snippets/smartwear-websocket.conf;
+    }
+    location ~ ^/v1/(auth|admin/auth)/ {
+        limit_req zone=sw_auth burst=60 nodelay;
+        proxy_pass http://smartwear_api;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+    location / {
+        limit_req zone=sw_api burst=100 nodelay;
+        proxy_pass http://smartwear_api;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+}
+
+# ---------------------------------------------------------------- web shop
+server {
+    # `listen … ssl http2` works on Ubuntu 24.04's nginx 1.24 (newer nginx prefers `http2 on;`, same effect).
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name ${WEB_HOST} www.${WEB_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${WEB_HOST}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${WEB_HOST}/privkey.pem;
+    include /etc/nginx/snippets/smartwear-tls.conf;
+    include /etc/nginx/snippets/smartwear-security.conf;
+
+    if ($host = www.${WEB_HOST}) { return 301 https://${WEB_HOST}$request_uri; }
+
+    # Same-origin API for the browser: /api/... → Django /...
+    location /api/ {
+        limit_req zone=sw_api burst=100 nodelay;
+        proxy_pass http://smartwear_api/;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+    location /realtime/ {
+        proxy_pass http://smartwear_api;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+        include /etc/nginx/snippets/smartwear-websocket.conf;
+    }
+    # Hashed build assets: cache for a year.
+    location /_next/static/ {
+        proxy_pass http://smartwear_web;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /etc/nginx/snippets/smartwear-security.conf;   # add_header here replaces the server's, so repeat them
+    }
+    location / {
+        proxy_pass http://smartwear_web;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+}
+
+# ---------------------------------------------------------------- admin
+server {
+    # `listen … ssl http2` works on Ubuntu 24.04's nginx 1.24 (newer nginx prefers `http2 on;`, same effect).
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name ${ADMIN_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${ADMIN_HOST}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${ADMIN_HOST}/privkey.pem;
+    include /etc/nginx/snippets/smartwear-tls.conf;
+    include /etc/nginx/snippets/smartwear-security.conf;
+    # Optional office/VPN allowlist: edit /etc/nginx/snippets/smartwear-admin-allow.conf (allows everyone by default).
+    include /etc/nginx/snippets/smartwear-admin-allow.conf;
+
+    client_max_body_size 50m;   # product CSV imports
+
+    location /api/ {
+        proxy_pass http://smartwear_api/;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+    location /realtime/ {
+        proxy_pass http://smartwear_api;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+        include /etc/nginx/snippets/smartwear-websocket.conf;
+    }
+    location /_next/static/ {
+        proxy_pass http://smartwear_admin;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /etc/nginx/snippets/smartwear-security.conf;   # add_header here replaces the server's, so repeat them
+    }
+    location / {
+        proxy_pass http://smartwear_admin;
+        include /etc/nginx/snippets/smartwear-proxy.conf;
+    }
+}
