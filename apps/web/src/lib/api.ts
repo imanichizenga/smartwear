@@ -46,6 +46,8 @@ const hooks: {
   onSignedOut?: (r: SignOutReason) => void;
   onRefreshed?: (user: Json) => void;
   onNetwork?: (online: boolean) => void;
+  /** 503 `maintenance` (M10 §6): the shop shows its calm "back soon" screen. */
+  onMaintenance?: (message: string) => void;
   locale: string;
 } = { locale: 'en' };
 export const apiHooks = hooks;
@@ -203,6 +205,10 @@ async function send<T>(method: string, path: string, o: Opts = {}, idempotent = 
       throw err;
     }
     if (err.status === 403 && err.code === 'account_blocked' && tokens.signedIn) await endSession('blocked');
+    if (err.status === 503 && err.code === 'maintenance') {
+      hooks.onMaintenance?.(err.message);
+      throw err;
+    }
     if (idempotent && attempt < 2 && TRANSIENT_STATUS.has(err.status)) {
       await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
       continue;
@@ -213,7 +219,7 @@ async function send<T>(method: string, path: string, o: Opts = {}, idempotent = 
 
 export const api = {
   get: <T = Json>(path: string, query?: Query, o: Omit<Opts, 'query'> = {}) => send<T>('GET', path, { ...o, query }, true),
-  post: <T = Json>(path: string, body?: unknown, headers?: Record<string, string>) => send<T>('POST', path, { body: body ?? {}, headers }),
+  post: <T = Json>(path: string, body?: unknown, headers?: Record<string, string>, o: Omit<Opts, 'body' | 'headers'> = {}) => send<T>('POST', path, { ...o, body: body ?? {}, headers }),
   patch: <T = Json>(path: string, body?: unknown) => send<T>('PATCH', path, { body: body ?? {} }),
   put: <T = Json>(path: string, body?: unknown) => send<T>('PUT', path, { body: body ?? {} }),
   delete: <T = Json>(path: string, query?: Query) => send<T>('DELETE', path, { query }),

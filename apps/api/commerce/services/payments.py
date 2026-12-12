@@ -69,6 +69,9 @@ def _mark_paid(p: Payment, *, raw: dict) -> None:
     p.save()
     order.payment_status = "PAID"
     order.save(update_fields=["payment_status"])
+    from core import funnel
+
+    funnel.record("order_paid")
     if order.status == "PENDING_PAYMENT":
         transition(order, "CONFIRMED", actor="system", data={"payment": p.method, "provider": p.provider})
         if order.fulfilment == "delivery":

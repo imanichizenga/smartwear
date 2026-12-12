@@ -147,6 +147,9 @@ def _side_effects(order: Order, frm: str, to: str, *, actor: str, reason: str) -
             p.save(update_fields=["status", "paid_at", "updated_at"])
             order.payment_status = "PAID"
             order.save(update_fields=["payment_status"])
+            from core import funnel
+
+            funnel.record("order_paid")  # cash on delivery: paid when handed over
         cfg = settings_service.get("loyalty")
         if cfg.enabled and order.loyalty_points_earned == 0:
             pts = int((order.total - order.delivery_fee) * cfg.pointsPerCurrencyUnit)

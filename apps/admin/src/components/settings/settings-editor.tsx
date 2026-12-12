@@ -14,6 +14,7 @@ import { useCan } from '@/lib/admin-context';
 import { fmtAgo } from '@/lib/format';
 import { SETTINGS_META } from '@/lib/settings-meta';
 import { BrandVersionPanel } from './brand-version';
+import { LaunchPanel } from './launch-panel';
 import { LegalPanel } from './legal-panel';
 import { MetaPanel } from './meta-panel';
 import { MapsPanel, PushPanel } from './provider-panels';
@@ -120,6 +121,7 @@ export function SettingsEditor({ group, initial, integration, currency }: { grou
           {(group === 'meta' || group === 'social.instagram' || group === 'social.whatsapp') && <MetaPanel group={group} value={saved.value} dirty={dirty} />}
           {group === 'maps.google' && <MapsPanel value={saved.value} />}
           {group === 'push' && <PushPanel value={saved.value} />}
+          {group === 'launch' && <LaunchPanel value={value as Obj} onChange={setValue} />}
           {group === 'legal' ? (
             <LegalPanel value={value as Obj} onChange={setValue} />
           ) : (

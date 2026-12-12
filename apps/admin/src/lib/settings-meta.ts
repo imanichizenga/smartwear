@@ -523,6 +523,21 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       accentDark: { label: 'Accent (dark)' },
     },
   },
+  launch: {
+    title: 'Launch',
+    section: 'Store',
+    description: 'Soft-launch switches: where you deliver, how many orders you take at once, the shopping funnel and the one-time demo data clean-up. Maintenance mode lives in Feature flags.',
+    layout: [
+      { title: 'Order throttle', description: 'Above this many orders in progress, checkout says “We’re very busy” until some are delivered. 0 = no limit.', fields: ['maxActiveOrders'] },
+      { title: 'Analytics', fields: ['funnelAnalytics'] },
+    ],
+    fields: {
+      serviceAreaZoneIds: { hidden: true },
+      demoCleanedAt: { hidden: true },
+      maxActiveOrders: { label: 'Most orders in progress', suffix: 'orders' },
+      funnelAnalytics: { label: 'Shopping funnel', help: 'Counts per day of product views, bag adds, checkouts and payments — nothing about who. Admin → Reports → Funnel.' },
+    },
+  },
   features: {
     title: 'Feature flags',
     section: 'Store',
@@ -542,7 +557,8 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       minAppVersionIos: { label: 'Minimum iOS version' },
       minAppVersionAndroid: { label: 'Minimum Android version' },
       maintenanceMode: { label: 'Maintenance mode', help: 'The app shows a calm “back soon” screen.' },
-      maintenanceMessage: { label: 'Maintenance message', multiline: true },
+      maintenanceMessage: { label: 'Maintenance message', multiline: true, help: 'Shopping pauses (bag, checkout, new orders); browsing, tracking and riders finishing deliveries carry on.' },
+      maintenanceMessageSw: { label: 'Maintenance message (Swahili)', multiline: true },
     },
   },
   media: {

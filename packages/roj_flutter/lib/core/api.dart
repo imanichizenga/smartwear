@@ -256,6 +256,10 @@ class Api {
   /// Called once when the server definitively ended the session (not when the user taps Sign out).
   void Function(SignOutReason reason)? onSignedOut;
 
+  /// Called when the server answers 503 `maintenance` (M10 §6) — the app refreshes its config and shows its calm
+  /// "back soon" screen.
+  void Function(String message)? onMaintenance;
+
   /// Called after every successful refresh with the fresh user, so the session can update its cache.
   void Function(Json user)? onRefreshed;
 
@@ -305,6 +309,10 @@ class Api {
         throw _toApiException(e);
       }
       if (status == 403 && code == 'account_blocked' && tokens.signedIn) await _endSession(SignOutReason.blocked);
+      if (status == 503 && code == 'maintenance') {
+        onMaintenance?.call(_toApiException(e).message);
+        throw _toApiException(e);
+      }
       // Safe GETs retry a couple of times with backoff on network blips and gateway errors.
       if (idempotent && attempt < 2 && _isTransient(e)) {
         await Future<void>.delayed(Duration(milliseconds: 400 * (1 << attempt)));

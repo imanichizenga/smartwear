@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views as v
+from . import views_launch as lv
 
 urlpatterns = [
     path("health", v.HealthView.as_view()),
@@ -15,4 +16,9 @@ urlpatterns = [
     path("v1/admin/settings/<str:group>/reveal", v.SettingsRevealView.as_view()),
     path("v1/admin/settings/<str:group>/test", v.SettingsTestView.as_view()),
     path("v1/admin/audit", v.AuditLogView.as_view()),
+    path("v1/analytics/events", lv.AnalyticsEventsView.as_view()),
+    path("v1/launch/notify", lv.LaunchNotifyView.as_view()),
+    path("v1/admin/launch", lv.AdminLaunchView.as_view()),
+    path("v1/admin/launch/clean-demo", lv.AdminCleanDemoView.as_view()),
+    path("v1/admin/launch/waitlist", lv.AdminWaitlistView.as_view()),
 ]

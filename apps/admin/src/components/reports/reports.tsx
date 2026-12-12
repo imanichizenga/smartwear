@@ -18,7 +18,7 @@ import { fmtMoney, fmtNum, fmtPct, titleCase } from '@/lib/format';
 import { PAYMENT_LABEL } from '@/lib/ops';
 import { downloadApiFile } from '@/lib/upload';
 
-type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap' | 'search' | 'maps-quality';
+type Report = 'sales' | 'products' | 'riders' | 'delivery-times' | 'heatmap' | 'search' | 'funnel' | 'maps-quality';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
 const short = (s: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(s));
@@ -49,7 +49,7 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
         actions={report !== 'heatmap' && <ActionButton variant="secondary" icon={<Download strokeWidth={1.5} />} onAction={exportCsv}>Export CSV</ActionButton>} />
       <Card className="mb-4 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-3">
-          <Tabs id="reports" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }, { key: 'search', label: 'Search' }, { key: 'maps-quality', label: 'Maps quality' }]} />
+          <Tabs id="reports" className="flex-none max-w-full" value={report} onChange={setReport} tabs={[{ key: 'sales', label: 'Sales' }, { key: 'products', label: 'Products' }, { key: 'riders', label: 'Riders' }, { key: 'delivery-times', label: 'Delivery times' }, { key: 'heatmap', label: 'Demand map' }, { key: 'search', label: 'Search' }, { key: 'funnel', label: 'Funnel' }, { key: 'maps-quality', label: 'Maps quality' }]} />
           {report === 'maps-quality' ? <p className="py-2 text-[12.5px] text-muted">Last 7 and 30 days, each against the period before.</p> : <div className="flex flex-wrap items-center gap-1.5 py-2">
             {[7, 30, 90].map((n) => <button key={n} type="button" onClick={() => preset(n)} className={cn('h-8 rounded-full px-3 text-[12.5px] font-semibold transition-colors', span === n && range.to === iso(new Date()) ? 'bg-ink text-on-ink' : 'text-muted hover:bg-ink/5')}>{n}d</button>)}
             <Input type="date" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-8 w-36 [&_input]:h-8" aria-label="From" />
@@ -68,6 +68,7 @@ export function ReportsWorkspace({ currency }: { currency: string }) {
               {report === 'delivery-times' && <Times d={q.data as never} />}
               {report === 'heatmap' && <Heat d={q.data as never} />}
               {report === 'search' && <SearchReport d={q.data as never} />}
+              {report === 'funnel' && <Funnel d={q.data as never} />}
               {report === 'maps-quality' && <MapsQuality d={q.data as never} />}
             </div>
           )}
@@ -272,6 +273,49 @@ function Heat({ d }: { d: { rows: { lat: number; lng: number; weight: number }[]
 
 /* ------------------------------------------------------------ search */
 interface SearchData { rows: { query: string; searches: number; clicks: number; ctr: number }[]; zero: { query: string; searches: number }[]; totals: { searches: number; clicks: number; ctr: number | null; zeroResults: number }; days: number }
+
+const FUNNEL_LABELS: Record<string, string> = { product_view: 'Viewed a product', add_to_bag: 'Added to bag', checkout_opened: 'Opened checkout', order_placed: 'Placed an order', order_paid: 'Paid' };
+interface FunnelData {
+  steps: { event: string; count: number; fromPrevious: number | null; fromStart: number | null }[];
+  extra: { categories_menu_opened: number; search_no_results: number; tracking_opened: number };
+  byPlatform: Record<string, Record<string, number>>;
+  enabled: boolean;
+}
+
+/** M10 §6 — the shopping funnel, from daily counters only (no people, devices or IPs). */
+function Funnel({ d }: { d: FunnelData }) {
+  const max = Math.max(1, ...d.steps.map((s) => s.count));
+  return (
+    <div className="grid gap-4" data-funnel>
+      {!d.enabled && <Card className="px-5 py-4 text-[13px] text-muted">Funnel counting is off — switch it on in Settings → Launch. Older days still show.</Card>}
+      <Card className="overflow-hidden">
+        <CardHeader title="Shopping funnel" description="How many times each step happened in this range, and how many carried on to the next. Counts only — nothing about who." />
+        <ol className="divide-y divide-hairline">
+          {d.steps.map((s, i) => {
+            const p = d.byPlatform[s.event] ?? {};
+            return (
+              <Rise as="li" i={i} key={s.event} className="grid grid-cols-[28px_1fr_auto] items-center gap-3 px-5 py-3.5">
+                <span className="font-display text-lg text-muted tabular">{i + 1}</span>
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-2 text-sm font-semibold">{FUNNEL_LABELS[s.event] ?? s.event}
+                    <span className="text-xs font-normal text-subtle">{['app', 'web', 'server'].filter((k) => p[k]).map((k) => `${k === 'server' ? 'all' : k} ${fmtNum(p[k])}`).join(' · ')}</span>
+                  </div>
+                  <div className="mt-1.5"><Meter value={s.count} max={max} tone={i === d.steps.length - 1 ? 'accent' : 'ink'} /></div>
+                </div>
+                <div className="text-right"><div className="text-sm font-semibold tabular">{fmtNum(s.count)}</div><div className="text-xs text-muted tabular">{s.fromPrevious == null ? (i === 0 ? 'start' : '—') : `${fmtPct(s.fromPrevious)} of previous`}</div></div>
+              </Rise>
+            );
+          })}
+        </ol>
+      </Card>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Stat label="Categories menu opened" value={fmtNum(d.extra.categories_menu_opened)} />
+        <Stat label="Searches with no results" value={fmtNum(d.extra.search_no_results)} tone={d.extra.search_no_results ? 'warning' : undefined} hint={d.extra.search_no_results ? 'See the Search tab' : undefined} />
+        <Stat label="Tracking opened" value={fmtNum(d.extra.tracking_opened)} />
+      </div>
+    </div>
+  );
+}
 
 function SearchReport({ d }: { d: SearchData }) {
   const max = d.rows[0]?.searches ?? 1;

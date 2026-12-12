@@ -18,12 +18,13 @@ from pathlib import Path
 
 import httpx
 from django.contrib.gis.geos import Point
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import transaction
 from django.utils import timezone
 from slugify import slugify
 
 from catalog.seed.catalog import BRANDS, EDITORIAL, PRODUCTS, RIDERS, STORES, UNSPLASH, ProductSeed
+from core.launch import DemoCommand
 
 CACHE = Path(__file__).resolve().parents[3] / ".seed-cache"
 LOCAL_S3 = {
@@ -46,7 +47,7 @@ def _round500(v: float) -> int:
     return int(round(v / 500.0) * 500)
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Seed a realistic SmartWear catalog, stores in Dar es Salaam, test riders and a Super Admin."
 
     def add_arguments(self, parser):

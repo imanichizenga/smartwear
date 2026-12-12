@@ -319,3 +319,16 @@ history: Admin → System health. Full setup, the external uptime monitor and th
 | Release SHA | build time: `GIT_SHA` (API, Next.js servers), `NEXT_PUBLIC_GIT_SHA` (browsers), `--dart-define=GIT_SHA` (apps) |
 | Health endpoints | `/readyz` (database + Redis), `/readyz/scheduler` (Celery heartbeat); `/health` and `/ready` are unchanged |
 
+
+## Launch (Settings → Launch, M10 §6)
+
+| Where | What |
+|---|---|
+| `APP_ENV` (API environment file) | `development`, `staging` or `production`. It defaults to `production` when `NODE_ENV=production`. In production, demo commands need `--i-know-this-is-production`. |
+| Settings → Launch → Service area | Zones that get deliveries (none ticked = every active zone). Elsewhere: pickup, or join the waitlist. |
+| Settings → Launch → Order throttle | The most orders in progress at once (0 = no limit). Beyond it, checkout says it's busy. |
+| Settings → Launch → Shopping funnel | Daily counts for Admin → Reports → Funnel. |
+| Settings → Launch → Demo data | One-time clean-up of seeded riders, the demo customer, their orders and simulated posts. |
+| Settings → Feature flags → Maintenance mode | Pauses shopping. Messages in English and Swahili. Tracking, chat, riders and the admin keep working. |
+
+Endpoints: `POST /v1/launch/notify`, `POST /v1/analytics/events`, `GET /v1/admin/launch`, `POST /v1/admin/launch/clean-demo` `{confirm: "CLEAN DEMO DATA"}`, `GET /v1/admin/launch/waitlist[?format=csv]`, `GET /v1/admin/reports/funnel`.

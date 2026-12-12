@@ -20,7 +20,8 @@ import { useT } from '@/lib/hooks';
 import { flag, int, list, obj, str, strN, type Json } from '@/lib/json';
 import { formatMoney } from '@/lib/money';
 import { useBack } from '@/lib/nav';
-import { queryClient, useSession } from '@/lib/session';
+import { queryClient, usePrefs, useSession } from '@/lib/session';
+import { trackFunnel } from '@/lib/funnel';
 
 /* shopper choices kept for the tab's life (leaving and returning keeps them) */
 let choice: { optionId?: string; method?: string; msisdn?: string; extra: Record<string, string> } = { extra: {} };
@@ -29,6 +30,7 @@ let manual = { location: '', notes: '' };
 /** One screen, no forms: location from GPS (or the picker), contact from the profile, payment from the saved method. */
 export function CheckoutScreen() {
   const t = useT();
+  useEffect(() => trackFunnel('checkout_opened'), []);
   const router = useTransitionRouter();
   const back = useBack('/bag');
   const qc = useQueryClient();
@@ -356,26 +358,61 @@ function Problem({ p, q, currency, onPick }: { p: Json; q: Json; currency: strin
   const text =
     reason === 'min_order' ? t('checkout.problem.minOrder', { amount: formatMoney(int(p, 'minOrderAmount'), currency) })
     : reason === 'no_delivery_option' ? t('checkout.problem.notServed')
+    : reason === 'outside_service_area' ? t('checkout.problem.outsideArea')
+    : reason === 'busy' ? t('checkout.problem.busy')
     : reason === 'out_of_range' ? t('checkout.problem.outOfRange', { store: str(obj(p, 'nearestStore'), 'name'), km: km(int(obj(p, 'nearestStore'), 'radiusMeters')) })
     : reason === 'partial_stock' ? t('checkout.problem.partialStock', { store: str(obj(p, 'store'), 'name'), items: list(p, 'missingTitles').map(String).join(', ') })
     : str(p, 'message') || t('common.error.body');
   // Not blocking: the shopper already switched to pickup; the note stays, quietly.
   const blocking = p.blocking !== false;
   const pickup = list(q, 'options').find((o) => str(o, 'kind') === 'pickup' && flag(o, 'available'));
-  const actions = blocking && (reason === 'out_of_range' || reason === 'partial_stock');
+  const actions = blocking && (reason === 'out_of_range' || reason === 'partial_stock' || reason === 'outside_service_area');
+  const to = obj(q, 'deliverTo');
   return (
     <div className={cn('mb-4 rounded-md p-4', blocking ? 'bg-warning-soft' : 'bg-surface')}>
       <div className="flex items-center gap-3">
         <Icon icon={blocking ? Ic.circleAlert : Ic.info} size={18} className={cn('shrink-0', blocking ? 'text-warning' : 'text-muted')} />
         <p className="t-body-s">{text}</p>
       </div>
+      {reason === 'outside_service_area' && to && !actions && <div className="mt-2"><NotifyMe to={to} /></div>}
       {actions && (
         <div className="mt-3 flex flex-wrap gap-2">
+          {reason === 'outside_service_area' && to && <NotifyMe to={to} />}
           {pickup && <SwButton label={t('checkout.choosePickup')} icon={Ic.store} variant="secondary" onPress={() => onPick(str(pickup, 'id'))} />}
-          {reason === 'out_of_range' && <SwButton label={t('checkout.changeAddress')} variant="ghost" onPress={() => void showPlacePicker()} />}
+          {(reason === 'out_of_range' || reason === 'outside_service_area') && <SwButton label={t('checkout.changeAddress')} variant="ghost" onPress={() => void showPlacePicker()} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** M10 §6 — outside the soft-launch zones: one tap leaves the account's number on the area waitlist. */
+function NotifyMe({ to }: { to: Json }) {
+  const t = useT();
+  const { locale } = usePrefs();
+  const [done, setDone] = useState(false);
+  if (done) {
+    return (
+      <p className="t-caption flex items-center gap-2 py-2" data-notify-done>
+        <Icon icon={Ic.circleCheck} size={16} className="shrink-0 text-success" />
+        {t('checkout.notify.done')}
+      </p>
+    );
+  }
+  return (
+    <SwButton
+      label={t('checkout.notify.cta')}
+      icon={Ic.bell}
+      variant="ghost"
+      onPress={async () => {
+        try {
+          await api.post('/launch/notify', { lat: to.lat, lng: to.lng, locale });
+          setDone(true);
+        } catch (e) {
+          toast(e instanceof ApiException ? e.message : t('common.error.body'), { error: true });
+        }
+      }}
+    />
   );
 }
 

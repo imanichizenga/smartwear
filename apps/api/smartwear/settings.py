@@ -46,6 +46,7 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.common.CommonMiddleware",
     "core.middleware.LocaleMiddleware",
+    "core.middleware.MaintenanceMiddleware",
 ]
 
 ROOT_URLCONF = "smartwear.urls"
@@ -141,6 +142,7 @@ LOGGING = {
 }
 
 PUBLIC_API_URL = E.PUBLIC_API_URL
+APP_ENV = E.APP_ENV
 ADMIN_ORIGINS = E.ADMIN_ORIGINS
 MASTER_ENCRYPTION_KEY = E.MASTER_ENCRYPTION_KEY
 REDIS_URL = E.REDIS_URL

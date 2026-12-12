@@ -36,6 +36,9 @@ DATABASE_URL = env("DATABASE_URL", required=True)
 REDIS_URL = env("REDIS_URL", "redis://localhost:6379")
 MASTER_ENCRYPTION_KEY = env("MASTER_ENCRYPTION_KEY", required=True)
 NODE_ENV = env("NODE_ENV", "development")
+# development | staging | production. Production refuses demo commands (seed, simulate_*, demo_ops) without
+# --i-know-this-is-production, and refuses to start on the simulation maps provider unless ALLOW_SIMULATION=1.
+APP_ENV = env("APP_ENV", "production" if NODE_ENV == "production" else "development").lower()
 ADMIN_ORIGINS = [o.strip() for o in env("ADMIN_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
 PUBLIC_API_URL = env("PUBLIC_API_URL", "http://localhost:4000")
 LOG_LEVEL = env("LOG_LEVEL", "INFO").upper()

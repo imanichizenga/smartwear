@@ -53,6 +53,9 @@ def options_label(v: ProductVariant) -> str:
 def add_item(user, variant_id, qty: int = 1) -> Cart:
     if qty < 1 or qty > MAX_QTY:
         raise ApiError.bad_request("Quantity must be between 1 and 999")
+    from core import funnel
+
+    funnel.record("add_to_bag")
     v = ProductVariant.objects.select_related("product").filter(id=variant_id, is_active=True, product__status="PUBLISHED", product__deleted_at__isnull=True).first()
     if v is None:
         raise ApiError.not_found("Item")

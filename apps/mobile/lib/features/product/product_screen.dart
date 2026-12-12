@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:roj_flutter/core/funnel.dart';
 import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -54,6 +55,7 @@ class _ProductViewState extends ConsumerState<_ProductView> {
   @override
   void initState() {
     super.initState();
+    trackFunnel(ref, 'product_view');
     final c = _colourType;
     if (c != null) {
       final firstInStock = c.list('values').firstWhere((v) => _variantsWith(v.str('id')).any((x) => x.flag('inStock')), orElse: () => c.list('values').first);

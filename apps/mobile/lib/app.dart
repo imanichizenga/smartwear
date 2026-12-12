@@ -12,6 +12,7 @@ import 'package:roj_flutter/l10n/strings.dart';
 import 'router.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import 'package:roj_flutter/ui/legal.dart';
+import 'package:roj_flutter/ui/maintenance.dart';
 import 'package:roj_flutter/ui/offline_banner.dart';
 import 'package:roj_flutter/brand/brand.dart';
 
@@ -62,7 +63,12 @@ class SmartWearApp extends ConsumerWidget {
                   final path = router.routerDelegate.currentConfiguration.uri.path;
                   return !const ['/splash', '/welcome', '/auth', '/checkout', '/payment'].any(path.startsWith);
                 },
-                child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+                child: MaintenanceGate(
+                  currentPath: () => router.routerDelegate.currentConfiguration.uri.path,
+                  routeChanges: router.routerDelegate,
+                  onOpenOrders: () => router.push('/orders'),
+                  child: Stack(fit: StackFit.expand, children: [child!, const OfflineBanner(), const CallHost()]),
+                ),
               ),
             ),
           ),

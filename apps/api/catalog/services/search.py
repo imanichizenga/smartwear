@@ -439,6 +439,10 @@ def record_event(kind: str, q: str, *, results: int | None = None) -> None:
     q = _clean_q(q)
     if len(q) < 2 or kind not in ("submit", "click"):
         return
+    if kind == "submit" and results == 0:
+        from core import funnel
+
+        funnel.record("search_no_results")
     r = _redis()
     if r is None:
         return

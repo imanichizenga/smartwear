@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:roj_flutter/core/funnel.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
@@ -609,6 +610,7 @@ class _CategoriesMenuState extends ConsumerState<_CategoriesMenu> with SingleTic
   @override
   void initState() {
     super.initState();
+    trackFunnel(ref, 'categories_menu_opened');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (context.reduceMotion) {

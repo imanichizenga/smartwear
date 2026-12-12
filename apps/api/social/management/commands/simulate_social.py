@@ -15,8 +15,10 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.utils import timezone
+
+from core.launch import DemoCommand
 
 DEFAULT_DIR = Path(__file__).resolve().parents[4] / "mobile" / "test" / "fixtures" / "media"
 
@@ -32,7 +34,7 @@ CLIPS = ["How to tie a kanga three ways 🎥 #tutorial", "Our new denim fits, on
 STORIES = ["New drop Friday 7pm", "Sneak peek 👀", "Back in stock: the Zuri dress"]
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Create simulated Instagram posts / clips / stories and a WhatsApp status from local files"
 
     def add_arguments(self, parser):

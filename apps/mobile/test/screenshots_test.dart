@@ -325,6 +325,9 @@ final shots = <Shot>[
   // Maps §6: delivery notifications carry a branded static map.
   Shot('maps6-390-10-1-notification-map', '/notifications', overrides: {'/me/notifications': () => _inboxWithMap}),
   Shot('maps6-390-10-2-notification-map-sw', '/notifications', locale: 'sw', overrides: {'/me/notifications': () => _inboxWithMap}),
+  // M10 §6: maintenance — a calm screen with the admin's message, both languages.
+  Shot('m10-6-390-1-maintenance', '/', overrides: {'/config/public': () => _maintenanceConfig}),
+  Shot('m10-6-390-2-maintenance-sw', '/', locale: 'sw', overrides: {'/config/public': () => _maintenanceConfig}),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
   const Shot('92-track-delivered', '/orders/a0900983-b389-4416-87ea-7aedc07199c1/track'),
@@ -337,6 +340,12 @@ final shots = <Shot>[
         Shot('sim-${w.round()}-${(ts * 10).round()}-${prov == 'google' ? 'a-plan' : 'b-osm'}-track', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', width: w, height: w == 390 ? 844 : 780, textScale: ts, mapsProvider: prov, rounds: 14),
       ],
 ];
+
+Json get _maintenanceConfig {
+  final c = _fx('config');
+  c['features'] = {...?c.obj('features'), 'maintenanceMode': true, 'maintenanceMessage': "We're restocking for the new collection. Back at 10:00.", 'maintenanceMessageSw': 'Tunaongeza bidhaa za mkusanyiko mpya. Tutarudi saa 4:00.'};
+  return c;
+}
 
 const _hintSeen = {'sw.categoriesHintSeen': true, 'sw.heroPeeked': true};
 

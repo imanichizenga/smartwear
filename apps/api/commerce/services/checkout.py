@@ -179,8 +179,15 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     deliverable = choice["coverage"] == "full"
     pickup_store, _, _ = nearest_store_with_stock(lat, lng, lines, pickup=True)
     priced0 = cart_svc.price_for_user(user, promo_code=promo_code, locale=locale)
-    route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point and deliverable else None
     zone = match_zone(lat, lng) if point else None
+    # M10 §6 soft launch: outside the launch zones there is no delivery (pickup still works).
+    from core import launch
+
+    outside = bool(point) and launch.outside_service_area(zone)
+    if outside:
+        deliverable = False
+        choice = {**choice, "reason": "outside_service_area"}
+    route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point and deliverable else None
     options = []
     for opt in sorted([o for o in pricing_cfg.options if o.enabled], key=lambda o: o.sortOrder):
         if opt.kind == "pickup":
@@ -217,13 +224,17 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
         names = [f"{v.product.title}" for v in ProductVariant.objects.filter(id__in=choice["missing"]).select_related("product")]
         problems.append({"reason": "partial_stock", "message": f"{store.name} doesn't have {', '.join(names)} right now. Remove {'it' if len(names) == 1 else 'them'} to get delivery, or choose pickup.",
                          "store": {"id": str(store.id), "name": store.name}, "missingVariantIds": choice["missing"], "missingTitles": names, "pickupAvailable": pickup_store is not None})
-    if not avail:
+    if outside:
+        problems.append({"reason": "outside_service_area", "message": "We're not delivering to your area yet. Leave your number and we'll tell you when we do.", "pickupAvailable": pickup_store is not None})
+    if launch.busy():
+        problems.append({"reason": "busy", "message": "We're very busy right now. Please try again in a little while."})
+    if not avail and not outside:
         problems.append({"reason": "no_delivery_option", "message": "We can't deliver these items to this location right now"})
     if totals["total"] < checkout_cfg.minOrderAmount:
         problems.append({"reason": "min_order", "minOrderAmount": checkout_cfg.minOrderAmount})
     # Delivery problems (out of range, partial stock) don't block a pickup order; everything else does.
     for x in problems:
-        x["blocking"] = not (x.get("reason") in ("out_of_range", "partial_stock") and selected is not None and selected["kind"] == "pickup")
+        x["blocking"] = not (x.get("reason") in ("out_of_range", "partial_stock", "outside_service_area") and selected is not None and selected["kind"] == "pickup")
     cod_max = settings_service.get("payments").cashOnDeliveryMaxAmount
     requires_phone = settings_service.get("auth").requirePhoneForCheckout and not user.phone_verified_at
     eta_by = None
@@ -235,7 +246,7 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
         "deliverTo": {"lat": lat, "lng": lng} if point else None,
         # "Delivering from {name}" + distance and ETA. `coverage`: full | partial (see problems).
         "store": {"id": str(store.id), "name": store.name, "address": store.address, "area": store.area or None, "location": {"lat": store.location.y, "lng": store.location.x}, "distanceMeters": route["distanceMeters"] if route else None, "straightMeters": int(straight_m) if straight_m else None,
-                  "coverage": choice["coverage"], "etaMinMinutes": selected["etaMinMinutes"] if selected and selected["kind"] != "pickup" else None, "etaMaxMinutes": selected["etaMaxMinutes"] if selected and selected["kind"] != "pickup" else None} if store else None,
+                  "coverage": choice["coverage"], "etaMinMinutes": selected["etaMinMinutes"] if selected and selected["kind"] != "pickup" else None, "etaMaxMinutes": selected["etaMaxMinutes"] if selected and selected["kind"] != "pickup" else None} if store and not outside else None,
         "route": {"polyline": route["polyline"] or None, "durationSeconds": route["durationSeconds"], "source": route["source"]} if route else None,
         "zone": zone and {"id": zone["id"], "name": zone["name"]},
         "options": options, "selectedOptionId": selected["id"] if selected else None, "arrivesBy": eta_by,
@@ -342,6 +353,9 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
                 from delivery.services.dispatch import create_job
 
                 create_job(order)
+    from core import funnel
+
+    funnel.record("order_placed")
     return order
 
 

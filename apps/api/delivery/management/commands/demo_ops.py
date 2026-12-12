@@ -12,7 +12,9 @@ from __future__ import annotations
 import random
 import uuid
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
+
+from core.launch import DemoCommand
 
 from .simulate_rider import Command as Simulator
 
@@ -23,7 +25,7 @@ DROPS = [
 ]
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Development: put riders online and fill the dispatch queue with real orders."
 
     def add_arguments(self, p):

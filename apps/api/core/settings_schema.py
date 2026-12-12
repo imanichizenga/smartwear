@@ -438,6 +438,23 @@ class Features(BaseModel):
     minAppVersionAndroid: str = "1.0.0"
     maintenanceMode: bool = False
     maintenanceMessage: str = ""
+    maintenanceMessageSw: str = ""
+
+
+class Launch(BaseModel):
+    """M10 §6 — soft-launch switches. Maintenance itself stays in Features (maintenanceMode / maintenanceMessage)."""
+
+    # Riders are invite-only by construction: the Rider app has no sign-up and rider sign-in refuses any number an
+    # admin didn't register (accounts/serializers.py), so there is no switch to turn it off.
+    # Checkout delivers only inside these zones (empty = every active zone). Outside, shoppers can leave their
+    # number to hear when we arrive; pickup still works.
+    serviceAreaZoneIds: list[str] = Field(default_factory=list)
+    # A throttle: at most this many orders in progress at once (0 = no limit); beyond it checkout says "busy".
+    maxActiveOrders: int = Field(0, ge=0, le=100000)
+    # Privacy-respecting funnel counters (no user, device or IP): view product → bag → checkout → placed → paid.
+    funnelAnalytics: bool = True
+    # Set once by Admin → Settings → Launch → "Clean demo data" (ISO time); the action refuses to run again.
+    demoCleanedAt: str = ""
 
 
 class BackgroundCleanup(BaseModel):
@@ -779,6 +796,7 @@ SETTINGS_GROUPS: dict[str, type[BaseModel]] = {
     "pricing.wholesale": PricingWholesale,
     "branding": Branding,
     "features": Features,
+    "launch": Launch,
     "media": MediaSettings,
     "notifications.templates": NotificationTemplates,
     "localization": Localization,
@@ -821,6 +839,7 @@ PUBLIC_CONFIG_PICK: dict[str, list[str] | str] = {
     "payments": ["cashOnDeliveryEnabled", "cashOnDeliveryMaxAmount", "mobileMoneyProvider", "cardProvider"],
     "loyalty": "*",
     "riderApp": "*",
+    "launch": ["funnelAnalytics"],
     "calls": ["provider", "regionHint", "ringTimeoutSeconds"],
     "search": ["trending"],
     "social.instagram": ["enabled", "username", "showSourceLink"],

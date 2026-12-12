@@ -78,3 +78,31 @@ class IdempotencyKey(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["scope", "owner", "key"], name="uniq_idempotency")]
+
+
+class AreaWaitlist(models.Model):
+    """M10 §6: "We're not in your area yet — get notified." One row per phone and rough area (~1 km)."""
+
+    phone = models.CharField(max_length=20)
+    name = models.CharField(max_length=80, blank=True, default="")
+    lat = models.FloatField()
+    lng = models.FloatField()
+    area = models.CharField(max_length=120, blank=True, default="")
+    locale = models.CharField(max_length=5, default="en")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["phone", "area"], name="uniq_waitlist_phone_area")]
+
+
+class FunnelDaily(models.Model):
+    """M10 §6: privacy-respecting funnel counters — a count per day, event and platform; no user, device or IP."""
+
+    day = models.DateField()
+    event = models.CharField(max_length=40)
+    platform = models.CharField(max_length=10, default="")  # app | web | server
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["day", "event", "platform"], name="uniq_funnel_day_event_platform")]

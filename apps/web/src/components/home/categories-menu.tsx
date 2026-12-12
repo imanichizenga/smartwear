@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { useT } from '@/lib/hooks';
 import { flag, list, str, strN, type Json } from '@/lib/json';
 import { categoryHref, DEFAULT_QUICK, OPEN_CATEGORIES_EVENT, openAllCategories, openCategoryDrawer } from './category-drawer';
+import { trackFunnel } from '@/lib/funnel';
 
 const HINT_KEY = 'sw.categoriesHintSeen';
 const OPENED_KEY = 'sw.categoriesOpened';
@@ -113,6 +114,9 @@ export function CategoriesMenuButton({ variant = 'phone' }: { variant?: 'phone' 
   const btn = useRef<HTMLButtonElement>(null);
   const [data, setData] = useState<MenuData | null>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (open) trackFunnel('categories_menu_opened');
+  }, [open]);
   const [waiting, setWaiting] = useState(false);
   const [hint, setHint] = useState(false);
   const [nudge, setNudge] = useState<'loud' | 'quiet' | null>(null);

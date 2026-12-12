@@ -18,6 +18,7 @@ import { pickUrl } from '@/lib/media';
 import { useAppNav, useBack } from '@/lib/nav';
 import { usePrefs } from '@/lib/session';
 import { useQueryClient } from '@tanstack/react-query';
+import { trackFunnel } from '@/lib/funnel';
 
 export function htmlToText(html: string) {
   return html
@@ -34,6 +35,7 @@ export function htmlToText(html: string) {
 
 export function ProductScreen({ slug, initial }: { slug: string; initial?: Json | null }) {
   const qc = useQueryClient();
+  useEffect(() => trackFunnel('product_view'), [slug]);
   // Server-rendered copy (anonymous prices) shows at once; the signed-in copy replaces it.
   if (initial && !qc.getQueryData(['product', slug])) qc.setQueryData(['product', slug], initial, { updatedAt: 0 });
   const p = useProduct(slug);

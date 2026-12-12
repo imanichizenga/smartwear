@@ -1,6 +1,7 @@
 'use client';
 
 import { CallHost } from '@/components/call/call-host';
+import { MaintenanceGate } from '@/components/shell/maintenance';
 import { TermsSheetHost } from '@/components/legal/terms-sheet';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -199,6 +200,7 @@ export function Providers({ children, brand }: { children: ReactNode; brand: Bra
       </Suspense>
       <NavTracker />
       <OfflineBanner />
+      <MaintenanceGate />
       <StoriesHost />
       <SheetHost />
       <ToastHost />

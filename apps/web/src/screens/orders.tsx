@@ -24,6 +24,7 @@ import { realtime, useRealtimeOutage } from '@/lib/realtime';
 import { usePrefs, useSession } from '@/lib/session';
 import { openSupportChat, openOrderChat } from './chat';
 import { showCallOptions, useCallsEnabled } from '@/components/call/call-host';
+import { trackFunnel } from '@/lib/funnel';
 
 const ACTIVE = new Set(['PENDING_PAYMENT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'ASSIGNED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED']);
 export const orderTone = (s: string): ChipTone => (s === 'DELIVERED' ? 'success' : s === 'PENDING_PAYMENT' ? 'warning' : s === 'CANCELLED' || s === 'REFUNDED' ? 'neutral' : s === 'FAILED' ? 'danger' : 'ink');
@@ -167,6 +168,7 @@ export function phaseOf(o: Json): Phase {
 /** Live tracking in SmartWear's editorial skin: map, rider glide, phase sheet, PIN, rating. */
 export function TrackingScreen({ id }: { id: string }) {
   const t = useT();
+  useEffect(() => trackFunnel('tracking_opened'), [id]);
   const back = useBack('/orders');
   const router = useTransitionRouter();
   const qc = useQueryClient();

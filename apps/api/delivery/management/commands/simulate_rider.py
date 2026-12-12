@@ -24,10 +24,11 @@ import time
 import uuid
 
 import httpx
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 
 from core.integrations import maps
 from core.integrations.polyline import decode as decode_polyline
+from core.launch import DemoCommand
 
 
 def curved(a: tuple[float, float], b: tuple[float, float], n: int = 40) -> list[tuple[float, float]]:
@@ -50,7 +51,7 @@ def bearing(a, b) -> float:
     return (math.degrees(math.atan2(yv, xv)) + 360) % 360
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Drive a seeded test rider through a real delivery via the API."
 
     def add_arguments(self, p):

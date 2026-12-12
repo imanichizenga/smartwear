@@ -18,6 +18,7 @@ import 'package:smartwear/features/checkout/checkout_state.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/location.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 import 'package:smartwear/state/providers.dart';
 import 'package:smartwear/router.dart';
 import 'package:roj_flutter/ui/sw_image.dart';
@@ -25,8 +26,11 @@ import 'package:roj_flutter/ui/sw_image.dart';
 Json _fx(String name) => Map<String, dynamic>.from(jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Map);
 
 class _Api extends Api {
-  _Api(TokenStore t, {this.nearSaved, this.outOfRange = false}) : super(t, dio: Dio());
+  _Api(TokenStore t, {this.nearSaved, this.outOfRange = false, this.outsideArea = false, this.maintenance = false}) : super(t, dio: Dio());
   final Json? nearSaved;
+  final bool outsideArea;
+  bool maintenance;
+  final notifies = <Map<String, dynamic>>[];
   final streetViews = <Map<String, dynamic>>[];
   final bool outOfRange;
   final quotes = <Map<String, dynamic>>[];
@@ -35,7 +39,11 @@ class _Api extends Api {
   @override
   Future<T> get<T>(String path, {Map<String, dynamic>? query}) async {
     final Object body = switch (path) {
-      '/config/public' => _fx('config'),
+      '/config/public' => () {
+        final c = _fx('config');
+        c['features'] = {...?c.obj('features'), 'maintenanceMode': maintenance, 'maintenanceMessage': 'Back at 10:00 with the new collection', 'maintenanceMessageSw': 'Tutarudi saa 4:00'};
+        return c;
+      }(),
       '/cart' => _fx('cart'),
       '/me/places' => {'saved': <Object>[], 'recent': <Object>[]},
       '/maps/reverse' => () {
@@ -72,11 +80,17 @@ class _Api extends Api {
           {'reason': 'out_of_range', 'blocking': true, 'nearestStore': {'name': 'Room Of Jeans · Mbezi Beach', 'radiusMeters': 15000, 'distanceMeters': 21000}, 'pickupAvailable': true},
         ];
         q['canPlace'] = false;
+      } else if (outsideArea && b['deliveryOptionId'] != 'pickup') {
+        q['problems'] = [
+          {'reason': 'outside_service_area', 'blocking': true, 'pickupAvailable': true},
+        ];
+        q['canPlace'] = false;
       } else if (b['deliveryOptionId'] != null) {
         q['selectedOptionId'] = b['deliveryOptionId'];
       }
       return jsonDecode(jsonEncode(q)) as T;
     }
+    if (path == '/launch/notify') notifies.add(Map<String, dynamic>.from(body as Map));
     return jsonDecode(jsonEncode(<String, dynamic>{})) as T;
   }
 }
@@ -111,10 +125,10 @@ class _SignedIn extends SessionNotifier {
   Future<void> restore() async {}
 }
 
-Future<_Api> _open(WidgetTester t, {double accuracy = 12, Json? nearSaved, bool outOfRange = false, _Loc? loc}) async {
+Future<_Api> _open(WidgetTester t, {double accuracy = 12, Json? nearSaved, bool outOfRange = false, bool outsideArea = false, bool maintenance = false, String locale = 'en', _Loc? loc}) async {
   SharedPreferences.setMockInitialValues({'sw.welcomed': true});
   final prefs = await SharedPreferences.getInstance();
-  final api = _Api(TokenStore(), nearSaved: nearSaved, outOfRange: outOfRange);
+  final api = _Api(TokenStore(), nearSaved: nearSaved, outOfRange: outOfRange, outsideArea: outsideArea, maintenance: maintenance);
   final container = ProviderContainer(overrides: [
     prefsProvider.overrideWithValue(prefs),
     apiProvider.overrideWithValue(api),
@@ -124,6 +138,7 @@ Future<_Api> _open(WidgetTester t, {double accuracy = 12, Json? nearSaved, bool 
   addTearDown(container.dispose);
   await t.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => t.binding.setSurfaceSize(null));
+  container.read(localeProvider.notifier).set(locale);
   await t.pumpWidget(UncontrolledProviderScope(container: container, child: const SmartWearApp()));
   await t.pump(const Duration(milliseconds: 300));
   container.read(routerProvider).go('/checkout');
@@ -268,6 +283,49 @@ void main() {
     await _settle(t);
     expect(find.text('Is the pin on your door?'), findsOneWidget);
     expect(find.text('APPROXIMATE LOCATION'), findsOneWidget);
+    await _close(t);
+  });
+
+  // M10 §6 — soft launch.
+  testWidgets('outside the launch zones: pickup, change address, or leave your number', (t) async {
+    final api = await _open(t, outsideArea: true);
+    expect(find.textContaining("We're not in your area yet."), findsOneWidget);
+    expect(find.text('Pick up instead'), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('notify-me')));
+    await t.tap(find.byKey(const ValueKey('notify-me')));
+    await _settle(t);
+    expect(api.notifies.single['lat'], isNotNull);
+    expect(find.textContaining("we'll text you when we deliver"), findsWidgets);
+    await _close(t);
+  });
+
+  testWidgets('maintenance: a calm screen with the admin message; it lifts on "Try again"', (t) async {
+    final api = await _open(t, maintenance: true);
+    expect(find.byKey(const ValueKey('maintenance-gate')), findsOneWidget);
+    expect(find.text("We'll be right back"), findsOneWidget);
+    expect(find.text('Back at 10:00 with the new collection'), findsOneWidget);
+    expect(find.byKey(const ValueKey('maintenance-orders')), findsOneWidget, reason: 'signed in: tracking stays reachable');
+    api.maintenance = false;
+    await t.tap(find.byKey(const ValueKey('maintenance-retry')));
+    await _settle(t);
+    expect(find.byKey(const ValueKey('maintenance-gate')), findsNothing);
+    await _close(t);
+  });
+
+  testWidgets('maintenance in Swahili uses the Swahili message', (t) async {
+    await _open(t, maintenance: true, locale: 'sw');
+    expect(find.text('Tutarudi muda si mrefu'), findsOneWidget);
+    expect(find.text('Tutarudi saa 4:00'), findsOneWidget);
+    await _close(t);
+  });
+
+  testWidgets('a 503 maintenance from the server shows the screen before the config catches up', (t) async {
+    final api = await _open(t);
+    expect(find.byKey(const ValueKey('maintenance-gate')), findsNothing);
+    api.onMaintenance?.call('Shopping is paused for a few minutes');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('maintenance-gate')), findsOneWidget);
+    expect(find.text('Shopping is paused for a few minutes'), findsOneWidget);
     await _close(t);
   });
 }

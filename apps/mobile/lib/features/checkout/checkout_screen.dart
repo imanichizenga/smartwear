@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:roj_flutter/core/funnel.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
@@ -45,6 +46,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    trackFunnel(ref, 'checkout_opened');
     Future.microtask(() => ref.read(deliveryPointProvider.notifier).init());
   }
 
@@ -702,6 +704,8 @@ class _Problem extends ConsumerWidget {
     return switch (p.str('reason')) {
       'min_order' => s('checkout.problem.minOrder', {'amount': formatMoney(p.integer('minOrderAmount'), currency)}),
       'no_delivery_option' => s('checkout.problem.notServed'),
+      'outside_service_area' => s('checkout.problem.outsideArea'),
+      'busy' => s('checkout.problem.busy'),
       'out_of_range' => s('checkout.problem.outOfRange', {'store': p.obj('nearestStore')?.str('name') ?? '', 'km': _km(p.obj('nearestStore')?.integer('radiusMeters') ?? 0)}),
       'partial_stock' => s('checkout.problem.partialStock', {'store': p.obj('store')?.str('name') ?? '', 'items': p.list('missingTitles').map((e) => '$e').join(', ')}),
       _ => p.str('message', s('common.error.body')),
@@ -715,7 +719,7 @@ class _Problem extends ConsumerWidget {
     final c = context.sw;
     final s = ref.s;
     final reason = p.str('reason');
-    final delivery = reason == 'out_of_range' || reason == 'partial_stock';
+    final delivery = reason == 'out_of_range' || reason == 'partial_stock' || reason == 'outside_service_area';
     // Not blocking = the shopper already moved to pickup; the note stays, quietly.
     final blocking = p['blocking'] != false;
     String? pickupId;
@@ -739,11 +743,48 @@ class _Problem extends ConsumerWidget {
           const SizedBox(height: SwSpace.s3),
           Wrap(spacing: SwSpace.s2, runSpacing: SwSpace.s2, children: [
             if (pickupId != null) SwButton(label: s('checkout.choosePickup'), icon: Ic.store, variant: SwButtonVariant.secondary, onPressed: () => ref.read(checkoutChoiceProvider.notifier).option(pickupId!)),
-            if (reason == 'out_of_range') SwButton(label: s('checkout.changeAddress'), variant: SwButtonVariant.ghost, onPressed: () => showPlacePicker(context)),
+            if (reason == 'out_of_range' || reason == 'outside_service_area') SwButton(label: s('checkout.changeAddress'), variant: SwButtonVariant.ghost, onPressed: () => showPlacePicker(context)),
+            if (reason == 'outside_service_area' && q.obj('deliverTo') != null) _NotifyMe(to: q.obj('deliverTo')!),
           ]),
         ],
+        // Pickup already chosen: the waitlist offer stays.
+        if (reason == 'outside_service_area' && !blocking && q.obj('deliverTo') != null) ...[const SizedBox(height: SwSpace.s2), _NotifyMe(to: q.obj('deliverTo')!)],
       ]),
     );
+  }
+}
+
+/// M10 §6 — outside the soft-launch zones: one tap leaves the account's number on the area waitlist.
+class _NotifyMe extends ConsumerStatefulWidget {
+  const _NotifyMe({required this.to});
+  final Json to;
+  @override
+  ConsumerState<_NotifyMe> createState() => _NotifyMeState();
+}
+
+class _NotifyMeState extends ConsumerState<_NotifyMe> {
+  bool _done = false;
+
+  Future<void> _send() async {
+    try {
+      await ref.read(apiProvider).post<Json>('/launch/notify', {'lat': widget.to['lat'], 'lng': widget.to['lng'], 'locale': ref.read(localeProvider)});
+      if (!mounted) return;
+      setState(() => _done = true);
+    } on ApiException catch (e) {
+      if (mounted) showSwToast(context, e.message, error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.s;
+    if (_done) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: SwSpace.s2),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Ic.circleCheck, size: 16, color: context.sw.success), const SizedBox(width: SwSpace.s2), Flexible(child: Text(s('checkout.notify.done'), style: context.type.caption))]),
+      );
+    }
+    return SwButton(key: const ValueKey('notify-me'), label: s('checkout.notify.cta'), icon: Ic.bell, variant: SwButtonVariant.ghost, onPressed: _send);
   }
 }
 

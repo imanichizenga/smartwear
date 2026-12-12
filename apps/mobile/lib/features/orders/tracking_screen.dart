@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:roj_flutter/core/funnel.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -76,6 +77,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
   @override
   void initState() {
     super.initState();
+    trackFunnel(ref, 'tracking_opened');
     final rt = ref.read(realtimeProvider);
     _unsub = rt.subscribe('order.${widget.orderId}');
     _sub = rt.events.listen(_onEvent);
