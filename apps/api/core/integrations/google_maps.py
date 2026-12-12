@@ -154,7 +154,7 @@ def day_stats(day: str) -> dict[str, dict[str, int]]:
             h = r.hgetall(f"sw:maps:stat:{day}:{api}")
             if h:
                 out[api] = {(k.decode() if isinstance(k, bytes) else k): int(v) for k, v in h.items()}
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110 — no Redis, no stats
         pass
     return out
 
