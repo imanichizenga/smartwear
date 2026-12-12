@@ -71,9 +71,9 @@ def test_reverse_geocode_ok_parses_label_area_and_plus_code(google):
     assert out == {"lat": -6.77, "lng": 39.242, "address": "Ali Hassan Mwinyi Rd, Mikocheni", "area": "Mikocheni", "plusCode": "6GFP6672+GW", "placeId": "ChIJx8kV0nNNXBgR0mEXAMPLE01",
                    "landmarks": [], "areas": [], "landmarkHint": None}
     assert route.calls[0].request.url.params["key"] == FAKE_KEY
-    # Cached on an ~11 m grid: the second lookup never reaches Google.
+    # Not cached (Maps §3 audit): Geocoding terms allow keeping place IDs and ≤ 30-day coordinates only.
     google_maps.reverse_geocode(-6.77001, 39.24201)
-    assert route.call_count == 1
+    assert route.call_count == 2
 
 
 @respx.mock
@@ -126,12 +126,15 @@ def test_autocomplete_ok_sends_bias_and_parses_suggestions(google):
 
 
 @respx.mock
-def test_place_details_ok_and_cached(google):
+def test_place_details_ok_and_not_cached(google):
     route = respx.get(f"{google_maps.PLACES}/places/ChIJmlimaniEXAMPLE").mock(return_value=httpx.Response(200, json=fx("place_details_ok.json")))
     d = google_maps.place_details("ChIJmlimaniEXAMPLE", session_token="s-1")
-    assert d == {"placeId": "ChIJmlimaniEXAMPLE", "name": "Mlimani City", "address": "Sam Nujoma Rd, Dar es Salaam", "lat": -6.7724, "lng": 39.2234, "plusCode": "6G5X66HF+29", "area": "Mlimani"}
+    assert {k: d[k] for k in ("placeId", "name", "address", "lat", "lng", "plusCode", "area")} == {"placeId": "ChIJmlimaniEXAMPLE", "name": "Mlimani City", "address": "Sam Nujoma Rd, Dar es Salaam", "lat": -6.7724, "lng": 39.2234, "plusCode": "6G5X66HF+29", "area": "Mlimani"}
+    assert (d["entrances"], d["photo"], d["landmarks"]) == ([], None, [])
+    assert route.calls[0].request.url.params["sessionToken"] == "s-1"
+    # Places content may not be cached (only place IDs, and coordinates ≤ 30 days): every call reaches Google.
     google_maps.place_details("ChIJmlimaniEXAMPLE", session_token=None)
-    assert route.call_count == 1
+    assert route.call_count == 2
 
 
 @pytest.mark.parametrize(("status", "fixture", "expected"), [
@@ -248,11 +251,14 @@ def test_settings_test_endpoint_returns_checks_not_a_500(admin_user):
 # ------------------------------------------------------------------ simulation provider
 
 
-def test_simulation_has_the_same_shapes_as_google():
+@pytest.mark.django_db
+@respx.mock
+def test_simulation_has_the_same_shapes_as_google(google):
     ac = maps_simulation.autocomplete("Mlimani", session_token="s", lat=-6.79, lng=39.21)
     assert ac[0]["primary"] == "Mlimani City Mall" and set(ac[0]) == {"placeId", "primary", "secondary", "matches", "distanceMeters", "types"}
     d = maps_simulation.place_details(ac[0]["placeId"], session_token="s")
-    assert set(d) == {"placeId", "name", "address", "lat", "lng", "plusCode", "area"}
+    respx.get(f"{google_maps.PLACES}/places/ChIJmlimaniEXAMPLE").mock(return_value=httpx.Response(200, json=fx("place_details_ok.json")))
+    assert set(d) == set(google_maps.place_details("ChIJmlimaniEXAMPLE", session_token="s"))
 
 
 def test_simulation_search_is_fuzzy_and_distance_biased():

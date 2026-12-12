@@ -21,12 +21,18 @@ String _session() {
   return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 }
 
-/// "Where to?" — saved places, recent, then live Places results (session tokens, location bias,
-/// 250ms debounce, highlighted matches). Plus codes and landmarks work too. Returns true when set.
+/// "Where to?" (Maps §3) — one search box over `GET /maps/search`, ranked by the server: direct hits (pasted
+/// coordinates, Plus Codes, Google Maps / WhatsApp location links), saved places, where riders actually met you,
+/// recent addresses, Google predictions, then a "Search for “…”" row resolved by Text Search. 150 ms debounce;
+/// out-of-date answers are dropped; long-press a Google result to preview it (prefetches Place Details with the
+/// same session token, so the pick is instant and still one billed session). Returns true when a point was set.
 Future<bool> showPlacePicker(BuildContext context) async {
   final r = await showSwSheet<bool>(context, expand: true, builder: (_) => const _PlaceSearch());
   return r == true;
 }
+
+/// Debounce for search-as-you-type (Maps §3).
+const searchDebounce = Duration(milliseconds: 150);
 
 class _PlaceSearch extends ConsumerStatefulWidget {
   const _PlaceSearch();
@@ -36,11 +42,20 @@ class _PlaceSearch extends ConsumerStatefulWidget {
 
 class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
   final _q = TextEditingController();
-  final _session0 = _session();
+  String _session0 = _session();
   Timer? _debounce;
   List<Json> _results = const [];
+
+  /// Text Search results for the query row (replace the list until the text changes).
+  List<Json>? _textResults;
+  String? _attribution;
   bool _loading = false;
   String? _error;
+  int _seq = 0;
+
+  /// Place Details already fetched this session (long-press preview), by place ID.
+  final Map<String, Future<Json>> _details = {};
+  String? _preview;
 
   @override
   void dispose() {
@@ -51,40 +66,132 @@ class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
 
   void _onChanged(String v) {
     _debounce?.cancel();
+    _seq++; // whatever is in flight is now stale
+    setState(() { _textResults = null; _preview = null; });
     if (v.trim().length < 2) {
-      setState(() => _results = const []);
+      setState(() { _results = const []; _loading = false; _error = null; });
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 250), () => _search(v.trim()));
+    _debounce = Timer(searchDebounce, () => _search(v.trim()));
   }
 
+  LatLngD? get _here => ref.read(deliveryPointProvider).point?.point;
+
   Future<void> _search(String text) async {
+    final n = ++_seq;
     setState(() => _loading = true);
-    final here = ref.read(deliveryPointProvider).point?.point;
     try {
-      final r = await ref.read(apiProvider).get<Json>('/maps/autocomplete', query: {'q': text, 'session': _session0, 'lat': here?.lat, 'lng': here?.lng});
-      if (mounted && _q.text.trim() == text) setState(() { _results = r.list('items'); _error = null; });
+      final r = await ref.read(apiProvider).get<Json>('/maps/search', query: {'q': text, 'session': _session0, 'lat': _here?.lat, 'lng': _here?.lng});
+      if (mounted && n == _seq) setState(() { _results = r.list('items'); _attribution = r.strN('attribution'); _error = null; });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.code == 'not_configured' ? ref.s('checkout.setOnMap') : e.message);
+      if (mounted && n == _seq) setState(() => _error = e.code == 'not_configured' ? ref.s('checkout.setOnMap') : e.message);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && n == _seq) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _textSearch(String text) async {
+    final n = ++_seq;
+    setState(() => _loading = true);
+    try {
+      final r = await ref.read(apiProvider).get<Json>('/maps/textsearch', query: {'q': text, 'lat': _here?.lat, 'lng': _here?.lng});
+      if (mounted && n == _seq) setState(() { _textResults = r.list('items'); _attribution = r.strN('attribution') ?? _attribution; _error = null; });
+    } on ApiException catch (e) {
+      if (mounted && n == _seq) setState(() => _error = e.message);
+    } finally {
+      if (mounted && n == _seq) setState(() => _loading = false);
+    }
+  }
+
+  Future<Json> _detailsOf(String placeId) => _details.putIfAbsent(placeId, () => ref.read(apiProvider).get<Json>('/maps/places/$placeId', query: {'session': _session0}));
+
+  void _prefetch(Json item) {
+    final id = item.strN('placeId');
+    if (id == null || item['location'] != null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _preview = _preview == id ? null : id);
+    unawaited(_detailsOf(id).catchError((_) => <String, dynamic>{}));
+  }
+
+  void _set(DeliveryPoint p) {
+    ref.read(deliveryPointProvider.notifier).set(p);
+    HapticFeedback.selectionClick();
+    _session0 = _session(); // a pick ends the search session
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _pick(Json item) async {
+    final kind = item.str('kind');
+    if (item.flag('outsideTanzania')) return;
+    if (kind == 'query') return _textSearch(item.str('primary'));
     final loc = LatLngD.fromJson(item['location']);
-    Json d = item;
-    if (loc == null) d = await ref.read(apiProvider).get<Json>('/maps/places/${item.str('placeId')}', query: {'session': _session0});
-    final p = LatLngD.fromJson(d['location']) ?? LatLngD(d.dbl('lat'), d.dbl('lng'));
-    ref.read(deliveryPointProvider.notifier).set(DeliveryPoint(p, label: d.strN('address') ?? item.strN('secondary') ?? item.str('primary'), area: d.strN('area') ?? item.strN('primary'), source: PointSource.search, placeId: item.strN('placeId')));
-    HapticFeedback.selectionClick();
-    if (mounted) Navigator.of(context).pop(true);
+    if (loc != null) {
+      final saved = kind == 'saved' || kind == 'recent' || kind == 'handover';
+      final label = saved ? (item.strN('secondary') ?? item.str('primary')) : _directLabel(item);
+      return _set(DeliveryPoint(loc, label: label, area: item.strN('area') ?? (saved ? item.strN('primary') : item.strN('primary')), landmark: item.strN('landmarkNote'), source: saved ? PointSource.saved : PointSource.search, placeId: item.strN('placeId')));
+    }
+    final d = await _detailsOf(item.str('placeId'));
+    final entrances = d.list('entrances');
+    // A big place (a mall, a hospital): the preferred entrance is where the rider should stop, not the centre.
+    final p = entrances.isNotEmpty ? LatLngD(entrances.first.dbl('lat'), entrances.first.dbl('lng')) : LatLngD.fromJson(d['location']) ?? LatLngD(d.dbl('lat'), d.dbl('lng'));
+    _set(DeliveryPoint(p, label: d.strN('address') ?? item.strN('secondary') ?? item.str('primary'), area: d.strN('name') ?? d.strN('area') ?? item.strN('primary'), landmark: d.strN('landmarkHint'), source: PointSource.search, placeId: item.strN('placeId')));
   }
+
+  String _directLabel(Json item) => switch (item.str('kind')) {
+        'coordinates' => '${ref.s('checkout.search.coordinates')} ${item.str('primary')}',
+        'link' => ref.s('checkout.search.sharedLocation'),
+        _ => [item.str('primary'), item.str('secondary')].where((x) => x.isNotEmpty).join(' '),
+      };
 
   void _pickSaved(Json p) {
     ref.read(deliveryPointProvider.notifier).set(DeliveryPoint(LatLngD.fromJson(p['location'])!, label: p.str('address'), area: p.strN('area') ?? p.strN('label'), landmark: p.strN('landmarkNote'), source: PointSource.saved));
     HapticFeedback.selectionClick();
     Navigator.of(context).pop(true);
+  }
+
+  Future<void> _setOnMap() async {
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const SetOnMapScreen()));
+    if (ok == true && mounted) Navigator.of(context).pop(true);
+  }
+
+  Widget _resultRow(Json r) {
+    final s = ref.s;
+    final kind = r.str('kind');
+    final dist = r['distanceMeters'] is num ? fmtDistance(r['distanceMeters'] as num) : null;
+    IconData icon = Ic.mapPin;
+    String? title, subtitle = [r.str('secondary'), ?dist].where((x) => x.isNotEmpty).join(' · ');
+    switch (kind) {
+      case 'saved':
+        icon = r.str('placeKind') == 'home' ? Ic.house : r.str('placeKind') == 'work' ? Ic.briefcase : Ic.bookmark;
+        title = r.str('placeKind') == 'home' && r.str('primary') == 'Home' ? s('places.home') : r.str('placeKind') == 'work' && r.str('primary') == 'Work' ? s('places.work') : r.str('primary');
+      case 'handover':
+        icon = Ic.bookmarkCheck;
+        title = r.str('primary');
+        subtitle = s('checkout.search.handover');
+      case 'recent':
+        icon = Ic.history;
+      case 'query':
+        return _Row(key: const ValueKey('query-row'), icon: Ic.search, title: s('checkout.search.for', {'q': r.str('primary')}), subtitle: s('checkout.search.forHint'), onTap: () => _pick(r));
+      case 'coordinates' || 'link' || 'plus_code':
+        icon = Ic.crosshair;
+        title = kind == 'plus_code' ? r.str('primary') : _directLabel(r);
+        subtitle = r.flag('outsideTanzania')
+            ? s('checkout.search.outside')
+            : [kind == 'plus_code' ? s('checkout.search.plusCode') : null, if (kind != 'coordinates') '${(r['location'] as Map)['lat']}, ${(r['location'] as Map)['lng']}'].whereType<String>().join(' · ');
+    }
+    final id = r.strN('placeId');
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      _Row(
+        icon: icon,
+        title: title,
+        titleSpan: title == null ? _highlight(context, r.str('primary'), r.list('matches')) : null,
+        subtitle: subtitle,
+        dimmed: r.flag('outsideTanzania'),
+        onTap: () => _pick(r),
+        onLongPress: kind == 'place' ? () => _prefetch(r) : null,
+      ),
+      if (kind == 'place' && id != null && _preview == id) _PlacePreview(details: _detailsOf(id), onPick: () => _pick(r)),
+    ]);
   }
 
   @override
@@ -95,6 +202,8 @@ class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
     final saved = places?.list('saved') ?? const <Json>[];
     final recent = places?.list('recent') ?? const <Json>[];
     final searching = _q.text.trim().length >= 2;
+    final rows = _textResults ?? _results;
+    final empty = searching && !_loading && _error == null && rows.where((r) => r.str('kind') != 'query').isEmpty && _debounce?.isActive != true;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -114,10 +223,7 @@ class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
                 Navigator.of(context).pop(true);
                 await ref.read(deliveryPointProvider.notifier).requestAndLocate();
               }),
-              _Row(icon: Ic.mapPin, title: s('checkout.setOnMap'), subtitle: s('checkout.moveMap'), onTap: () async {
-                final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const SetOnMapScreen()));
-                if (ok == true && context.mounted) Navigator.of(context).pop(true);
-              }),
+              _Row(icon: Ic.mapPin, title: s('checkout.setOnMap'), subtitle: s('checkout.moveMap'), onTap: _setOnMap),
               if (saved.isNotEmpty) _Label(s('checkout.savedPlaces')),
               for (final p in saved) _Row(icon: p.str('kind') == 'home' ? Ic.house : p.str('kind') == 'work' ? Ic.briefcase : Ic.bookmark, title: p.str('label', p.str('address')), subtitle: p.str('address'), onTap: () => _pickSaved(p)),
               if (recent.isNotEmpty) _Label(s('checkout.recent')),
@@ -130,17 +236,12 @@ class _PlaceSearchState extends ConsumerState<_PlaceSearch> {
                 ),
             ] else ...[
               if (_error != null) Padding(padding: const EdgeInsets.all(SwSpace.s5), child: Text(_error!, style: context.type.bodyS.copyWith(color: c.muted))),
-              for (final r in _results)
-                _Row(
-                  icon: r.str('kind') == 'plus_code' ? Ic.crosshair : Ic.mapPin,
-                  titleSpan: _highlight(context, r.str('primary'), r.list('matches')),
-                  subtitle: [r.str('secondary'), if (r['distanceMeters'] != null) fmtDistance(r['distanceMeters'] as num)].where((x) => x.isNotEmpty).join(' · '),
-                  onTap: () => _pick(r),
-                ),
-              _Row(icon: Ic.mapPin, title: s('checkout.setOnMap'), subtitle: s('checkout.moveMap'), onTap: () async {
-                final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const SetOnMapScreen()));
-                if (ok == true && context.mounted) Navigator.of(context).pop(true);
-              }),
+              if (_textResults != null) _Label(s('checkout.search.results')),
+              if (empty) Padding(padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s4, SwSpace.s5, SwSpace.s2), child: Text(s('checkout.search.noResults'), style: context.type.bodyS.copyWith(color: c.muted))),
+              for (final r in rows) _resultRow(r),
+              _Row(icon: Ic.mapPin, title: s('checkout.setOnMap'), subtitle: s('checkout.moveMap'), onTap: _setOnMap),
+              // Places results shown outside a Google map must say where they come from (never translated).
+              if (_attribution != null && rows.isNotEmpty) GoogleAttribution(text: _attribution!),
             ],
           ]),
         ),
@@ -175,16 +276,17 @@ class _Label extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, this.title, this.titleSpan, this.subtitle, required this.onTap, this.accent = false});
+  const _Row({super.key, required this.icon, this.title, this.titleSpan, this.subtitle, required this.onTap, this.onLongPress, this.accent = false, this.dimmed = false});
   final IconData icon;
   final String? title, subtitle;
   final TextSpan? titleSpan;
   final FutureOr<void> Function() onTap;
-  final bool accent;
+  final VoidCallback? onLongPress;
+  final bool accent, dimmed;
   @override
   Widget build(BuildContext context) {
     final c = context.sw;
-    return PressableLink(
+    final row = PressableLink(
       onTap: onTap,
       loaderOverlay: false,
       child: Padding(
@@ -206,7 +308,68 @@ class _Row extends StatelessWidget {
         ]),
       ),
     );
+    final out = dimmed ? Opacity(opacity: 0.5, child: row) : row;
+    return onLongPress == null ? out : GestureDetector(onLongPress: onLongPress, child: out);
   }
+}
+
+/// Long-press preview of a Google result: its photo (with the author's credit, as the Places terms require),
+/// full address and a "Deliver here" button. The details were prefetched with the search session token.
+class _PlacePreview extends ConsumerWidget {
+  const _PlacePreview({required this.details, required this.onPick});
+  final Future<Json> details;
+  final VoidCallback onPick;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    return FutureBuilder<Json>(
+      future: details,
+      builder: (context, snap) {
+        final d = snap.data;
+        if (d == null || d.isEmpty) {
+          return Padding(padding: const EdgeInsets.fromLTRB(SwSpace.s5 + 56, 0, SwSpace.s5, SwSpace.s3), child: Align(alignment: Alignment.centerLeft, child: Skeleton(width: 200, height: 56)));
+        }
+        final photo = d.obj('photo');
+        final credit = photo?.list('attributions').map((a) => a.str('name')).where((x) => x.isNotEmpty).join(', ');
+        return Padding(
+          key: const ValueKey('place-preview'),
+          padding: const EdgeInsets.fromLTRB(SwSpace.s5 + 56, 0, SwSpace.s5, SwSpace.s3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (photo != null && photo.strN('url') != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(SwRadius.sm),
+                child: SizedBox(width: 88, height: 64, child: Image(image: swImageProvider(photo.str('url')), fit: BoxFit.cover, errorBuilder: (_, _, _) => ColoredBox(color: c.blush))),
+              ),
+            if (photo != null) const SizedBox(width: SwSpace.s3),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(d.str('address'), style: context.type.bodyS, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (credit != null && credit.isNotEmpty) Text(s('checkout.search.photoBy', {'name': credit}), style: context.type.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: SwSpace.s2),
+                SwButton(label: s('checkout.search.deliverHere'), icon: Ic.check, variant: SwButtonVariant.secondary, onPressed: onPick),
+              ]),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// "Google Maps" under Places results shown outside a Google map (Places API policies: never translated, never
+/// re-cased).
+class GoogleAttribution extends StatelessWidget {
+  const GoogleAttribution({super.key, required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s4, SwSpace.s5, 0),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Text(text, key: const ValueKey('google-attribution'), style: context.type.caption.copyWith(color: context.sw.muted, fontWeight: FontWeight.w600)),
+        ),
+      );
 }
 
 /* ================================================================== set on map */
@@ -239,6 +402,10 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
 
   /// The landmark text we filled in from address descriptors; replaced as the pin moves until the shopper types.
   String? _autoLandmark;
+
+  /// "You're near …" (Maps §3, Nearby Search): up to three named places within 150 m of the pin; a tap writes
+  /// "Near X" into the landmark note.
+  List<Json> _nearby = const [];
 
   @override
   void initState() {
@@ -278,11 +445,27 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
         });
       }
       if (_streetViewOn) unawaited(_streetView(p, n));
+      unawaited(_nearbyAt(p, n));
     } on ApiException {
       if (mounted && n == _seq) setState(() { _label = null; _area = null; });
     } finally {
       if (mounted && n == _seq) setState(() => _resolving = false);
     }
+  }
+
+  Future<void> _nearbyAt(LatLngD p, int n) async {
+    try {
+      final r = await ref.read(apiProvider).get<Json>('/maps/nearby', query: {'lat': p.lat, 'lng': p.lng});
+      if (mounted && n == _seq) setState(() => _nearby = r.list('items').take(3).toList());
+    } on ApiException {
+      if (mounted && n == _seq) setState(() => _nearby = const []);
+    }
+  }
+
+  void _useNearby(Json place) {
+    final note = ref.s('checkout.nearbyNote', {'x': place.str('primary')});
+    HapticFeedback.selectionClick();
+    setState(() { _landmark.text = note; _autoLandmark = null; });
   }
 
   Future<void> _streetView(LatLngD p, int n) async {
@@ -314,7 +497,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final c = context.sw;
-    final sheetH = 300.0 + (_sv != null ? 76 : 0) + (widget.approximate ? 30 : 0);
+    final sheetH = 300.0 + (_sv != null ? 76 : 0) + (widget.approximate ? 30 : 0) + (_nearby.isNotEmpty ? 44 : 0);
     final provider = ref.watch(configProvider).value?.obj('maps_google')?['provider']?.toString();
     return Scaffold(
       body: Stack(children: [
@@ -430,6 +613,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
                 ),
               ),
               if (_sv != null) _StreetViewPeek(sv: _sv!),
+              if (_nearby.isNotEmpty && !_moving) _NearbyChips(places: _nearby, onTap: _useNearby),
               const SizedBox(height: SwSpace.s3),
               SwTextField(controller: _landmark, hint: s('checkout.landmarkPlaceholder'), leadingIcon: Ic.flower2, maxLength: 120, textInputAction: TextInputAction.done),
               const SizedBox(height: SwSpace.s3),
@@ -467,6 +651,27 @@ class AccuracyRing extends StatelessWidget {
       decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.10), border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5)),
     );
   }
+}
+
+class _NearbyChips extends ConsumerWidget {
+  const _NearbyChips({required this.places, required this.onTap});
+  final List<Json> places;
+  final void Function(Json) onTap;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+        key: const ValueKey('nearby-chips'),
+        padding: const EdgeInsets.only(top: SwSpace.s3),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            Text(ref.s('checkout.nearby'), style: context.type.caption.copyWith(color: context.sw.muted)),
+            for (final p in places) ...[
+              const SizedBox(width: SwSpace.s2),
+              ChoiceChipSw(label: p.str('primary'), leading: const Icon(Ic.flower2, size: 14), selected: false, onTap: () => onTap(p)),
+            ],
+          ]),
+        ),
+      );
 }
 
 /// A small Street View frame of the pin's street, facing the pin (Google attribution shown with it).

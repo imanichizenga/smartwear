@@ -99,7 +99,49 @@ def place_details(place_id: str, *, session_token: str | None, language: str = "
     p = _by_id(place_id)
     if p is None:
         raise ApiError.not_found("Place")
-    return {"placeId": p["id"], "name": p["name"], "address": f"{p['name']}, {p['area']}", "lat": p["lat"], "lng": p["lng"], "plusCode": plus_code(p["lat"], p["lng"]), "area": p["area"]}
+    d = 0.0012  # ~130 m
+    return {
+        "placeId": p["id"], "name": p["name"], "address": f"{p['name']}, {p['area']}", "lat": p["lat"], "lng": p["lng"], "plusCode": plus_code(p["lat"], p["lng"]), "area": p["area"],
+        "types": ["point_of_interest", "simulation"], "primaryType": None,
+        "viewport": {"low": {"lat": p["lat"] - d, "lng": p["lng"] - d}, "high": {"lat": p["lat"] + d, "lng": p["lng"] + d}},
+        "entrances": [], "photo": None, "googleMapsUri": None, **_descriptor(p["lat"], p["lng"], language),
+    }
+
+
+def _sim_hit(p: dict[str, Any], lat: float | None, lng: float | None) -> dict[str, Any]:
+    return {
+        "placeId": p["id"], "primary": p["name"], "secondary": f"{p['area']}, Dar es Salaam", "location": {"lat": p["lat"], "lng": p["lng"]},
+        "types": ["point_of_interest", "simulation"], "primaryType": None, "googleMapsUri": None,
+        "distanceMeters": round(haversine_m((lat, lng), (p["lat"], p["lng"]))) if lat is not None and lng is not None else None,
+    }
+
+
+_FILLER = {"opposite", "near", "next", "to", "behind", "the", "at", "from", "karibu", "na", "ya", "mbele", "nyuma", "ng", "ambo", "barabara", "kutoka", "station"}
+
+
+def text_search(text: str, *, lat: float | None, lng: float | None, language: str = "en", limit: int = 8) -> list[dict[str, Any]]:
+    """Landmark phrases: drop the filler ("opposite", "karibu na"), then every remaining word must match a place's
+    name or area (prefix or fuzzy); nearer first."""
+    words = [w for w in _norm(text[:160]).split() if w not in _FILLER and len(w) >= 2]
+    if not words:
+        return []
+    hits = []
+    for p in places():
+        hay = p["words"] + _norm(p["area"]).split()
+        if all(any(h.startswith(w) or (len(w) >= 4 and difflib.SequenceMatcher(None, w, h[: len(w) + 1]).ratio() >= 0.75) for h in hay) for w in words):
+            d = haversine_m((lat, lng), (p["lat"], p["lng"])) if lat is not None and lng is not None else 0
+            hits.append((d, p))
+    hits.sort(key=lambda h: (h[0], h[1]["name"]))
+    return [_sim_hit(p, lat, lng) for _d, p in hits[: max(1, min(limit, 20))]]
+
+
+def nearby(lat: float, lng: float, *, radius: int = 150, language: str = "en", limit: int = 5) -> list[dict[str, Any]]:
+    near = sorted((haversine_m((lat, lng), (p["lat"], p["lng"])), p["name"], p) for p in places())
+    return [_sim_hit(p, lat, lng) for d, _n, p in near if d <= radius][: max(1, min(limit, 20))]
+
+
+def place_photo(name: str, *, max_px: int = 400) -> tuple[bytes, str] | None:
+    return None
 
 
 def nearest(lat: float, lng: float) -> tuple[dict[str, Any], float]:

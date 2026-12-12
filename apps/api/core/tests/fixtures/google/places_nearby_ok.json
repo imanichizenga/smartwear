@@ -1,0 +1,14 @@
+{
+ "places": [
+  {
+   "id": "ChIJshoppersPlazaEXAMPLE",
+   "types": ["shopping_mall", "point_of_interest", "establishment"],
+   "formattedAddress": "Old Bagamoyo Rd, Dar es Salaam, Tanzania",
+   "shortFormattedAddress": "Old Bagamoyo Rd, Mikocheni",
+   "location": {"latitude": -6.7703, "longitude": 39.2423},
+   "googleMapsUri": "https://maps.google.com/?cid=222",
+   "displayName": {"text": "Shoppers Plaza", "languageCode": "en"},
+   "primaryType": "shopping_mall"
+  }
+ ]
+}

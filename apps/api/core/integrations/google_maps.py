@@ -148,18 +148,23 @@ def autocomplete(text: str, *, session_token: str, lat: float | None, lng: float
     return out
 
 
+DETAILS_FIELDS = ",".join([
+    "id", "displayName", "formattedAddress", "shortFormattedAddress", "location", "viewport", "plusCode", "addressComponents", "types",
+    "primaryType", "addressDescriptor", "photos", "entrances", "googleMapsUri",
+])
+
+
 def place_details(place_id: str, *, session_token: str | None, language: str = "en") -> dict[str, Any]:
+    """Place Details (New). With the session token it closes the Autocomplete session (one billed session).
+    Not cached: the Places terms allow storing place IDs only (and coordinates ≤ 30 days), never names or
+    addresses. Entrances (public places only) give the rider a door instead of the building's centre."""
     _require()
     cfg = _cfg()
-    key = f"sw:maps:place:{place_id}:{language}"
-    hit = _cache_get(key)
-    if hit:
-        return hit
-    params = {"languageCode": language}
+    params = {"languageCode": language, "regionCode": cfg.regionCode}
     if session_token:
         params["sessionToken"] = session_token
     try:
-        r = httpx.get(f"{PLACES}/places/{place_id}", params=params, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress,shortFormattedAddress,location,plusCode,addressComponents"})
+        r = httpx.get(f"{PLACES}/places/{place_id}", params=params, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": DETAILS_FIELDS})
     except httpx.HTTPError as e:
         raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
     d = _json(r)
@@ -167,13 +172,106 @@ def place_details(place_id: str, *, session_token: str | None, language: str = "
         st, msg, reason = _rpc_error(r, d)
         logger.warning("place details %s: %s", st, msg)
         raise ApiError.upstream("Google Places", explain("places", status=st, message=msg, reason=reason))
-    loc = d.get("location") or {}
-    out = {
+    return _place_out(d, place_id, language)
+
+
+def _latlng(v: dict | None) -> dict[str, float] | None:
+    v = v or {}
+    return {"lat": v["latitude"], "lng": v["longitude"]} if "latitude" in v and "longitude" in v else None
+
+
+def _place_out(d: dict, place_id: str = "", language: str = "en") -> dict[str, Any]:
+    loc = _latlng(d.get("location")) or {}
+    vp = d.get("viewport") or {}
+    entrances = [
+        {**e, "preferred": "PREFERRED" in (x.get("tags") or [])}
+        for x in d.get("entrances") or []
+        if (e := _latlng(x.get("location")))
+    ]
+    entrances.sort(key=lambda e: not e["preferred"])
+    photo = next(({"name": ph["name"], "width": ph.get("widthPx"), "height": ph.get("heightPx"),
+                   "attributions": [{"name": a.get("displayName", ""), "uri": a.get("uri")} for a in ph.get("authorAttributions") or []]}
+                  for ph in d.get("photos") or [] if ph.get("name")), None)
+    desc = address_descriptor(d.get("addressDescriptor"), language) if d.get("addressDescriptor") else {"landmarks": [], "areas": [], "landmarkHint": None}
+    return {
         "placeId": d.get("id", place_id), "name": (d.get("displayName") or {}).get("text", ""), "address": d.get("shortFormattedAddress") or d.get("formattedAddress", ""),
-        "lat": loc.get("latitude"), "lng": loc.get("longitude"), "plusCode": (d.get("plusCode") or {}).get("globalCode", ""), "area": _area(d.get("addressComponents") or [], new_api=True),
+        "lat": loc.get("lat"), "lng": loc.get("lng"), "plusCode": (d.get("plusCode") or {}).get("globalCode", ""), "area": _area(d.get("addressComponents") or [], new_api=True),
+        "types": (d.get("types") or [])[:5], "primaryType": d.get("primaryType"),
+        "viewport": {"low": _latlng(vp.get("low")), "high": _latlng(vp.get("high"))} if vp else None,
+        "entrances": entrances[:5], "photo": photo, "googleMapsUri": d.get("googleMapsUri"), **desc,
     }
-    _cache_set(key, out, 86400 * 7)
-    return out
+
+
+SEARCH_FIELDS = ",".join(f"places.{f}" for f in ("id", "displayName", "formattedAddress", "shortFormattedAddress", "location", "types", "primaryType", "googleMapsUri"))
+
+
+def _places_post(path: str, body: dict, fields: str, what: str) -> dict:
+    cfg = _cfg()
+    try:
+        r = httpx.post(f"{PLACES}/{path}", json=body, timeout=6, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": fields})
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
+    d = _json(r)
+    if not r.is_success:
+        st, msg, reason = _rpc_error(r, d)
+        logger.warning("places %s %s: %s", what, st, msg)
+        raise ApiError.upstream("Google Places", explain("places", status=st, message=msg, reason=reason))
+    return d
+
+
+def _hit(p: dict, lat: float | None, lng: float | None) -> dict[str, Any] | None:
+    loc = _latlng(p.get("location"))
+    if not loc:
+        return None
+    return {
+        "placeId": p.get("id", ""), "primary": (p.get("displayName") or {}).get("text", ""), "secondary": p.get("shortFormattedAddress") or p.get("formattedAddress", ""),
+        "location": loc, "types": (p.get("types") or [])[:3], "primaryType": p.get("primaryType"), "googleMapsUri": p.get("googleMapsUri"),
+        "distanceMeters": round(haversine_m((lat, lng), (loc["lat"], loc["lng"]))) if lat is not None and lng is not None else None,
+    }
+
+
+def text_search(text: str, *, lat: float | None, lng: float | None, language: str = "en", limit: int = 8) -> list[dict[str, Any]]:
+    """Text Search (New) for free text and landmark phrases ("opposite Total station Mikocheni"), biased to the
+    shopper. Results carry their location, so picking one needs no Place Details call."""
+    _require()
+    cfg = _cfg()
+    text = text.strip()[:160]
+    if len(text) < 2:
+        return []
+    body: dict[str, Any] = {"textQuery": text, "languageCode": language or cfg.language, "regionCode": cfg.regionCode, "pageSize": max(1, min(limit, 20))}
+    if lat is not None and lng is not None:
+        body["locationBias"] = {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": float(min(cfg.autocompleteRadiusMeters, 50000))}}
+    d = _places_post("places:searchText", body, SEARCH_FIELDS, "text search")
+    return [h for p in d.get("places") or [] if (h := _hit(p, lat, lng))]
+
+
+def nearby(lat: float, lng: float, *, radius: int = 150, language: str = "en", limit: int = 5) -> list[dict[str, Any]]:
+    """Nearby Search (New), nearest first: "You're near Shoppers Plaza" around a dropped pin."""
+    _require()
+    body = {
+        "locationRestriction": {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": float(max(1, min(radius, 1000)))}},
+        "rankPreference": "DISTANCE", "maxResultCount": max(1, min(limit, 20)), "languageCode": language or _cfg().language,
+        "excludedPrimaryTypes": ["route", "street_address", "premise", "subpremise"],
+    }
+    d = _places_post("places:searchNearby", body, SEARCH_FIELDS, "nearby")
+    return [h for p in d.get("places") or [] if (h := _hit(p, lat, lng))]
+
+
+def place_photo(name: str, *, max_px: int = 400) -> tuple[bytes, str] | None:
+    """The photo bytes for our signed proxy. Photo names expire and may not be cached: they only live inside a
+    short-lived signed link. None when the name has expired (400) or the photo is gone (404)."""
+    _require()
+    if not re.fullmatch(r"places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+", name):
+        return None
+    try:
+        r = httpx.get(f"{PLACES}/{name}/media", params={"maxWidthPx": max(1, min(max_px, 1600)), "key": _cfg().serverApiKey}, timeout=8, follow_redirects=True)
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Places", explain("places", status="NETWORK")) from e
+    if r.status_code in (400, 404):
+        return None
+    if not r.is_success:
+        raise ApiError.upstream("Google Places", explain("places", status=r.status_code, message=r.text[:200]))
+    return r.content, r.headers.get("content-type", "image/jpeg")
 
 
 def _area(components: list[dict], new_api: bool = False) -> str:
@@ -185,13 +283,10 @@ def _area(components: list[dict], new_api: bool = False) -> str:
 
 
 def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, Any]:
-    """Readable label for a dropped pin. Cached on a ~11m grid."""
+    """Readable label for a dropped pin. Not cached: the Geocoding terms allow keeping place IDs (and coordinates
+    for ≤ 30 days) only, never the address text; the apps ask once per settled pin."""
     _require()
     descriptors = _cfg().addressDescriptors
-    key = f"sw:maps:rev2:{round(lat, 4)}:{round(lng, 4)}:{language}:{int(descriptors)}"
-    hit = _cache_get(key)
-    if hit:
-        return hit
     params = {"latlng": f"{lat},{lng}", "key": _cfg().serverApiKey, "language": language, "result_type": "street_address|premise|point_of_interest|route|sublocality|neighborhood"}
     if descriptors:
         params["extra_computations"] = "ADDRESS_DESCRIPTORS"
@@ -217,7 +312,6 @@ def reverse_geocode(lat: float, lng: float, language: str = "en") -> dict[str, A
         label = ", ".join(p for p in parts[:2] if p and not p.isdigit())
     out = {"lat": lat, "lng": lng, "address": label or (d.get("plus_code") or {}).get("compound_code", "Dropped pin"), "area": area, "plusCode": (d.get("plus_code") or {}).get("global_code", ""), "placeId": best.get("place_id", "")}
     out.update(address_descriptor(d.get("address_descriptor"), language))
-    _cache_set(key, out, 86400 * 30)
     return out
 
 
@@ -228,6 +322,15 @@ _RELATION = {
 }
 
 
+def _snake(v: Any) -> Any:
+    """Places API (New) returns camelCase (`displayName`, `spatialRelationship`); Geocoding returns snake_case."""
+    if isinstance(v, list):
+        return [_snake(x) for x in v]
+    if isinstance(v, dict):
+        return {re.sub(r"(?<!^)([A-Z])", r"_\1", k).lower(): _snake(x) for k, x in v.items()}
+    return v
+
+
 def landmark_hint(name: str, relation: str, language: str) -> str:
     phrases = _RELATION.get(language, _RELATION["en"])
     return phrases.get(relation, phrases["NEAR"]).format(x=name)
@@ -236,7 +339,7 @@ def landmark_hint(name: str, relation: str, language: str) -> str:
 def address_descriptor(desc: dict | None, language: str) -> dict[str, Any]:
     """Landmarks (≤5) and areas (≤3) around a point, plus one ready-made hint for the landmark note. Empty in
     sparse areas and outside Google's coverage; callers treat every field as optional."""
-    desc = desc or {}
+    desc = _snake(desc or {})
     landmarks = [
         {"placeId": lm.get("place_id", ""), "name": (lm.get("display_name") or {}).get("text", ""), "relation": lm.get("spatial_relationship") or "NEAR",
          "distanceMeters": round(lm["straight_line_distance_meters"]) if lm.get("straight_line_distance_meters") is not None else None,
@@ -411,12 +514,9 @@ def bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def streetview_metadata(lat: float, lng: float, *, radius: int = 50) -> dict[str, Any]:
     """Is there outdoor Street View imagery within `radius` m of the pin? Metadata requests are free. The camera
-    heading points from the panorama to the pin, so the thumbnail shows the place, not the road. Cached a day."""
+    heading points from the panorama to the pin, so the thumbnail shows the place, not the road. Not cached
+    (Google Maps content; metadata requests are free)."""
     _require()
-    key = f"sw:maps:sv:{round(lat, 4)}:{round(lng, 4)}:{radius}"
-    hit = _cache_get(key)
-    if hit:
-        return hit
     try:
         r = _static_get("/metadata", {"location": f"{lat},{lng}", "radius": radius, "source": "outdoor"})
         d = r.json()
@@ -433,7 +533,6 @@ def streetview_metadata(lat: float, lng: float, *, radius: int = 50) -> dict[str
     else:
         logger.warning("streetview metadata %s: %s", st, d.get("error_message"))
         raise ApiError.upstream("Google Street View", explain("streetview", status=st, message=d.get("error_message", "")))
-    _cache_set(key, out, 86400)
     return out
 
 

@@ -37,6 +37,7 @@ from .models import (
 from .services import cart as cart_svc
 from .services import checkout as checkout_svc
 from .services import payments as pay_svc
+from .services import place_search
 from .services.orders import order_out, order_queryset, transition
 
 
@@ -309,12 +310,122 @@ class PlaceAutocompleteView(APIView):
         return Response({"session": token, "items": items})
 
 
+def _search_user(request):
+    return request.user.user if getattr(request.user, "kind", None) == "customer" else None
+
+
+def _opt_point(q) -> tuple[float | None, float | None]:
+    try:
+        lat = float(q["lat"]) if q.get("lat") not in (None, "") else None
+        lng = float(q["lng"]) if q.get("lng") not in (None, "") else None
+    except ValueError:
+        return None, None
+    return (lat, lng) if lat is not None and lng is not None and -90 <= lat <= 90 and -180 <= lng <= 180 else (None, None)
+
+
+class MapsSearchView(APIView):
+    """Maps §3: the merged, ranked delivery-address search (commerce/services/place_search.py). One session token
+    per search session; Place Details with the same token closes it."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        _maps_rate(request)
+        q = request.query_params
+        token = (q.get("session") or "")[:64] or str(uuid.uuid4())
+        lat, lng = _opt_point(q)
+        items = place_search.search(q.get("q") or "", user=_search_user(request), lat=lat, lng=lng, session=token, language=locale_of(request))
+        return Response({"session": token, "items": items, "attribution": _attribution(items)})
+
+
+def _attribution(items: list[dict]) -> str | None:
+    """Places results shown outside a Google map must say where they come from ("Google Maps", untranslated)."""
+    return "Google Maps" if not maps.is_simulation() and any(i.get("kind") in ("place", "query") or i.get("googleMapsUri") is not None for i in items) else None
+
+
+class MapsTextSearchView(APIView):
+    """Text Search (New): free text and landmark phrases, resolved when the shopper taps the query row."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        _maps_rate(request)
+        q = request.query_params
+        lat, lng = _opt_point(q)
+        items = [{"kind": "result", **i} for i in maps.get().text_search(q.get("q") or "", lat=lat, lng=lng, language=locale_of(request))]
+        return Response({"items": items, "attribution": _attribution(items)})
+
+
+class MapsNearbyView(APIView):
+    """Nearby Search (New): "You're near …" landmarks around a dropped pin (≤ 150 m, nearest first)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        _maps_rate(request)
+        lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
+        provider = maps.get()
+        if not provider.configured():
+            return Response({"items": []})
+        try:
+            items = provider.nearby(lat, lng, language=locale_of(request))
+        except ApiError:
+            items = []  # a hint, never a blocker
+        return Response({"items": items, "attribution": _attribution(items)})
+
+
+def _signed(kind: str, *parts: object) -> str:
+    import hashlib
+    import hmac
+
+    from django.conf import settings as dj
+
+    return hmac.new(dj.SECRET_KEY.encode(), "|".join([kind, *map(str, parts)]).encode(), hashlib.sha256).hexdigest()[:32]
+
+
 class PlaceDetailsView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, place_id: str):
         _maps_rate(request)
-        return Response(maps.get().place_details(place_id, session_token=request.query_params.get("session"), language=locale_of(request)))
+        d = maps.get().place_details(place_id, session_token=request.query_params.get("session"), language=locale_of(request))
+        photo = d.get("photo")
+        if photo:
+            # Photo names expire and may not be cached: they live only inside this one-hour signed link.
+            import time
+            from urllib.parse import urlencode
+
+            exp = int(time.time()) + 3600
+            q = urlencode({"name": photo["name"], "exp": exp, "t": _signed("photo", photo["name"], exp)})
+            d = {**d, "photo": {"url": request.build_absolute_uri(f"/v1/maps/photo?{q}"), "width": photo.get("width"), "height": photo.get("height"), "attributions": photo.get("attributions", [])}}
+        return Response({**d, "attribution": "Google Maps" if not maps.is_simulation() else None})
+
+
+class PlacePhotoView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        import hmac
+        import time
+
+        from django.http import HttpResponse
+
+        q = request.query_params
+        try:
+            name, exp = q["name"], int(q["exp"])
+        except (KeyError, ValueError) as e:
+            raise ApiError.bad_request("Invalid image link") from e
+        if exp < time.time() or not hmac.compare_digest(q.get("t", ""), _signed("photo", name, exp)):
+            raise ApiError.not_found("Image")
+        ratelimit.enforce("placephoto", client_ip(request) or "", 120, 600, "Too many images — try again in a moment")
+        img = maps.get().place_photo(name, max_px=480)
+        if img is None:
+            raise ApiError.not_found("Image")
+        body, ctype = img
+        resp = HttpResponse(body, content_type=ctype)
+        resp["Cache-Control"] = "private, max-age=3600"
+        return resp
 
 
 class ReverseGeocodeView(APIView):
@@ -370,12 +481,7 @@ class GeolocateView(APIView):
 
 
 def _sv_token(pano: str, heading: int, w: int, h: int, exp: int) -> str:
-    import hashlib
-    import hmac
-
-    from django.conf import settings as dj
-
-    return hmac.new(dj.SECRET_KEY.encode(), f"sv|{pano}|{heading}|{w}|{h}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+    return _signed("sv", pano, heading, w, h, exp)
 
 
 class StreetViewView(APIView):

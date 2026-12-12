@@ -146,7 +146,7 @@ def test_url_signing_matches_googles_documented_example():
 
 
 @respx.mock
-def test_streetview_metadata_points_the_camera_at_the_pin_and_is_cached(google):
+def test_streetview_metadata_points_the_camera_at_the_pin(google):
     route = respx.get(f"{google_maps.STREETVIEW}/metadata").mock(return_value=httpx.Response(200, json=fx("streetview_metadata_ok.json")))
     out = google_maps.streetview_metadata(-6.7699, 39.2420)
     assert out["available"] is True and out["panoId"] == "CAoSLEFGMVFpcE5TaGNmEXAMPLE" and out["date"] == "2024-03"
@@ -154,7 +154,7 @@ def test_streetview_metadata_points_the_camera_at_the_pin_and_is_cached(google):
     params = route.calls[0].request.url.params
     assert params["source"] == "outdoor" and params["radius"] == "50" and "signature" not in params
     google_maps.streetview_metadata(-6.7699, 39.2420)
-    assert route.call_count == 1
+    assert route.call_count == 2, "not cached: Google Maps content (metadata calls are free)"
 
 
 @respx.mock

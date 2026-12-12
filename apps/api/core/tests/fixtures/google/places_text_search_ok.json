@@ -1,0 +1,18 @@
+{
+ "places": [
+  {
+   "id": "ChIJtotalMikocheniEXAMPLE",
+   "types": ["gas_station", "point_of_interest", "establishment"],
+   "formattedAddress": "Old Bagamoyo Rd, Dar es Salaam, Tanzania",
+   "shortFormattedAddress": "Old Bagamoyo Rd, Dar es Salaam",
+   "location": {"latitude": -6.7612, "longitude": 39.2468},
+   "googleMapsUri": "https://maps.google.com/?cid=1234567890",
+   "displayName": {"text": "TotalEnergies Mikocheni", "languageCode": "en"},
+   "primaryType": "gas_station"
+  },
+  {
+   "id": "ChIJnoLocationEXAMPLE",
+   "displayName": {"text": "A place Google returned without a location", "languageCode": "en"}
+  }
+ ]
+}

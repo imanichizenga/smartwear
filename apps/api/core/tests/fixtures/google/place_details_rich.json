@@ -1,0 +1,124 @@
+{
+ "id": "ChIJmlimaniRICHEXAMPLE",
+ "formattedAddress": "Sam Nujoma Rd, Dar es Salaam, Tanzania",
+ "shortFormattedAddress": "Sam Nujoma Rd, Dar es Salaam",
+ "location": {
+  "latitude": -6.7724,
+  "longitude": 39.2234
+ },
+ "plusCode": {
+  "globalCode": "6G5X66HF+29",
+  "compoundCode": "66HF+29 Dar es Salaam, Tanzania"
+ },
+ "displayName": {
+  "text": "Mlimani City",
+  "languageCode": "en"
+ },
+ "addressComponents": [
+  {
+   "longText": "Sam Nujoma Road",
+   "shortText": "Sam Nujoma Rd",
+   "types": [
+    "route"
+   ],
+   "languageCode": "en"
+  },
+  {
+   "longText": "Mlimani",
+   "shortText": "Mlimani",
+   "types": [
+    "sublocality_level_1",
+    "sublocality",
+    "political"
+   ],
+   "languageCode": "en"
+  },
+  {
+   "longText": "Dar es Salaam",
+   "shortText": "Dar es Salaam",
+   "types": [
+    "locality",
+    "political"
+   ],
+   "languageCode": "en"
+  }
+ ],
+ "types": [
+  "shopping_mall",
+  "point_of_interest",
+  "establishment"
+ ],
+ "primaryType": "shopping_mall",
+ "viewport": {
+  "low": {
+   "latitude": -6.7745,
+   "longitude": 39.221
+  },
+  "high": {
+   "latitude": -6.7703,
+   "longitude": 39.2258
+  }
+ },
+ "googleMapsUri": "https://maps.google.com/?cid=333",
+ "photos": [
+  {
+   "name": "places/ChIJmlimaniRICHEXAMPLE/photos/AelY_CtEXAMPLEphoto",
+   "widthPx": 4032,
+   "heightPx": 3024,
+   "authorAttributions": [
+    {
+     "displayName": "A. Contributor",
+     "uri": "https://maps.google.com/maps/contrib/1",
+     "photoUri": "//lh3.googleusercontent.com/a/x"
+    }
+   ]
+  }
+ ],
+ "entrances": [
+  {
+   "location": {
+    "latitude": -6.7728,
+    "longitude": 39.223
+   },
+   "tags": []
+  },
+  {
+   "location": {
+    "latitude": -6.772,
+    "longitude": 39.224
+   },
+   "tags": [
+    "PREFERRED"
+   ]
+  }
+ ],
+ "addressDescriptor": {
+  "landmarks": [
+   {
+    "name": "places/ChIJlandmarkEXAMPLE",
+    "placeId": "ChIJlandmarkEXAMPLE",
+    "displayName": {
+     "text": "University of Dar es Salaam",
+     "languageCode": "en"
+    },
+    "types": [
+     "university"
+    ],
+    "spatialRelationship": "ACROSS_THE_ROAD",
+    "straightLineDistanceMeters": 180.4,
+    "travelDistanceMeters": 320
+   }
+  ],
+  "areas": [
+   {
+    "name": "places/ChIJareaEXAMPLE",
+    "placeId": "ChIJareaEXAMPLE",
+    "displayName": {
+     "text": "Mlimani",
+     "languageCode": "en"
+    },
+    "containment": "WITHIN"
+   }
+  ]
+ }
+}

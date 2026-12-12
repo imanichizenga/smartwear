@@ -293,6 +293,14 @@ final shots = <Shot>[
   Shot('maps2-390-10-2-pin-hints-sw', '/checkout', locale: 'sw', fix: _roughFix, overrides: {'/maps/reverse': () => _reverseWith(hint: "Ng'ambo ya barabara kutoka Shoppers Plaza"), '/maps/streetview': () => _streetView}),
   const Shot('maps2-390-10-3-precise-ask', '/checkout', approximate: true),
   Shot('maps2-390-10-4-handover', '/checkout', overrides: {'/maps/reverse': () => _reverseWith(confirm: 'auto', nearSaved: _homeWithHandover)}),
+  // Maps §3: the merged search (saved → where the rider met you → recent → Google → "Search for …"), a long-press
+  // preview with the place's photo, Text Search results for a landmark phrase, and "You're near …" on the pin sheet.
+  Shot('maps3-390-10-1-search', '/checkout', overrides: _searchApi, after: (t) => _typePlace(t, 'mikocheni')),
+  Shot('maps3-390-10-2-search-sw', '/checkout', locale: 'sw', overrides: _searchApi, after: (t) => _typePlace(t, 'mikocheni')),
+  Shot('maps3-390-10-3-preview', '/checkout', overrides: _searchApi, after: _previewPlace),
+  Shot('maps3-390-10-4-textsearch', '/checkout', overrides: _searchApi, after: _textSearchPlace),
+  Shot('maps3-390-10-5-pin-nearby', '/checkout', fix: _roughFix, overrides: {..._searchApi, '/maps/reverse': () => _reverseWith(hint: 'Across the road from Shoppers Plaza')}),
+  Shot('maps3-360-13-6-search-small', '/checkout', width: 360, height: 780, textScale: 1.3, overrides: _searchApi, after: (t) => _typePlace(t, 'mikocheni')),
   const Shot('85-orders', '/orders'),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
@@ -382,8 +390,62 @@ Json _outOfRange() {
   return q;
 }
 
+final Map<String, Object Function()> _searchApi = {
+  '/maps/search': () => {
+        'session': 's',
+        'attribution': 'Google Maps',
+        'items': [
+          {'kind': 'saved', 'id': 's1', 'placeKind': 'home', 'primary': 'Home', 'secondary': 'Mikocheni A, Plot 12, blue gate', 'location': {'lat': -6.7700, 'lng': 39.2400}, 'area': 'Mikocheni'},
+          {'kind': 'handover', 'id': 's1', 'placeKind': 'home', 'primary': 'Home', 'secondary': 'Mikocheni A, Plot 12, blue gate', 'location': {'lat': -6.7701, 'lng': 39.2402}},
+          {'kind': 'recent', 'id': 'r1', 'placeKind': 'recent', 'primary': 'Rose Garden Rd', 'secondary': 'Mikocheni B', 'location': {'lat': -6.7600, 'lng': 39.2500}},
+          {'kind': 'place', 'placeId': 'ChIJmikocheniB', 'primary': 'Mikocheni B', 'secondary': 'Kinondoni, Dar es Salaam', 'matches': [{'start': 0, 'end': 9}], 'distanceMeters': 900},
+          {'kind': 'place', 'placeId': 'ChIJmlimani', 'primary': 'Mlimani City', 'secondary': 'Sam Nujoma Rd, Dar es Salaam', 'matches': <Object>[], 'distanceMeters': 3400},
+          {'kind': 'query', 'primary': 'mikocheni', 'secondary': ''},
+        ],
+      },
+  '/maps/textsearch': () => {
+        'attribution': 'Google Maps',
+        'items': [
+          {'kind': 'result', 'placeId': 'ChIJtotal', 'primary': 'TotalEnergies Mikocheni', 'secondary': 'Old Bagamoyo Rd, Dar es Salaam', 'location': {'lat': -6.7612, 'lng': 39.2468}, 'distanceMeters': 1100},
+          {'kind': 'result', 'placeId': 'ChIJshoppers', 'primary': 'Shoppers Plaza', 'secondary': 'Old Bagamoyo Rd, Mikocheni', 'location': {'lat': -6.7703, 'lng': 39.2423}, 'distanceMeters': 1400},
+        ],
+      },
+  '/maps/places/ChIJmlimani': () => {
+        'placeId': 'ChIJmlimani', 'name': 'Mlimani City', 'address': 'Sam Nujoma Rd, Mlimani, Dar es Salaam', 'lat': -6.7724, 'lng': 39.2234, 'area': 'Mlimani',
+        'entrances': [{'lat': -6.7720, 'lng': 39.2240, 'preferred': true}],
+        'photo': {'url': 'https://api.test/v1/maps/photo?name=x', 'attributions': [{'name': 'A. Contributor'}]},
+      },
+  '/maps/nearby': () => {
+        'attribution': 'Google Maps',
+        'items': [
+          {'placeId': 'ChIJshoppers', 'primary': 'Shoppers Plaza', 'location': {'lat': -6.7703, 'lng': 39.2423}, 'distanceMeters': 40},
+          {'placeId': 'ChIJtotal', 'primary': 'TotalEnergies', 'location': {'lat': -6.7708, 'lng': 39.2410}, 'distanceMeters': 95},
+        ],
+      },
+};
+
+Future<void> _typePlace(WidgetTester t, String text) async {
+  await _openPlaces(t);
+  await _settle(t);
+  await t.enterText(find.byType(TextField).last, text);
+  await _settle(t);
+}
+
+Future<void> _previewPlace(WidgetTester t) async {
+  await _typePlace(t, 'mlimani');
+  await t.longPress(find.descendant(of: find.byType(ListView).last, matching: find.textContaining('Mlimani City', findRichText: true)).first, warnIfMissed: false);
+  await _settle(t);
+}
+
+Future<void> _textSearchPlace(WidgetTester t) async {
+  await _typePlace(t, 'opposite Total Mikocheni');
+  final row = find.byKey(const ValueKey('query-row'));
+  if (row.evaluate().isNotEmpty) await t.tap(row, warnIfMissed: false);
+  await _settle(t);
+}
+
 Future<void> _openPlaces(WidgetTester t) async {
-  final f = find.bySemanticsLabel(RegExp('Deliver to|Change delivery', caseSensitive: false));
+  final f = find.bySemanticsLabel(RegExp('Deliver to|Change delivery|Peleka', caseSensitive: false));
   if (f.evaluate().isNotEmpty) await t.tap(f.first, warnIfMissed: false);
 }
 
