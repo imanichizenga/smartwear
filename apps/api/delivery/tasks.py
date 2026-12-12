@@ -33,6 +33,24 @@ def dispatch_waiting_jobs() -> int:
 
 
 @shared_task
+def replan_rider(rider_id: str) -> dict:
+    """Maps §4: re-optimise a rider's stops after their set of jobs changed (delivery/services/batching.py)."""
+    from .models import Rider
+    from .services.batching import replan
+
+    r = Rider.objects.filter(id=rider_id).first()
+    return replan(r) if r else {}
+
+
+@shared_task
+def snap_trip(job_id: str) -> dict:
+    """Maps §4: snap a finished trip's pings to roads — clean replays and the distance actually travelled."""
+    from .services.trips import snap_job
+
+    return snap_job(job_id)
+
+
+@shared_task
 def dispatch_watchdog() -> dict:
     from .services.dispatch import watchdog
 

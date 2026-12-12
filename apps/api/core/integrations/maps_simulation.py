@@ -270,9 +270,107 @@ def _road_like(a: tuple[float, float], b: tuple[float, float]) -> list[tuple[flo
     return out
 
 
-def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str | None = None, cache: bool = True) -> dict[str, Any]:
+def _sim_traffic(pts: list[tuple[float, float]], seed: int) -> list[dict[str, Any]]:
+    """Deterministic traffic for a simulated route: NORMAL, with a SLOW stretch on routes over ~1 km and a short
+    TRAFFIC_JAM inside it over ~3 km — enough to show the colouring end to end."""
+    n = len(pts) - 1
+    if n < 4:
+        return [{"from": 0, "to": n, "speed": "NORMAL"}] if n > 0 else []
+    length = sum(haversine_m(pts[k - 1], pts[k]) for k in range(1, len(pts)))
+    if length < 1000:
+        return [{"from": 0, "to": n, "speed": "NORMAL"}]
+    a = max(1, int(n * (0.25 + (seed % 10) / 100)))
+    b = min(n - 1, a + max(2, int(n * 0.25)))
+    out = [{"from": 0, "to": a, "speed": "NORMAL"}]
+    if length >= 3000:
+        j0, j1 = a + (b - a) // 3, a + 2 * (b - a) // 3
+        out += [{"from": a, "to": j0, "speed": "SLOW"}, {"from": j0, "to": j1, "speed": "TRAFFIC_JAM"}, {"from": j1, "to": b, "speed": "SLOW"}]
+    else:
+        out.append({"from": a, "to": b, "speed": "SLOW"})
+    out.append({"from": b, "to": n, "speed": "NORMAL"})
+    return [iv for iv in out if iv["to"] > iv["from"]]
+
+
+_TURN = [(-150, "TURN_SHARP_LEFT"), (-60, "TURN_LEFT"), (-20, "TURN_SLIGHT_LEFT"), (20, "STRAIGHT"), (60, "TURN_SLIGHT_RIGHT"), (150, "TURN_RIGHT"), (181, "TURN_SHARP_RIGHT")]
+_TURN_TEXT = {"TURN_SHARP_LEFT": "Turn sharp left", "TURN_LEFT": "Turn left", "TURN_SLIGHT_LEFT": "Slight left", "STRAIGHT": "Continue straight",
+              "TURN_SLIGHT_RIGHT": "Slight right", "TURN_RIGHT": "Turn right", "TURN_SHARP_RIGHT": "Turn sharp right"}
+
+
+def _sim_steps(pts: list[tuple[float, float]], speed: float) -> list[dict[str, Any]]:
+    """Steps every ~quarter of the route, named by the bearing change — the same shape as Google's legs.steps."""
+    from .google_maps import bearing_deg
+
+    n = len(pts) - 1
+    if n < 1:
+        return []
+    cuts = sorted({0, *(max(1, n * k // 4) for k in (1, 2, 3))} - {n})
+    steps = []
+    for k, c in enumerate(cuts):
+        nxt = cuts[k + 1] if k + 1 < len(cuts) else n
+        dist = int(sum(haversine_m(pts[i - 1], pts[i]) for i in range(c + 1, nxt + 1)))
+        if k == 0:
+            man, text = "DEPART", "Head out"
+        else:
+            delta = (bearing_deg(pts[c], pts[min(n, c + 1)]) - bearing_deg(pts[max(0, c - 1)], pts[c]) + 540) % 360 - 180
+            man = next(m for lim, m in _TURN if delta < lim)
+            text = _TURN_TEXT[man]
+        steps.append({"instruction": text, "maneuver": man, "distanceMeters": dist, "durationSeconds": int(dist / speed), "location": {"lat": pts[c][0], "lng": pts[c][1]}})
+    return steps
+
+
+def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str | None = None, cache: bool = True, purpose: str = "eta") -> dict[str, Any]:
     mode = mode or settings_service.get("maps.google").routesTravelMode
     pts = _road_like(origin, dest)
     distance = haversine_m(origin, dest) * ROUTE_FACTOR
-    speed = SPEED_KMH.get(mode, SPEED_KMH["TWO_WHEELER"]) / 3.6
-    return {"distanceMeters": int(distance), "durationSeconds": max(30, int(distance / speed)) if distance > 5 else 0, "polyline": polyline.encode(pts), "source": "simulation", "mode": mode}
+    speed = SPEED_KMH.get(mode, SPEED_KMH["DRIVE"]) / 3.6
+    out: dict[str, Any] = {"distanceMeters": int(distance), "durationSeconds": max(30, int(distance / speed)) if distance > 5 else 0, "polyline": polyline.encode(pts), "source": "simulation", "mode": mode}
+    if purpose in ("tracking", "rider"):
+        seed = int(hashlib.sha1(f"{origin[0]:.4f},{origin[1]:.4f}>{dest[0]:.4f},{dest[1]:.4f}".encode(), usedforsecurity=False).hexdigest()[:6], 16)
+        out["traffic"] = _sim_traffic(pts, seed) if mode in ("DRIVE", "TWO_WHEELER") else []
+        out["delaySeconds"] = sum(int((iv["to"] - iv["from"]) / max(1, len(pts) - 1) * out["durationSeconds"] * (0.4 if iv["speed"] == "SLOW" else 1.2)) for iv in out["traffic"] if iv["speed"] != "NORMAL")
+        out["durationSeconds"] += out["delaySeconds"]
+    if purpose == "rider":
+        out["steps"] = _sim_steps(pts, speed)
+        # One alternative: the same trip bowed the other way (mirrored across the straight line), a little longer.
+        n = max(1, len(pts) - 1)
+        alt = [(2 * q[0] - p[0], 2 * q[1] - p[1]) for k, p in enumerate(pts) for q in [_lerp(origin, dest, k / n)]] if distance > 300 else []
+        out["alternatives"] = [{"polyline": polyline.encode(alt), "durationSeconds": int(out["durationSeconds"] * 1.12), "distanceMeters": int(distance * 1.08), "traffic": []}] if alt else []
+    return out
+
+
+def _lerp(a: tuple[float, float], b: tuple[float, float], t: float) -> tuple[float, float]:
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+
+def route_matrix(origins: list[tuple[float, float]], destinations: list[tuple[float, float]], *, mode: str | None = None) -> list[dict[str, Any]]:
+    mode = mode or settings_service.get("maps.google").routesTravelMode
+    speed = SPEED_KMH.get(mode, SPEED_KMH["DRIVE"]) / 3.6
+    out = []
+    for i, o in enumerate(origins):
+        for j, d in enumerate(destinations):
+            dist = haversine_m(o, d) * ROUTE_FACTOR
+            out.append({"o": i, "d": j, "durationSeconds": max(0, int(dist / speed)), "distanceMeters": int(dist), "ok": True, "source": "simulation"})
+    return out
+
+
+def snap_to_roads(points: list[tuple[float, float]], *, interpolate: bool = True) -> list[tuple[float, float]]:
+    """No road graph offline: drop GPS jitter instead (points closer than 8 m to the last kept one)."""
+    out: list[tuple[float, float]] = []
+    for p in points:
+        if not out or haversine_m(out[-1], p) >= 8:
+            out.append(p)
+    if points and out[-1] != points[-1]:
+        out.append(points[-1])
+    return out
+
+
+SIM_ROAD_GRID = 0.002  # ~220 m: simulated roads run along this grid
+
+
+def nearest_road(lat: float, lng: float) -> dict[str, Any] | None:
+    """Offline stand-in: roads on a ~220 m grid; the nearest grid line is the road."""
+    g = SIM_ROAD_GRID
+    on_lat = (round(lat / g) * g, lng)
+    on_lng = (lat, round(lng / g) * g)
+    best = min((on_lat, on_lng), key=lambda p: haversine_m((lat, lng), p))
+    return {"lat": round(best[0], 6), "lng": round(best[1], 6), "distanceMeters": round(haversine_m((lat, lng), best)), "placeId": ""}

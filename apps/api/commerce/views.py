@@ -383,6 +383,26 @@ def _signed(kind: str, *parts: object) -> str:
     return hmac.new(dj.SECRET_KEY.encode(), "|".join([kind, *map(str, parts)]).encode(), hashlib.sha256).hexdigest()[:32]
 
 
+class NearestRoadView(APIView):
+    """Maps §4 (Roads API, Nearest Roads): when a drop-off pin sits inside a block, suggest the closest road point —
+    only when it is at least `nearestRoadSuggestMeters` away (and under 250 m). Never moves the pin itself."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        _maps_rate(request)
+        lat, lng = checkout_svc._validate_point(request.query_params.get("lat"), request.query_params.get("lng"))
+        provider = maps.get()
+        cfg = settings_service.get("maps.google")
+        try:
+            road = provider.nearest_road(lat, lng) if provider.configured() else None
+        except ApiError:
+            road = None  # a hint, never a blocker
+        if not road or not (cfg.nearestRoadSuggestMeters <= road["distanceMeters"] <= 250):
+            return Response({"suggest": False})
+        return Response({"suggest": True, "location": {"lat": road["lat"], "lng": road["lng"]}, "distanceMeters": road["distanceMeters"]})
+
+
 class PlaceDetailsView(APIView):
     permission_classes = [AllowAny]
 

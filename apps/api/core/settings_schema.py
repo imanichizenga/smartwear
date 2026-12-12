@@ -85,8 +85,18 @@ class MapsGoogle(BaseModel):
     regionCode: str = Field("tz", min_length=2, max_length=2)
     language: str = "en"
     autocompleteRadiusMeters: int = Field(30000, ge=1000, le=50000)
-    routesTravelMode: Literal["TWO_WHEELER", "DRIVE", "BICYCLE", "WALK"] = "TWO_WHEELER"
+    # DRIVE: Google doesn't offer TWO_WHEELER routing in Tanzania (docs/DECISIONS.md, Maps coverage). Kept selectable
+    # for regions where it exists; an unsupported mode falls back to DRIVE per request.
+    routesTravelMode: Literal["TWO_WHEELER", "DRIVE", "BICYCLE", "WALK"] = "DRIVE"
     routeCacheSeconds: int = Field(60, ge=10, le=600)
+    # Maps §4 — Route Optimization API (multi-drop batching). It accepts OAuth only (no API keys): a service account
+    # with the Route Optimization Editor role, in the Google Cloud project below. Empty → our local optimiser.
+    routeOptimizationProjectId: str = ""
+    routeOptimizationServiceAccountJson: str = ""
+    # Roads API: snap recorded rider trips to the road (replays + travelled distance), and suggest moving a drop-off
+    # pin that sits inside a block to the nearest road when it is more than this far from one (never moved silently).
+    snapToRoads: bool = True
+    nearestRoadSuggestMeters: int = Field(30, ge=10, le=200)
     # Landmarks and areas on reverse geocoding ("Near Shoppers Plaza"), pre-filling the landmark note. Experimental
     # outside India per Google (docs/MAPS.md); empty results are normal in sparse areas.
     addressDescriptors: bool = True
@@ -770,7 +780,7 @@ SECRET_FIELDS: dict[str, list[str]] = {
     "storage.s3": ["accessKeyId", "secretAccessKey"],
     "sms.beem": ["apiKey", "secretKey"],
     "auth": ["jwtSecret"],
-    "maps.google": ["serverApiKey", "urlSigningSecret"],
+    "maps.google": ["serverApiKey", "urlSigningSecret", "routeOptimizationServiceAccountJson"],
     "push": ["fcmServiceAccountJson", "apnsKeyP8"],
     "payments": ["snippeApiKey", "snippeWebhookSecret", "beemCheckoutApiKey", "beemCheckoutSecretKey", "beemCheckoutCallbackSecret"],
     "media": ["backgroundCleanup.apiKey"],

@@ -67,6 +67,39 @@ Future<void> _complete(WidgetTester t, Harness h, {int stage = 3}) async {
   await settle(t, rounds: 8);
 }
 
+/// Maps §4: traffic on the road ahead (Routes speed reading intervals) and the optimised order of two orders' stops.
+Json _withTraffic() {
+  final me = fx('rider_me');
+  final jobs = [for (final j in me['jobs'] as List) Map<String, dynamic>.from(j as Map)];
+  jobs[1]['routeTraffic'] = [
+    {'from': 0, 'to': 2, 'speed': 'NORMAL'},
+    {'from': 2, 'to': 4, 'speed': 'SLOW'},
+    {'from': 4, 'to': 5, 'speed': 'TRAFFIC_JAM'},
+  ];
+  return {...me, 'jobs': jobs};
+}
+
+Json _withPlan() {
+  final me = fx('rider_me');
+  final jobs = me['jobs'] as List;
+  String id(int i) => (jobs[i] as Map)['id'] as String;
+  final at = DateTime.now();
+  String t(int m) => at.add(Duration(minutes: m)).toUtc().toIso8601String();
+  return {
+    ...me,
+    'plan': {
+      'source': 'local',
+      'totalSeconds': 2700,
+      'lateSeconds': 0,
+      'stops': [
+        {'jobId': id(1), 'number': 'RJ-1041', 'kind': 'dropoff', 'etaAt': t(6), 'area': 'Mikocheni'},
+        {'jobId': id(0), 'number': 'RJ-1042', 'kind': 'pickup', 'etaAt': t(19), 'store': 'Room Of Jeans · Masaki'},
+        {'jobId': id(0), 'number': 'RJ-1042', 'kind': 'dropoff', 'etaAt': t(34), 'area': 'Oyster Bay'},
+      ],
+    },
+  };
+}
+
 final shots = <Shot>[
   const Shot('01-sign-in', '/sign-in', signedIn: false),
   const Shot('02-otp', '/sign-in/otp?phone=%2B255754000101', signedIn: false),
@@ -97,6 +130,8 @@ final shots = <Shot>[
     },
   ),
   Shot('12-order-start', '/jobs/${_new['id']}', snap: 1),
+  Shot('maps4-1-traffic', '/jobs/${_onRoute['id']}', snap: 0, overrides: {'/rider/me': _withTraffic}),
+  Shot('maps4-2-plan', '/', overrides: {'/rider/me': _withPlan}),
   Shot('13-order-peek', '/jobs/${_onRoute['id']}', snap: 0),
   Shot('14-order-half', '/jobs/${_onRoute['id']}', snap: 1),
   Shot('15-order-full', '/jobs/${_onRoute['id']}', snap: 2),

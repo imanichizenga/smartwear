@@ -194,6 +194,13 @@ class Shot {
   final Future<void> Function(WidgetTester t)? after;
 }
 
+Json _trackWithTraffic() {
+  final o = _fx('track_on_the_way');
+  return {...o, 'delivery': {...o['delivery'] as Map<String, dynamic>, 'route': "brih@gfmnFHs@Fs@Ds@Ds@Bs@Du@Ds@Fs@Fs@Hs@Js@Hs@Ju@Hs@Fs@Ds@@s@?s@Es@Gq@Is@Ms@Oq@Oq@Qs@Oq@Os@Mq@Ks@Ks@Kq@Is@Kq@Ks@Mq@Ms@", 'routeTraffic': [{'from': 0, 'to': 9, 'speed': 'NORMAL'}, {'from': 9, 'to': 18, 'speed': 'SLOW'}, {'from': 18, 'to': 26, 'speed': 'TRAFFIC_JAM'}, {'from': 26, 'to': 36, 'speed': 'NORMAL'}]}};
+}
+
+const _nearestRoad = {'suggest': true, 'location': {'lat': -6.77065, 'lng': 39.2402}, 'distanceMeters': 48};
+
 const _roughFix = LocFix(LatLngD(-6.7712, 39.2399), accuracy: 120, precise: true, samples: 1);
 final _streetView = {'available': true, 'panoId': 'P1', 'date': '2024-03', 'heading': 41, 'imageUrl': 'https://api.test/v1/maps/streetview/image?pano=P1&t=x'};
 final _homeWithHandover = {
@@ -302,6 +309,11 @@ final shots = <Shot>[
   Shot('maps3-390-10-5-pin-nearby', '/checkout', fix: _roughFix, overrides: {..._searchApi, '/maps/reverse': () => _reverseWith(hint: 'Across the road from Shoppers Plaza')}),
   Shot('maps3-360-13-6-search-small', '/checkout', width: 360, height: 780, textScale: 1.3, overrides: _searchApi, after: (t) => _typePlace(t, 'mikocheni')),
   const Shot('85-orders', '/orders'),
+  // Maps §4: traffic on the rider's route (amber slow, red jam), and the nearest-road hint on a pin inside a block.
+  Shot('maps4-390-10-1-track-traffic', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', overrides: {'/me/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585': _trackWithTraffic}, rounds: 12),
+  Shot('maps4-390-10-2-track-traffic-sw', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track', locale: 'sw', overrides: {'/me/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585': _trackWithTraffic}, rounds: 12),
+  Shot('maps4-390-10-3-nearest-road', '/checkout', fix: _roughFix, overrides: {..._searchApi, '/maps/nearest-road': () => _nearestRoad}),
+  Shot('maps4-390-10-4-nearest-road-sw', '/checkout', locale: 'sw', fix: _roughFix, overrides: {..._searchApi, '/maps/nearest-road': () => _nearestRoad}),
   const Shot('90-track-searching', '/orders/0ba88df8-8e15-4efc-8dab-2004964a992c/track'),
   const Shot('91-track-on-the-way', '/orders/8d8c66a8-36c1-4e04-af56-0939f5a07585/track'),
   const Shot('92-track-delivered', '/orders/a0900983-b389-4416-87ea-7aedc07199c1/track'),

@@ -271,6 +271,9 @@
 .sw-rings > span:nth-child(3) { animation-delay: 1.6s; }
 @keyframes sw-route-draw { from { stroke-dashoffset: var(--len, 2000); } to { stroke-dashoffset: 0; } }
 .sw-route-draw { animation: sw-route-draw 900ms cubic-bezier(0.65, 0, 0.35, 1) both; }
+/* Traffic stretches appear once the route has been drawn. */
+@keyframes sw-traffic-in { from { opacity: 0; } to { opacity: 1; } }
+.sw-traffic-in { animation: sw-traffic-in 240ms ease-out 900ms both; }
 @keyframes sw-stitch-run { to { stroke-dashoffset: -40; } }
 .sw-stitch-run { animation: sw-stitch-run 2.6s linear infinite; }
 @keyframes sw-indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
@@ -294,7 +297,7 @@
   .sw-loader .sheen, .sw-loader .needle { display: none; }
   .sw-loader svg { animation: sw-pulse 1800ms ease-in-out infinite; }
   .sw-skeleton::after { animation: none; }
-  .sw-reveal, .sw-roll, .sw-bump, .sw-pop, .sw-page, .sw-shake, .sw-sheet, .sw-sheet-backdrop, .sw-sheet[data-side] > *, .sw-drawer-edge, .sw-toast, .sw-halo, .sw-rings > span, .sw-route-draw, .sw-stitch-run, .sw-indeterminate, .sw-pop-in, .sw-digit-in, .sw-sparkles > i, .sw-burst > i { animation: none !important; }
+  .sw-reveal, .sw-roll, .sw-bump, .sw-pop, .sw-page, .sw-shake, .sw-sheet, .sw-sheet-backdrop, .sw-sheet[data-side] > *, .sw-drawer-edge, .sw-toast, .sw-halo, .sw-rings > span, .sw-route-draw, .sw-traffic-in, .sw-stitch-run, .sw-indeterminate, .sw-pop-in, .sw-digit-in, .sw-sparkles > i, .sw-burst > i { animation: none !important; }
   .sw-sheen::after { display: none; }
   .press:active, .press:hover { transform: none; }
 }

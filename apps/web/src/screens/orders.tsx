@@ -1,5 +1,6 @@
 'use client';
 
+import type { TrafficInterval } from '@smartwear/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -172,6 +173,7 @@ export function TrackingScreen({ id }: { id: string }) {
   const [rider, setRider] = useState<{ p: LatLng; h: number | null; at: number; v?: number | null } | null>(null);
   // A re-route (`job.route`) replaces the snapshot's polyline until the next snapshot.
   const [liveRoute, setLiveRoute] = useState<string | null>(null);
+  const [liveTraffic, setLiveTraffic] = useState<TrafficInterval[] | null>(null);
   // Camera follows client + rider until the shopper pans; then a Re-centre button brings it back.
   const [follow, setFollow] = useState<{ on: boolean; n: number; frozen: string }>({ on: true, n: 0, frozen: '' });
   const [eta, setEta] = useState<{ s: number; at: number } | null>(null);
@@ -202,6 +204,7 @@ export function TrackingScreen({ id }: { id: string }) {
         if (typeof e.etaSeconds === 'number') setEta({ s: e.etaSeconds, at: Date.now() });
       } else if (e.type === 'job.route' && typeof e.polyline === 'string') {
         setLiveRoute(e.polyline);
+        setLiveTraffic(Array.isArray(e.traffic) ? (e.traffic as TrafficInterval[]) : null);
         if (typeof e.etaSeconds === 'number') setEta({ s: e.etaSeconds, at: Date.now() });
       } else void qc.invalidateQueries({ queryKey: ['me', 'order', id] });
     });
@@ -230,7 +233,7 @@ export function TrackingScreen({ id }: { id: string }) {
   const showRider = !!rider && ['toStore', 'onTheWay', 'arrived'].includes(phase);
   const markers: MapMarker[] = [...(store ? [{ id: 'store', kind: 'store' as const, point: store, label: str(obj(o, 'store'), 'name') }] : []), ...(dest ? [{ id: 'me', kind: 'client' as const, point: dest }] : []), ...(showRider ? [{ id: 'rider', kind: 'rider' as const, point: rider!.p, heading: rider!.h, speed: rider!.v, track: route.length >= 2 ? route : null }] : [])];
   const routes: MapRoute[] = route.length
-    ? [{ id: 'live', points: route }]
+    ? [{ id: 'live', points: route, traffic: liveRoute ? liveTraffic : ((obj(o, 'delivery')?.routeTraffic as TrafficInterval[] | undefined) ?? null) }]
     : showRider && phase === 'toStore' && store
       ? [{ id: 'r', points: [rider!.p, store], dashed: true }]
       : showRider && dest

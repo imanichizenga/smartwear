@@ -156,10 +156,11 @@ def test_places_failures_become_human_messages(google, status, fixture, expected
 def test_route_ok_parses_duration_distance_and_polyline(google):
     route = respx.post(google_maps.ROUTES).mock(return_value=httpx.Response(200, json=fx("routes_ok.json")))
     rt = google_maps.route((-6.7924, 39.2083), (-6.7735, 39.2695))
-    assert rt["distanceMeters"] == 7421 and rt["durationSeconds"] == 1032 and rt["source"] == "routes" and rt["mode"] == "TWO_WHEELER"
+    # DRIVE by default: Google doesn't offer TWO_WHEELER routing in Tanzania (Maps §4).
+    assert rt["distanceMeters"] == 7421 and rt["durationSeconds"] == 1032 and rt["source"] == "routes" and rt["mode"] == "DRIVE"
     assert polyline.decode(rt["polyline"])[0] == (-6.7924, 39.2083)
     body = json.loads(route.calls[0].request.content)
-    assert body["travelMode"] == "TWO_WHEELER" and body["routingPreference"] == "TRAFFIC_AWARE"
+    assert body["travelMode"] == "DRIVE" and body["routingPreference"] == "TRAFFIC_AWARE_OPTIMAL"
     assert route.calls[0].request.headers["X-Goog-FieldMask"] == "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
     google_maps.route((-6.7924, 39.2083), (-6.7735, 39.2695))
     assert route.call_count == 1  # cached
@@ -167,6 +168,7 @@ def test_route_ok_parses_duration_distance_and_polyline(google):
 
 @respx.mock
 def test_route_400_two_wheeler_falls_back_to_drive(google):
+    settings_service.update("maps.google", {"routesTravelMode": "TWO_WHEELER"})  # e.g. a region where Google offers it
     route = respx.post(google_maps.ROUTES).mock(side_effect=[httpx.Response(400, json=fx("routes_400.json")), httpx.Response(200, json=fx("routes_ok.json"))])
     rt = google_maps.route((-6.7924, 39.2083), (-6.7735, 39.2695))
     assert rt["mode"] == "DRIVE" and rt["source"] == "routes"

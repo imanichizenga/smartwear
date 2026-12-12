@@ -1,0 +1,9 @@
+{
+ "snappedPoints": [
+  {"location": {"latitude": -6.77000, "longitude": 39.24000}, "originalIndex": 0, "placeId": "ChIJroadA"},
+  {"location": {"latitude": -6.77010, "longitude": 39.24050}, "placeId": "ChIJroadA"},
+  {"location": {"latitude": -6.77020, "longitude": 39.24100}, "originalIndex": 1, "placeId": "ChIJroadA"},
+  {"location": {"latitude": -6.77060, "longitude": 39.24180}, "originalIndex": 2, "placeId": "ChIJroadB"}
+ ],
+ "warningMessage": "Input path is too sparse. You should provide a path where consecutive points are closer to each other."
+}

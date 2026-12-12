@@ -48,6 +48,10 @@ class Rider(UUIDModel):
     last_speed_mps = models.FloatField(null=True, blank=True)
     last_battery = models.FloatField(null=True, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    # Maps §4 batching: the optimised order of this rider's pickups and drop-offs while they hold several jobs
+    # (delivery/services/batching.py) — {"stops": [...], "source", "totalSeconds", "lateSeconds"}; {} otherwise.
+    route_plan = models.JSONField(default=dict, blank=True)
+    route_plan_at = models.DateTimeField(null=True, blank=True)
     online_since = models.DateTimeField(null=True, blank=True)
     invited_at = models.DateTimeField(null=True, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
@@ -121,6 +125,17 @@ class DeliveryJob(UUIDModel):
     route_leg = models.CharField(max_length=12, blank=True, default="", help_text="to_store | to_client")
     eta_seconds = models.PositiveIntegerField(null=True, blank=True)
     eta_updated_at = models.DateTimeField(null=True, blank=True)
+    # Maps §4: traffic on the current route ([{from, to, speed}] polyline point ranges), turn-by-turn steps and
+    # alternatives (rider app), how often the route changed, and the first ETA of each leg against the actual
+    # arrival (Maps quality dashboard). `travelled_m` / `snapped_polyline`: the trip snapped to roads at completion.
+    route_traffic = models.JSONField(default=list, blank=True)
+    route_steps = models.JSONField(default=list, blank=True)
+    route_alternatives = models.JSONField(default=list, blank=True)
+    reroutes = models.PositiveSmallIntegerField(default=0)
+    predicted_store_at = models.DateTimeField(null=True, blank=True)
+    predicted_client_at = models.DateTimeField(null=True, blank=True)
+    travelled_m = models.PositiveIntegerField(null=True, blank=True)
+    snapped_polyline = models.TextField(blank=True, default="")
     nearby_notified_at = models.DateTimeField(null=True, blank=True)
     # Arrival rule: when the rider's fixes first came (and stayed) within the arrival radius; cleared on leaving.
     inside_since = models.DateTimeField(null=True, blank=True)

@@ -210,7 +210,7 @@ def order_out(order: Order, *, viewer: str = "customer", locale: str = "en") -> 
         "delivery": {
             "status": job.status, "rider": rider_public(job.rider) if show_rider else None,
             "riderLocation": {**_point(job.rider.last_location), "heading": job.rider.last_heading, "at": job.rider.last_seen_at.isoformat() if job.rider.last_seen_at else None} if rider_live and job.rider.last_location else None,
-            "route": job.route_polyline or None, "routeLeg": job.route_leg or None, "distanceMeters": job.distance_m,
+            "route": job.route_polyline or None, "routeLeg": job.route_leg or None, "routeTraffic": job.route_traffic or [], "distanceMeters": job.distance_m,
             "searchingSince": job.searching_since.isoformat() if job.searching_since else None,
             "timeline": {k: getattr(job, f"{k}_at").isoformat() if getattr(job, f"{k}_at") else None for k in ("accepted", "started", "at_store", "picked_up", "en_route", "arrived", "completed")},
         } if job else None,

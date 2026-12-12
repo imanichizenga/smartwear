@@ -59,6 +59,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
 
   /// A re-route (`job.route`) replaces the snapshot's polyline until the next snapshot.
   String? _liveRoute;
+  List<dynamic>? _liveTraffic;
   int? _etaSeconds;
   DateTime _etaAt = DateTime.now();
   TrackPhase? _lastPhase;
@@ -127,6 +128,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
     } else if (e['type'] == 'job.route' && e['polyline'] is String) {
       setState(() {
         _liveRoute = e['polyline'] as String;
+        _liveTraffic = e['traffic'] as List?;
         if (e['etaSeconds'] is num) {
           _etaSeconds = (e['etaSeconds'] as num).toInt();
           _etaAt = DateTime.now();
@@ -205,7 +207,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> with WidgetsBin
       if (showRider) SwMarker('rider', PinKind.rider, _rider!, heading: _heading, speed: _speed, track: route.length >= 2 ? route : null),
     ];
     final routes = <SwRoute>[
-      if (route.isNotEmpty) SwRoute('live', route)
+      // Maps §4: traffic on the rider's route (amber slow, red jam).
+      if (route.isNotEmpty) SwRoute('live', route, traffic: _liveRoute != null ? _liveTraffic : d?['routeTraffic'] as List?)
       else if (showRider && phase == TrackPhase.toStore && store != null) SwRoute('r', [_rider!, store], dashed: true)
       else if (showRider && dest != null) SwRoute('r', [_rider!, dest], dashed: true)
       else if (store != null && dest != null) SwRoute('r', [store, dest], dashed: true),

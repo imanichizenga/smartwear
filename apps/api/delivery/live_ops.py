@@ -69,7 +69,7 @@ def board_job(j: DeliveryJob, *, now: datetime, cfg) -> dict[str, Any]:
         "dropoff": {"lat": j.dropoff.y, "lng": j.dropoff.x, "area": o.destination_area or o.destination_label},
         "customer": {"name": o.user.display_name if o.user_id else (o.contact_name or "")},
         "rider": {"id": str(j.rider_id), "name": j.rider.user.name, "presence": j.rider.presence} if j.rider_id else None,
-        "etaSeconds": j.eta_seconds, "etaAt": eta_at.isoformat() if eta_at else None, "route": j.route_polyline or None, "routeLeg": j.route_leg or None,
+        "etaSeconds": j.eta_seconds, "etaAt": eta_at.isoformat() if eta_at else None, "route": j.route_polyline or None, "routeLeg": j.route_leg or None, "routeTraffic": j.route_traffic or [],
         "searchingSince": j.searching_since.isoformat() if j.searching_since else None, "ready": o.ready_at is not None,
         "lastStepAt": (last_step_at(j) or o.placed_at).isoformat(), "promisedBy": o.promised_by.isoformat() if o.promised_by else None,
         "sla": sla(o), "problems": job_problems(j, now=now, cfg=cfg), "total": o.total, "currency": o.currency, "paymentMethod": o.payment_method, "paid": o.payment_status == "PAID",
@@ -98,6 +98,10 @@ def board() -> dict[str, Any]:
     held = {r["rider"]["id"] for r in rows if r["rider"]} - {r["id"] for r in riders}
     if held:
         riders += [rider_admin_out(r) for r in Rider.objects.filter(id__in=held).select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")]
+    # Maps §4: each batching rider's optimised stops, drawn on the map.
+    plans = {str(r.id): r.route_plan for r in Rider.objects.filter(id__in=[x["id"] for x in riders]).exclude(route_plan={}).only("id", "route_plan")}
+    for x in riders:
+        x["plan"] = plans.get(x["id"]) or None
     return {
         "mode": cfg.mode, "stores": stores, "riders": riders, "jobs": rows, "zones": [zone_out(z) for z in DeliveryZone.objects.filter(is_active=True)], "serverTime": now.isoformat(),
         "problemSettings": {"stuckMinutes": cfg.problemStuckMinutes, "riderSilentMinutes": cfg.problemRiderSilentMinutes, "etaGraceMinutes": cfg.problemEtaGraceMinutes, "noRiderAlertMinutes": cfg.noRiderAlertMinutes},
@@ -219,7 +223,7 @@ class AdminLiveFinishedView(APIView):
             "rider": {"id": str(j.rider_id), "name": j.rider.user.name} if j.rider_id else None,
             "finishedAt": (j.completed_at or j.cancelled_at).isoformat(), "acceptedAt": j.accepted_at.isoformat() if j.accepted_at else None,
             "minutes": int(((j.completed_at or j.cancelled_at) - (j.accepted_at or j.searching_since or j.order.placed_at)).total_seconds() // 60),
-            "distanceMeters": j.distance_m, "total": j.order.total, "points": j.n_pings,
+            "distanceMeters": j.distance_m, "travelledMeters": j.travelled_m, "total": j.order.total, "points": j.n_pings,
         } for j in qs]})
 
 
@@ -243,4 +247,6 @@ class AdminLiveReplayView(APIView):
             "jobId": str(j.id), "number": j.order.number, "status": j.status, "rider": {"id": str(j.rider_id), "name": j.rider.user.name} if j.rider_id else None,
             "store": {"name": j.store.name, "location": {"lat": j.pickup.y, "lng": j.pickup.x}}, "dropoff": {"lat": j.dropoff.y, "lng": j.dropoff.x},
             "steps": steps, "points": [{"lat": p.y, "lng": p.x, "heading": h, "speed": s, "at": t.isoformat()} for p, h, s, t in pts],
+            # Maps §4: the trip snapped to roads (encoded polyline) and the distance actually travelled.
+            "snapped": j.snapped_polyline or None, "travelledMeters": j.travelled_m,
         })

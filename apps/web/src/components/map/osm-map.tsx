@@ -6,7 +6,7 @@ import type * as Leaflet from 'leaflet';
 import { DAR, type LatLng } from '@/lib/geo';
 import { cn } from '../ui/cn';
 import { reportMapLoad } from './map-telemetry';
-import { GlidingPin, Pin, RoutePath, type SwMapProps } from './sw-map';
+import { GlidingPin, Pin, RoutePath, TrafficPaths, type SwMapProps } from './sw-map';
 
 /**
  * Development fallback while maps.provider = "simulation": OpenStreetMap tiles (debug/staging only, per the OSM tile
@@ -100,6 +100,7 @@ export function OsmMap({ markers = [], routes = [], padding = {}, fitKey, center
               if (pts.length < 2) return null;
               return <RoutePath key={r.id + (fitKey ?? '')} d={`M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}`} dashed={!!r.dashed} />;
             })}
+            <TrafficPaths routes={routes} project={project} />
           </svg>
           {markers.map((m) =>
             m.kind === 'rider' ? (

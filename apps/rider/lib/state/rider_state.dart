@@ -37,6 +37,9 @@ class RiderState {
   String get currency => rider.str('currency', 'TZS');
   Json? job(String id) => jobs.where((j) => j.str('id') == id).firstOrNull;
 
+  /// Maps §4: the optimised stops while holding several orders (pickups and drop-offs in order); empty otherwise.
+  List<Json> get planStops => me.obj('plan')?.list('stops') ?? const [];
+
   /// The job past "assigned" (or the oldest one) — the one location sharing is for.
   Json? get active => jobs.where((j) => j.str('status') != 'ACCEPTED').firstOrNull ?? jobs.firstOrNull;
 
@@ -135,6 +138,9 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
           ref.read(assignmentAlertProvider).play();
         }
         refresh().ignore();
+      case 'rider.plan':
+        // Maps §4: the optimised order of this rider's stops changed.
+        state = AsyncData(s.copy(me: {...s.me, 'plan': e['plan'] ?? const <String, dynamic>{}}));
       case 'job.offer':
         ref.read(assignmentAlertProvider).play();
         state = AsyncData(s.copy(offer: Map<String, dynamic>.from(e['offer'] as Map)));
@@ -142,7 +148,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
         if (s.offer?['id'] == e['offerId']) state = AsyncData(s.copy(offer: null));
       case 'job.route':
         if (jobId != null && s.job(jobId) != null) {
-          _patchJob(jobId, {'route': e['polyline'], 'routeLeg': e['routeLeg'], if (e['etaSeconds'] != null) 'etaSeconds': e['etaSeconds']});
+          _patchJob(jobId, {'route': e['polyline'], 'routeLeg': e['routeLeg'], 'routeTraffic': e['traffic'] ?? const [], if (e['etaSeconds'] != null) 'etaSeconds': e['etaSeconds']});
         }
       case 'job.arrived':
         if (jobId != null) {

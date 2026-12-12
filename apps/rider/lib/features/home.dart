@@ -79,6 +79,10 @@ class _HomeList extends ConsumerWidget {
           const SizedBox(height: SwSpace.s5),
           _Today(st: st),
           if (locWarn) ...[const SizedBox(height: SwSpace.s4), _LocationOff(access: access)],
+          if (st.planStops.length > 1) ...[
+            SectionHeader(s('rapp.plan.title'), padding: const EdgeInsets.only(top: SwSpace.s8, bottom: SwSpace.s3)),
+            PlanStops(stops: st.planStops),
+          ],
           SectionHeader(
             s('rapp.assigned'),
             padding: const EdgeInsets.only(top: SwSpace.s8, bottom: SwSpace.s3),
@@ -103,6 +107,50 @@ class _HomeList extends ConsumerWidget {
               ),
         ],
       ),
+    );
+  }
+}
+
+/// Maps §4 batching: the best order of the rider's pickups and drop-offs (Route Optimization, or our optimiser),
+/// respecting each order's promised time. Tap a stop to open its order.
+class PlanStops extends ConsumerWidget {
+  const PlanStops({super.key, required this.stops});
+  final List<Json> stops;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.s;
+    final c = context.sw;
+    return Container(
+      key: const ValueKey('plan-stops'),
+      padding: const EdgeInsets.symmetric(vertical: SwSpace.s2),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(SwRadius.lg)),
+      child: Column(children: [
+        for (final (i, st) in stops.indexed)
+          PressableLink(
+            onTap: () => context.push('/jobs/${st.str('jobId')}'),
+            loaderOverlay: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s3),
+              child: Row(children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: st.str('kind') == 'pickup' ? c.mapOffice : c.ink),
+                  child: Text('${i + 1}', style: context.type.label.copyWith(color: st.str('kind') == 'pickup' ? Colors.white : c.onInk)),
+                ),
+                const SizedBox(width: SwSpace.s3),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s(st.str('kind') == 'pickup' ? 'rapp.plan.pickup' : 'rapp.plan.dropoff', {'number': st.str('number')}), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(st.str('kind') == 'pickup' ? st.str('store') : st.str('area'), style: context.type.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                if (DateTime.tryParse(st.str('etaAt')) case final at?) Text(TimeOfDay.fromDateTime(at.toLocal()).format(context), style: context.type.caption.copyWith(color: c.muted)),
+              ]),
+            ),
+          ),
+      ]),
     );
   }
 }

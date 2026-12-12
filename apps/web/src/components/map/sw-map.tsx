@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { RouteFollower } from '@smartwear/shared';
+import { RouteFollower, trafficSegments, type TrafficInterval } from '@smartwear/shared';
 import { DAR, type LatLng } from '@/lib/geo';
 import { useConfig, useMediaQuery, useReducedMotion } from '@/lib/hooks';
 import { obj, type Json } from '@/lib/json';
@@ -33,7 +33,11 @@ export interface MapRoute {
   id: string;
   points: LatLng[];
   dashed?: boolean;
+  /** Maps §4: Google's speed reading intervals for `points` — slow stretches drawn amber, jams deep red, on top. */
+  traffic?: TrafficInterval[] | null;
 }
+
+const TRAFFIC_VAR = { SLOW: '--sw-map-traffic-slow', TRAFFIC_JAM: '--sw-map-traffic-jam' } as const;
 export interface Pad {
   top?: number;
   right?: number;
@@ -299,6 +303,7 @@ function PlanMap({ markers = [], routes = [], padding = {}, fitKey, center, zoom
             const d = `M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}`;
             return <RoutePath key={r.id + fitKey} d={d} dashed={!!r.dashed} />;
           })}
+          <TrafficPaths routes={routes} project={project} />
         </svg>
       )}
       {view &&
@@ -313,6 +318,24 @@ function PlanMap({ markers = [], routes = [], padding = {}, fitKey, center, zoom
           ),
         )}
     </div>
+  );
+}
+
+/** Maps §4: slow (amber) and jammed (deep red) stretches over each solid route — SVG renderers (plan view, OSM). */
+export function TrafficPaths({ routes, project }: { routes: MapRoute[]; project: (p: LatLng) => { x: number; y: number } | null | undefined }) {
+  return (
+    <>
+      {routes.flatMap((r) =>
+        r.dashed
+          ? []
+          : trafficSegments(r.points, r.traffic).map((s, k) => {
+              const pts = s.points.map(project).filter(Boolean) as { x: number; y: number }[];
+              if (pts.length < 2) return null;
+              const d = `M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}`;
+              return <path key={`${r.id}-t${k}`} data-traffic={s.speed} d={d} fill="none" stroke={`var(${TRAFFIC_VAR[s.speed]})`} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" className="sw-traffic-in" />;
+            }),
+      )}
+    </>
   );
 }
 
@@ -433,12 +456,17 @@ function GoogleLayers({ markers = [], routes = [], padding = {}, fitKey, center,
         const n = Math.max(2, Math.ceil(r.points.length * (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)));
         ink.setPath(r.points.slice(0, n));
         if (t < 1) raf.push(requestAnimationFrame(tick));
+        else
+          for (const s of trafficSegments(r.points, r.traffic)) {
+            const color = getComputedStyle(document.documentElement).getPropertyValue(TRAFFIC_VAR[s.speed]).trim();
+            lines.current.push(new google.maps.Polyline({ map, path: s.points, strokeColor: color, strokeWeight: 4.5, zIndex: 3 }));
+          }
       };
       raf.push(requestAnimationFrame(tick));
     }
     return () => raf.forEach(cancelAnimationFrame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, JSON.stringify(routes.map((r) => [r.id, r.points.length, r.points[0], r.points[r.points.length - 1], r.dashed]))]);
+  }, [map, JSON.stringify(routes.map((r) => [r.id, r.points.length, r.points[0], r.points[r.points.length - 1], r.dashed, r.traffic]))]);
   useEffect(() => () => lines.current.forEach((l) => l.setMap(null)), []);
 
   useEffect(() => {

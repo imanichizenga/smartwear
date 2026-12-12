@@ -6,7 +6,7 @@ import type * as Leaflet from 'leaflet';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { boundsOf, type LatLng } from '@/lib/geo';
 import { reportAdminMapLoad } from './map-telemetry';
-import { DAR, LabelLayer, padOf, SchematicPin, toPath, type LiveMapProps } from './live-map';
+import { DAR, LabelLayer, padOf, SchematicPin, toPath, TrafficSvg, type LiveMapProps } from './live-map';
 
 /**
  * Development fallback while maps.provider = "simulation" (non-production builds only — OSM tile usage policy):
@@ -96,6 +96,7 @@ export function OsmLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, pa
                 <g key={r.id}>
                   <path d={d} fill="none" stroke="var(--sw-surface)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
                   <path d={d} fill="none" stroke={r.tone === 'secondary' ? 'var(--sw-map-route-secondary)' : 'var(--sw-map-route)'} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+                  {r.tone !== 'secondary' && <TrafficSvg pts={pts} traffic={r.traffic} width={4} />}
                 </g>
               );
             })}

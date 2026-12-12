@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpRight, BatteryLow, BatteryMedium, Bike, CheckCircle2, Crosshair, Gauge, MapPin, Phone, Printer, Star, Wand2, X, XCircle } from 'lucide-react';
+import { ArrowUpRight, BatteryLow, BatteryMedium, Bike, CheckCircle2, Crosshair, Gauge, MapPin, Phone, Printer, Route, Star, Wand2, X, XCircle } from 'lucide-react';
 import { CallButtons } from '@/components/calls/call-provider';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/ui/app-link';
@@ -18,7 +18,7 @@ import { cn } from '@/lib/cn';
 import { fmtAgo, fmtMoney } from '@/lib/format';
 import { distanceMeters, fmtDistance, fmtEta } from '@/lib/geo';
 import { PROBLEM_LABEL, type Problem } from '@/lib/live-ops';
-import { jobLabel, jobTone, PAYMENT_LABEL, paymentTone, presenceLabel, VEHICLES, type DispatchBoard, type LiveJobDetail, type RiderAdmin } from '@/lib/ops';
+import { jobLabel, jobTone, PAYMENT_LABEL, paymentTone, presenceLabel, VEHICLES, type DispatchBoard, type LiveJobDetail, type RiderAdmin, type RiderSuggestion } from '@/lib/ops';
 import { RiderAvatar } from './live-ops';
 
 export type DrawerTab = 'order' | 'client' | 'rider' | 'chat';
@@ -185,9 +185,20 @@ function OrderTab({ d, board, canAssign, onAssign, onAuto, onChanged }: { d: Liv
 
       {!finished && canAssign && (
         <Block title={waiting ? 'Assign a rider' : 'Actions'} aside={waiting ? <ActionButton size="sm" variant="premium" icon={<Wand2 strokeWidth={1.5} />} onAction={onAuto}>Auto-assign</ActionButton> : undefined}>
-          {(waiting || picking) && <RiderPicker board={board} storeId={j.store.id} currentRiderId={j.rider?.id ?? null} onAssign={async (rid) => { await onAssign(rid); setPicking(false); onChanged(); }} />}
+          {(waiting || picking) && <RiderPicker board={board} jobId={j.jobId} storeId={j.store.id} currentRiderId={j.rider?.id ?? null} onAssign={async (rid) => { await onAssign(rid); setPicking(false); onChanged(); }} />}
           <div className={cn('flex flex-wrap gap-2', (waiting || picking) && 'mt-3')}>
             {!waiting && !picking && j.allowed.includes('SEARCHING') && <Button size="sm" variant="secondary" icon={<Bike strokeWidth={1.5} />} onClick={() => setPicking(true)}>Reassign</Button>}
+            {j.rider && board.jobs.filter((x) => x.rider?.id === j.rider!.id).length > 1 && (
+              <ActionButton size="sm" variant="secondary" icon={<Route strokeWidth={1.5} />} onAction={async () => {
+                try {
+                  const plan = await api<{ stops: unknown[]; source: string }>(`/admin/dispatch/riders/${j.rider!.id}/optimise`, { method: 'POST' });
+                  toast.success(`Route optimised · ${plan.stops.length} stops${plan.source === 'google' ? ' (Google Route Optimization)' : ''}`);
+                  onChanged();
+                } catch (e) {
+                  toast.error(e instanceof ApiError ? e.message : 'Could not optimise the route');
+                }
+              }}>Optimise route</ActionButton>
+            )}
             {canArrive && <Button size="sm" variant="secondary" icon={<MapPin strokeWidth={1.5} />} onClick={() => setStep('ARRIVED')}>Mark arrived</Button>}
             {canComplete && <Button size="sm" variant="secondary" icon={<CheckCircle2 strokeWidth={1.5} />} onClick={() => setStep('COMPLETED')}>Mark complete</Button>}
             {j.allowed.includes('CANCELLED') && <Button size="sm" variant="danger" icon={<XCircle strokeWidth={1.5} />} onClick={() => setStep('CANCEL')}>Cancel</Button>}
@@ -227,23 +238,34 @@ function TimelineRow({ label, at, done, danger }: { label: string; at: string | 
   );
 }
 
-function RiderPicker({ board, storeId, currentRiderId, onAssign }: { board: DispatchBoard; storeId: string; currentRiderId: string | null; onAssign: (riderId: string) => Promise<void> }) {
+/** Riders ranked by road travel time to the store with traffic (Maps §4, Routes matrix); until that answers — or
+ *  if it fails — idle riders by straight-line distance, as before. */
+function RiderPicker({ board, jobId, storeId, currentRiderId, onAssign }: { board: DispatchBoard; jobId: string; storeId: string; currentRiderId: string | null; onAssign: (riderId: string) => Promise<void> }) {
   const store = board.stores.find((s) => s.id === storeId);
-  const free = board.riders
-    .filter((r) => r.presence === 'IDLE' && r.location && r.id !== currentRiderId)
-    .map((r) => ({ r, d: store ? distanceMeters(store.location, r.location!) : 0 }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 5);
+  const ranked = useQuery({ queryKey: ['admin', 'dispatch', 'suggest', jobId, currentRiderId], queryFn: () => api<{ items: RiderSuggestion[] }>(`/admin/dispatch/jobs/${jobId}/riders`), staleTime: 30_000 });
+  const byId = new Map(board.riders.map((r) => [r.id, r]));
+  const free: { r: RiderAdmin; d: number; s: RiderSuggestion | null }[] = ranked.data
+    ? ranked.data.items.flatMap((s) => (byId.get(s.riderId) ? [{ r: byId.get(s.riderId)!, d: s.straightMeters, s }] : [])).slice(0, 5)
+    : board.riders
+        .filter((r) => r.presence === 'IDLE' && r.location && r.id !== currentRiderId)
+        .map((r) => ({ r, d: store ? distanceMeters(store.location, r.location!) : 0, s: null }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 5);
   if (free.length === 0) return <p className="text-[13px] text-muted">No idle riders online near {store?.name ?? 'the store'}. Auto-assign keeps widening the search.</p>;
   return (
-    <ul className="divide-y divide-hairline">
-      {free.map(({ r, d }) => (
+    <ul className="divide-y divide-hairline" data-ranked={ranked.data ? 'travel-time' : 'distance'}>
+      {free.map(({ r, d, s }) => (
         <li key={r.id} className="flex items-center gap-3 py-2.5">
           <RiderAvatar r={r} size={32} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-semibold">{r.name}</div>
             <div className="flex items-center gap-2 text-xs text-muted">
-              <span>{fmtDistance(d)} from store</span>
+              {s?.travelSeconds != null ? (
+                <span title={`${fmtDistance(d)} in a straight line${s.source === 'estimate' ? ' · estimated' : ' · with traffic'}`}>{fmtEta(s.travelSeconds)} to store{s.source === 'estimate' ? ' (est.)' : ''}</span>
+              ) : (
+                <span>{fmtDistance(d)} from store</span>
+              )}
+              {s && s.activeJobs > 0 && <span>· {s.activeJobs} on hand</span>}
               <span className="flex items-center gap-0.5"><Star className="size-3 fill-accent text-accent" strokeWidth={0} /> {r.rating.toFixed(1)}</span>
             </div>
           </div>

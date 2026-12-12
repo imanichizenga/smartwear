@@ -77,7 +77,10 @@ class RiderMeView(APIView):
         pending = DeliveryOffer.objects.filter(rider=r, status="PENDING", expires_at__gt=timezone.now()).select_related("job__order", "job__store").first()
         # activeJob: the job in progress (the one past ACCEPTED, else the oldest) — the Rider app lists them all in `jobs`.
         active = next((x for x in jobs if x["status"] != "ACCEPTED"), jobs[0] if jobs else None)
-        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "pendingOffer": dispatch.offer_out(pending) if pending else None})
+        from .services.batching import plan_out
+
+        # `plan`: Maps §4 — the optimised order of stops while the rider holds several orders ({} otherwise).
+        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "pendingOffer": dispatch.offer_out(pending) if pending else None, "plan": plan_out(r)})
 
 
 class RiderPresenceView(APIView):
@@ -608,6 +611,36 @@ class AdminDispatchAutoView(APIView):
             dispatch.manual_assign(j, ranked[0][0], admin=request.user.admin)
             return Response({"ok": True, "riderId": str(ranked[0][0].id)})
         return Response(dispatch.run_round(str(j.id)))
+
+
+class AdminDispatchSuggestView(APIView):
+    """Maps §4: free riders for a job ranked by road travel time to the store (Routes matrix)."""
+
+    permission_classes = [AdminPerm("dispatch.view")]
+
+    def get(self, request, jid):
+        j = DeliveryJob.objects.filter(id=jid).first()
+        if j is None:
+            raise ApiError.not_found("Delivery")
+        return Response({"items": dispatch.suggest_riders(j)})
+
+
+class AdminRiderOptimiseView(APIView):
+    """Maps §4: "Optimise route" — the best order of a rider's pickups and drop-offs now."""
+
+    permission_classes = [AdminPerm("dispatch.assign")]
+
+    def post(self, request, rid):
+        from .services.batching import replan
+
+        r = Rider.objects.filter(id=rid).first()
+        if r is None:
+            raise ApiError.not_found("Rider")
+        plan = replan(r)
+        if not plan:
+            raise ApiError.conflict("nothing_to_optimise", "This rider has fewer than two orders with a drop-off pin — there is nothing to reorder.")
+        audit("delivery.optimise_route", "rider", r.id, request=request, meta={"stops": len(plan.get("stops", [])), "source": plan.get("source")})
+        return Response(plan)
 
 
 # ================================================================ admin: zones & stores & stock

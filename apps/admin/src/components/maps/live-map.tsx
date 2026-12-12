@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { AdvancedMarker, APIProvider, ColorScheme, Map as GMap, Polygon, Polyline, useMap } from '@vis.gl/react-google-maps';
 import { Minus, Plus, Scan } from 'lucide-react';
+import { trafficSegments, type TrafficInterval } from '@smartwear/shared';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { boundsOf, decodePolyline, type LatLng } from '@/lib/geo';
@@ -40,7 +41,23 @@ export interface MapRoute {
   path: string | LatLng[];
   tone?: 'primary' | 'secondary';
   dashed?: boolean;
+  /** Maps §4: speed reading intervals for `path` — slow drawn amber, jams deep red, over the route. */
+  traffic?: TrafficInterval[] | null;
 }
+
+/** Maps §4: slow (amber) and jammed (deep red) stretches over a projected route — the SVG renderers (plan view, OSM). */
+export function TrafficSvg({ pts, traffic, width }: { pts: { x: number; y: number }[]; traffic?: TrafficInterval[] | null; width: number }) {
+  return (
+    <>
+      {trafficSegments(pts, traffic).map((t, k) => (
+        <path key={k} data-traffic={t.speed} d={t.points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} fill="none" stroke={`var(${TRAFFIC_VAR[t.speed]})`} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+    </>
+  );
+}
+
+const TRAFFIC_VAR = { SLOW: '--sw-map-traffic-slow', TRAFFIC_JAM: '--sw-map-traffic-jam' } as const;
+const cssVar = (v: string, fallback: string) => (typeof document === 'undefined' ? fallback : getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback);
 /** A chip on a route (Live Operations: "#RJ-1042 · 6 min"), placed at `position` and nudged off other chips. */
 export interface MapLabel {
   id: string;
@@ -156,6 +173,13 @@ function GoogleLiveMap({ markers, routes = [], zones = [], fitKey, fitTo, paddin
           ) : (
             <Polyline key={r.id} path={toPath(r.path)} strokeColor={r.tone === 'secondary' ? '#B8955A' : dark ? '#F5F2EC' : '#0B0B0C'} strokeOpacity={0.9} strokeWeight={4} />
           ),
+        )}
+        {routes.flatMap((r) =>
+          r.dashed || r.tone === 'secondary'
+            ? []
+            : trafficSegments(toPath(r.path), r.traffic).map((t, k) => (
+                <Polyline key={`${r.id}-t${k}`} path={t.points} strokeColor={cssVar(TRAFFIC_VAR[t.speed], t.speed === 'SLOW' ? '#D08A1E' : '#A3241E')} strokeOpacity={1} strokeWeight={4} zIndex={3} />
+              )),
         )}
         {markers.map((m) => (
           <GoogleMarker key={m.id} m={m} />
@@ -422,6 +446,7 @@ function SchematicMap({ markers, routes = [], zones = [], fitKey, fitTo, padding
             <g key={r.id}>
               <path d={d} fill="none" stroke="var(--sw-surface)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
               <path d={d} fill="none" stroke={r.tone === 'secondary' ? 'var(--sw-map-route-secondary)' : 'var(--sw-map-route)'} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" className="sw-route-draw" />
+              {r.tone !== 'secondary' && <TrafficSvg pts={pts} traffic={r.traffic} width={3.5} />}
             </g>
           );
         })}

@@ -1,6 +1,8 @@
 """Stock is only ever changed here, always with a StockMovement row (who, why, how much)."""
 from __future__ import annotations
 
+import logging
+
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.db import transaction
@@ -11,6 +13,8 @@ from core.audit import audit
 from core.exceptions import ApiError
 
 from .models import InventoryLevel, StockMovement, StockTransfer, Store
+
+logger = logging.getLogger(__name__)
 
 
 def _level(store: Store, variant, lock: bool = True) -> InventoryLevel:
@@ -130,6 +134,29 @@ def _availability(stores: list[Store], lines: list[tuple]) -> dict:
     return avail
 
 
+def by_travel_time(stores: list[Store], lat: float | None, lng: float | None) -> list[Store]:
+    """Maps §4: order candidate stores by traffic-aware travel time to the customer (Routes computeRouteMatrix,
+    cached per store × ~100 m customer cell). Each store gets `travel_seconds` / `travel_meters`. Without a point,
+    with one store, or when Routes fails (estimates only), the straight-line order is kept."""
+    for s in stores:
+        s.travel_seconds = s.travel_meters = None
+    if lat is None or lng is None or len(stores) < 2:
+        return stores
+    from core.integrations import maps
+
+    try:
+        els = maps.get().route_matrix([(s.location.y, s.location.x) for s in stores], [(lat, lng)])
+    except Exception as e:  # noqa: BLE001 — store choice must never fail on Routes
+        logger.warning("route matrix for store choice failed: %s", e)
+        return stores
+    if not any(e["ok"] for e in els):
+        return stores
+    for e in els:
+        stores[e["o"]].travel_seconds, stores[e["o"]].travel_meters = (e["durationSeconds"], e["distanceMeters"]) if e["ok"] else (None, None)
+    straight = {s.id: k for k, s in enumerate(stores)}
+    return sorted(stores, key=lambda s: (s.travel_seconds is None, s.travel_seconds or 0, straight[s.id]))
+
+
 def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[tuple], *, pickup: bool = False) -> tuple[Store | None, float | None, list[Store]]:
     """Closest active store (geodesic distance) that can fulfil every line. For delivery the customer must also be
     inside the store's `serviceable_radius_m`; pickup ignores the radius (the customer travels).
@@ -139,17 +166,20 @@ def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[t
     if not lines:
         return (eligible[0], eligible[0].dist.m if eligible[0].dist is not None else None, stores) if eligible else (None, None, stores)
     avail = _availability(eligible, lines)
-    for s in eligible:
-        if all(avail.get((s.id, v.id), 0) >= q for v, q in lines):
-            return s, (s.dist.m if s.dist is not None else None), stores
-    return None, None, stores
+    full = [s for s in eligible if all(avail.get((s.id, v.id), 0) >= q for v, q in lines)]
+    if not full:
+        return None, None, stores
+    s = full[0] if pickup else by_travel_time(full, lat, lng)[0]
+    return s, (s.dist.m if s.dist is not None else None), stores
 
 
 def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
     """Which store delivers, and why — for checkout's "Delivering from …" line and its problems.
 
-    * `full`: the nearest in-range store with every line in stock;
-    * `partial`: none has everything, so the nearest in-range store with stock for the most lines, plus the lines
+    * `full`: of the in-range stores with every line in stock, the one with the shortest traffic-aware travel time
+      to the customer (Maps §4, `by_travel_time`; straight line when Routes fails);
+    * `partial`: none has everything, so the in-range store with stock for the most lines (ties: shortest travel
+      time), plus the lines
       it lacks (`missing`: variant ids) — checkout says so and offers pickup;
     * `out_of_range`: the customer is outside every delivering store's radius (`nearest` names the closest one);
     * `out_of_stock`: in range, but no store has any of the lines."""
@@ -160,13 +190,14 @@ def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> di
     if not eligible:
         return base | {"reason": "out_of_range" if stores else "no_store"}
     avail = _availability(eligible, lines) if lines else {}
-    best, best_n = None, 0
-    for s in eligible:
-        n = sum(1 for v, q in lines if avail.get((s.id, v.id), 0) >= q)
-        if n == len(lines):
-            return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full"}
-        if n > best_n:
-            best, best_n = s, n
+    covered = {s.id: sum(1 for v, q in lines if avail.get((s.id, v.id), 0) >= q) for s in eligible}
+    full = [s for s in eligible if covered[s.id] == len(lines)]
+    if full:
+        s = by_travel_time(full, lat, lng)[0]
+        return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full", "travelSeconds": s.travel_seconds}
+    best_n = max(covered.values(), default=0)
+    tied = [s for s in eligible if covered[s.id] == best_n] if best_n else []
+    best = by_travel_time(tied, lat, lng)[0] if tied else None
     if best is None:
         return base | {"reason": "out_of_stock"}
     missing = [str(v.id) for v, q in lines if avail.get((best.id, v.id), 0) < q]

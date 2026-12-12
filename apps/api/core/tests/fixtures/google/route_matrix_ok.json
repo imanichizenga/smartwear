@@ -1,0 +1,5 @@
+[
+ {"originIndex": 0, "destinationIndex": 0, "status": {}, "condition": "ROUTE_EXISTS", "distanceMeters": 9100, "duration": "1900s"},
+ {"originIndex": 1, "destinationIndex": 0, "status": {}, "condition": "ROUTE_EXISTS", "distanceMeters": 6200, "duration": "840s"},
+ {"originIndex": 2, "destinationIndex": 0, "status": {"code": 5, "message": "Not found"}, "condition": "ROUTE_NOT_FOUND"}
+]

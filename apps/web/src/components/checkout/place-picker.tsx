@@ -13,7 +13,7 @@ import { api, ApiException } from '@/lib/api';
 import { getDelivery, locate, setPoint } from '@/lib/delivery';
 import { DAR, fmtDistance, toLatLng, type LatLng } from '@/lib/geo';
 import { useT } from '@/lib/hooks';
-import { int, list, num, str, strN, type Json } from '@/lib/json';
+import { int, list, num, obj, str, strN, type Json } from '@/lib/json';
 import { getSession } from '@/lib/session';
 
 const session = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -349,6 +349,8 @@ function SetOnMap({ close }: { close: (v?: boolean) => void }) {
   const [saveAs, setSaveAs] = useState<string | null>(null);
   /** "You're near …" (Maps §3, Nearby Search): named places within 150 m of the pin; a tap writes the landmark note. */
   const [nearby, setNearby] = useState<Json[]>([]);
+  /** Maps §4 (Roads API): the pin is inside a block — the nearest road point, offered and never applied silently. */
+  const [road, setRoad] = useState<{ p: LatLng; m: number } | null>(null);
   const seq = useRef(0);
 
   const resolve = async (p: LatLng) => {
@@ -361,6 +363,14 @@ function SetOnMap({ close }: { close: (v?: boolean) => void }) {
       api.get<Json>('/maps/nearby', { lat: p.lat, lng: p.lng }).then(
         (nb) => n === seq.current && setNearby(list(nb, 'items').slice(0, 3)),
         () => n === seq.current && setNearby([]),
+      );
+      api.get<Json>('/maps/nearest-road', { lat: p.lat, lng: p.lng }).then(
+        (nr) => {
+          if (n !== seq.current) return;
+          const to = toLatLng(obj(nr, 'location'));
+          setRoad(nr.suggest && to ? { p: to, m: int(nr, 'distanceMeters') } : null);
+        },
+        () => n === seq.current && setRoad(null),
       );
     } catch {
       if (n === seq.current) setPlace({ label: null, area: null });
@@ -430,6 +440,16 @@ function SetOnMap({ close }: { close: (v?: boolean) => void }) {
             {nearby.map((p) => (
               <ChoiceChip key={str(p, 'placeId')} label={str(p, 'primary')} leading={<Icon icon={Ic.flower2} size={14} />} selected={false} onPress={() => setLandmark(t('checkout.nearbyNote', { x: str(p, 'primary') }))} />
             ))}
+          </div>
+        )}
+        {road && !moving && (
+          <div className="mt-3" data-testid="nearest-road">
+            <ChoiceChip label={t('checkout.nearestRoad', { meters: road.m })} leading={<Icon icon={Ic.route} size={14} />} selected={false} onPress={() => {
+              startRef.current = { ...road.p };
+              setAt(road.p);
+              setRoad(null);
+              void resolve(road.p);
+            }} />
           </div>
         )}
         <TextField value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder={t('checkout.landmarkPlaceholder')} leadingIcon={Ic.flower2} maxLength={120} className="mt-3" />

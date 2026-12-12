@@ -14,6 +14,7 @@ import 'package:latlong2/latlong.dart' as ll;
 
 import '../core/api.dart';
 import '../core/follow.dart';
+import '../core/traffic.dart';
 import '../core/geo.dart';
 import '../core/app_providers.dart';
 import '../design/theme.dart';
@@ -94,10 +95,17 @@ class SwMarker {
 }
 
 class SwRoute {
-  const SwRoute(this.id, this.points, {this.dashed = false, this.color, this.faded = false});
+  const SwRoute(this.id, this.points, {this.dashed = false, this.color, this.faded = false, this.traffic, this.overlay = false});
   final String id;
   final List<LatLngD> points;
   final bool dashed;
+
+  /// Maps §4: Google's speed reading intervals for [points] (`[{from, to, speed}]`). Slow stretches are drawn amber
+  /// and jams deep red on top of the route, once its draw-on has finished (core/traffic.dart).
+  final List<dynamic>? traffic;
+
+  /// A traffic stretch laid over a route: no casing, no draw-on (internal; see [withTraffic]).
+  final bool overlay;
 
   /// Overrides the default colour (dashed = gold, solid = route ink).
   final Color? color;
@@ -107,6 +115,17 @@ class SwRoute {
 
   /// Identity of the line's shape: a new route (or new endpoints) re-plays the draw-on.
   String get signature => points.isEmpty ? id : '$id:${points.length}:${points.first.lat.toStringAsFixed(4)},${points.first.lng.toStringAsFixed(4)}:${points.last.lat.toStringAsFixed(4)},${points.last.lng.toStringAsFixed(4)}';
+}
+
+/// [routes] plus their slow / jammed stretches as overlay routes, drawn after (above) everything else.
+List<SwRoute> withTraffic(List<SwRoute> routes, SwColors c) {
+  final overlays = <SwRoute>[
+    for (final r in routes)
+      if (!r.dashed && !r.faded && (r.traffic?.isNotEmpty ?? false))
+        for (final (k, s) in trafficSegments(r.points, r.traffic).indexed)
+          SwRoute('${r.id}-traffic-$k', s.points, color: s.speed == TrafficSpeed.jam ? c.mapTrafficJam : c.mapTrafficSlow, overlay: true),
+  ];
+  return overlays.isEmpty ? routes : [...routes, ...overlays];
 }
 
 /// The first [t] (0–1) of a polyline by length — used to "sew" a route onto the map.
@@ -463,13 +482,14 @@ class _NativeMapState extends ConsumerState<_NativeMap> with TickerProviderState
             ),
       },
       polylines: {
-        for (final r in w.routes)
+        for (final r in withTraffic(w.routes, c))
+          if (!r.overlay || drawT >= 1)
           gm.Polyline(
             polylineId: gm.PolylineId(r.id),
             points: partialRoute(r.points, drawT).map(_ll).toList(),
             color: _routeColor(r, c, context.isDark),
             width: r.dashed || r.faded ? 3 : 5,
-            zIndex: r.faded ? 0 : 1,
+            zIndex: r.faded ? 0 : r.overlay ? 2 : 1,
             patterns: r.dashed ? [gm.PatternItem.dot, gm.PatternItem.gap(12)] : const [],
             jointType: gm.JointType.round,
             startCap: gm.Cap.roundCap,
@@ -644,13 +664,13 @@ class _TileMapState extends ConsumerState<_TileMap> with TickerProviderStateMixi
           ),
         ),
         fm.PolylineLayer(polylines: [
-          for (final r in w.routes)
-            if (r.points.length > 1)
+          for (final r in withTraffic(w.routes, c))
+            if (r.points.length > 1 && (!r.overlay || drawT >= 1))
               fm.Polyline(
                 points: partialRoute(r.points, drawT).map(_ll).toList(),
                 strokeWidth: r.dashed || r.faded ? 3 : 5,
                 color: _routeColor(r, c, dark),
-                borderStrokeWidth: r.dashed || r.faded ? 0 : 2,
+                borderStrokeWidth: r.dashed || r.faded || r.overlay ? 0 : 2,
                 borderColor: c.surface,
                 pattern: r.dashed ? const fm.StrokePattern.dotted(spacingFactor: 3) : const fm.StrokePattern.solid(),
               ),
@@ -781,7 +801,7 @@ class _PlanMapState extends State<_PlanMap> with TickerProviderStateMixin, _Glid
         Positioned.fill(
           child: AnimatedBuilder(
             animation: stitch,
-            builder: (_, _) => CustomPaint(painter: _PlanPainter(c: c, routes: w.routes, at: at, grid: 28 * _k, origin: inner.center + _pan, dark: context.isDark, draw: drawT, stitch: stitch.isAnimating ? stitch.value : null)),
+            builder: (_, _) => CustomPaint(painter: _PlanPainter(c: c, routes: withTraffic(w.routes, c), at: at, grid: 28 * _k, origin: inner.center + _pan, dark: context.isDark, draw: drawT, stitch: stitch.isAnimating ? stitch.value : null)),
           ),
         ),
         for (final m in w.markers)
@@ -891,14 +911,21 @@ class _PlanPainter extends CustomPainter {
       }
     }
     for (final r in routes) {
-      if (r.points.length < 2) continue;
+      if (r.points.length < 2 || (r.overlay && draw < 1)) continue;
       final pts = partialRoute(r.points, draw);
       final path = Path()..moveTo(at(pts.first).dx, at(pts.first).dy);
       for (final p in pts.skip(1)) {
         final o = at(p);
         path.lineTo(o.dx, o.dy);
       }
-      if (r.faded) {
+      if (r.overlay) {
+        canvas.drawPath(path, Paint()
+          ..color = _routeColor(r, c, dark)
+          ..strokeWidth = 4.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
+      } else if (r.faded) {
         canvas.drawPath(path, Paint()
           ..color = _routeColor(r, c, dark)
           ..strokeWidth = 3.5

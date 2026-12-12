@@ -24,6 +24,7 @@ urlpatterns = [
     path("maps/textsearch", v.MapsTextSearchView.as_view()),
     path("maps/nearby", v.MapsNearbyView.as_view()),
     path("maps/photo", v.PlacePhotoView.as_view()),
+    path("maps/nearest-road", v.NearestRoadView.as_view()),
     path("maps/places/<str:place_id>", v.PlaceDetailsView.as_view()),
     path("maps/reverse", v.ReverseGeocodeView.as_view()),
     path("maps/geolocate", v.GeolocateView.as_view()),

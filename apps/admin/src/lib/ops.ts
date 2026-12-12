@@ -1,3 +1,4 @@
+import type { TrafficInterval } from '@smartwear/shared';
 import type { Tone } from '@/components/ui/primitives';
 import type { MediaOut } from './types';
 import type { LatLng } from './geo';
@@ -99,6 +100,8 @@ export interface RiderDeletion {
 }
 
 export interface RiderAdmin {
+  /** Maps §4: optimised stops while holding two or more orders (Live Operations board only). */
+  plan?: RiderPlan | null;
   deletion: RiderDeletion | null;
   id: string;
   userId: string;
@@ -138,6 +141,8 @@ export interface DispatchJob {
   etaAt?: string | null;
   route: string | null;
   routeLeg?: 'to_store' | 'to_client' | null;
+  /** Maps §4: Google's speed reading intervals on `route` (polyline point ranges). */
+  routeTraffic?: TrafficInterval[];
   searchingSince: string | null;
   /** The latest step (accepted, started, at store…) — "stuck" counts from here. */
   lastStepAt?: string;
@@ -219,6 +224,39 @@ export interface JobReplay {
   dropoff: LatLng;
   steps: Partial<Record<'accepted' | 'started' | 'at_store' | 'picked_up' | 'en_route' | 'arrived' | 'completed' | 'cancelled', string>>;
   points: (LatLng & { heading: number | null; speed: number | null; at: string })[];
+  /** Maps §4: the finished trip snapped to roads (Roads API) and its measured length. */
+  snapped?: string | null;
+  travelledMeters?: number | null;
+}
+
+/** Maps §4 batching: a rider's optimised stops (GET /admin/dispatch board `riders[].plan`). */
+export interface RiderPlanStop {
+  jobId: string;
+  number: string;
+  kind: 'pickup' | 'dropoff';
+  etaAt: string | null;
+  store?: string;
+  area?: string;
+}
+export interface RiderPlan {
+  stops: RiderPlanStop[];
+  source: 'google' | 'local';
+  totalSeconds: number;
+  lateSeconds: number;
+  at?: string;
+}
+
+/** Live Operations → assign: idle riders ranked by travel time to the store (Routes API matrix). */
+export interface RiderSuggestion {
+  riderId: string;
+  name: string;
+  presence: string;
+  activeJobs: number;
+  travelSeconds: number | null;
+  travelMeters: number | null;
+  straightMeters: number;
+  /** "routes" = road time with traffic; "estimate" = straight-line fallback. */
+  source: 'routes' | 'estimate';
 }
 
 const ORDER_TONE: Record<OrderStatus, Tone> = {

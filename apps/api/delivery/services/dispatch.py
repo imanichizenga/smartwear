@@ -193,20 +193,36 @@ def _refresh_eta(job: DeliveryJob, lat: float, lng: float, *, at=None) -> None:
     if not to_store and job.order.destination is None:
         # Manual details without GPS: there is no point to route to, so no live ETA/route for this leg.
         if job.eta_seconds is not None or job.route_polyline or job.route_leg != "to_client":
-            job.eta_seconds, job.route_polyline, job.route_leg = None, "", "to_client"
-            job.save(update_fields=["eta_seconds", "route_polyline", "route_leg"])
+            job.eta_seconds, job.route_polyline, job.route_leg, job.route_traffic, job.route_steps, job.route_alternatives = None, "", "to_client", [], [], []
+            job.save(update_fields=["eta_seconds", "route_polyline", "route_leg", "route_traffic", "route_steps", "route_alternatives"])
         return
     target = job.pickup if to_store else job.dropoff
     leg = "to_store" if to_store else "to_client"
     now = at or timezone.now()  # the fix's own time: the cadence follows the ride, not the request
     straight = maps.haversine_m((lat, lng), (target.y, target.x))
     stale = not job.eta_updated_at or (now - job.eta_updated_at).total_seconds() > ETA_REFRESH_SECONDS or job.route_leg != leg
+    fields = ["eta_seconds", "route_polyline", "route_leg", "eta_updated_at"]
     if stale:
-        rt = maps.get().route((lat, lng), (target.y, target.x))
+        # Maps §4: one traffic-aware call serves everyone — traffic on the polyline for the customer and Live
+        # Operations, steps and alternatives for the rider.
+        rt = maps.get().route((lat, lng), (target.y, target.x), purpose="rider")
+        new_leg = job.route_leg != leg
         rerouted = rt["polyline"] != job.route_polyline
+        if rerouted and not new_leg and job.route_polyline and rt.get("source") != "estimate":
+            job.reroutes += 1
+            fields.append("reroutes")
         job.eta_seconds, job.route_polyline = rt["durationSeconds"], rt["polyline"]
+        job.route_traffic, job.route_steps, job.route_alternatives = rt.get("traffic") or [], rt.get("steps") or [], rt.get("alternatives") or []
+        fields += ["route_traffic", "route_steps", "route_alternatives"]
+        # The first prediction of each leg, kept to compare with the actual arrival (Maps quality, §8).
+        if leg == "to_store" and job.predicted_store_at is None:
+            job.predicted_store_at = now + timedelta(seconds=job.eta_seconds)
+            fields.append("predicted_store_at")
+        if leg == "to_client" and job.predicted_client_at is None:
+            job.predicted_client_at = now + timedelta(seconds=job.eta_seconds)
+            fields.append("predicted_client_at")
         if rerouted:
-            ev = {"type": "job.route", "jobId": str(job.id), "orderId": str(job.order_id), "polyline": job.route_polyline, "routeLeg": leg, "etaSeconds": job.eta_seconds}
+            ev = {"type": "job.route", "jobId": str(job.id), "orderId": str(job.order_id), "polyline": job.route_polyline, "routeLeg": leg, "etaSeconds": job.eta_seconds, "traffic": job.route_traffic}
             broadcast("dispatch", ev)
             if job.rider_id:
                 broadcast(f"rider.{job.rider_id}", ev)
@@ -217,7 +233,6 @@ def _refresh_eta(job: DeliveryJob, lat: float, lng: float, *, at=None) -> None:
         job.eta_seconds = max(30, int(straight * maps.DETOUR_FACTOR / 6.5)) if not job.eta_seconds else min(job.eta_seconds, max(30, int(straight * maps.DETOUR_FACTOR / 6.0)))
     job.route_leg = leg
     job.eta_updated_at = now if stale else job.eta_updated_at
-    fields = ["eta_seconds", "route_polyline", "route_leg", "eta_updated_at"]
     if leg == "to_client" and job.status == "EN_ROUTE" and job.eta_seconds <= NEARBY_SECONDS and not job.nearby_notified_at:
         from notifications.service import notify
 
@@ -260,11 +275,51 @@ def rank(job: DeliveryJob, found: list[tuple[str, float]]) -> list[tuple[Rider, 
             continue
         if active_job_count(r) >= cfg.maxConcurrentJobsPerRider:
             continue
-        w = cfg.weights
-        score = dist / 1000 * w.distance + (5 - min(5, max(0, r.rating_avg))) * w.rating + (now - last) / 10 * w.recency
-        out.append((r, dist, score))
-    out.sort(key=lambda x: (x[2], x[1]))
-    return [(r, d) for r, d, _ in out]
+        out.append((r, dist, last))
+    # Maps §4: distance by road with traffic (Routes matrix, rider → store), not straight line. The weight stays per
+    # "km": travel time is turned into km at a city pace of 6.5 m/s.
+    travel = travel_to(job.pickup, [r for r, _, _ in out])
+    w = cfg.weights
+    scored = []
+    for r, dist, last in out:
+        km = (travel[r.id][0] * 6.5 / 1000) if r.id in travel else dist / 1000
+        score = km * w.distance + (5 - min(5, max(0, r.rating_avg))) * w.rating + (now - last) / 10 * w.recency
+        scored.append((r, dist, score))
+    scored.sort(key=lambda x: (x[2], x[1]))
+    return [(r, d) for r, d, _ in scored]
+
+
+def travel_to(target, riders: list[Rider]) -> dict[Any, tuple[int, int, bool]]:
+    """Rider id → (seconds, meters, from Routes?) to `target` by road, one matrix call (≤ 25 riders)."""
+    located = [r for r in riders if r.last_location is not None][:25]
+    if not located:
+        return {}
+    try:
+        els = maps.get().route_matrix([(r.last_location.y, r.last_location.x) for r in located], [(target.y, target.x)])
+    except Exception as e:  # noqa: BLE001 — ranking must never fail on Routes
+        logger.warning("route matrix for riders failed: %s", e)
+        return {}
+    return {located[e["o"]].id: (e["durationSeconds"], e["distanceMeters"], e["ok"]) for e in els}
+
+
+def suggest_riders(job: DeliveryJob, limit: int = 8) -> list[dict[str, Any]]:
+    """Live Operations → assign: free riders ranked by road travel time to the store (Routes matrix), with the
+    straight-line distance for reference. Riders at capacity or without a recent position come last."""
+    cfg = _cfg()
+    riders = list(Rider.objects.filter(status="ACTIVE").exclude(presence="OFFLINE").select_related("user").prefetch_related("vehicles"))
+    riders = [r for r in riders if active_job_count(r) < cfg.maxConcurrentJobsPerRider and r.id != job.rider_id]
+    near = sorted((r for r in riders if r.last_location is not None), key=lambda r: maps.haversine_m((r.last_location.y, r.last_location.x), (job.pickup.y, job.pickup.x)))[:25]
+    travel = travel_to(job.pickup, near)
+    rows = []
+    for r in near:
+        sec, m, ok = travel.get(r.id, (None, None, False))
+        rows.append({
+            "riderId": str(r.id), "name": r.user.name, "presence": r.presence, "activeJobs": active_job_count(r),
+            "travelSeconds": sec, "travelMeters": m, "source": "routes" if ok else "estimate",
+            "straightMeters": round(maps.haversine_m((r.last_location.y, r.last_location.x), (job.pickup.y, job.pickup.x))),
+        })
+    rows.sort(key=lambda x: (x["travelSeconds"] is None, x["travelSeconds"] or 0, x["straightMeters"]))
+    return rows[:limit]
 
 
 # ================================================================ jobs
@@ -430,6 +485,9 @@ def _assign(job: DeliveryJob, rider: Rider, *, actor: str, actor_id: str = "") -
         from notifications.service import notify
 
         notify(rider.user, "rider.assigned", {"orderNumber": order.number, "storeName": job.store.name}, data={"jobId": str(job.id), "orderId": str(order.id), "route": f"/jobs/{job.id}"}, inbox=False)
+    from .batching import schedule_replan
+
+    schedule_replan(rider.id)  # Maps §4: re-optimise on a new assignment
 
 
 @transaction.atomic
@@ -516,7 +574,25 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     if to == "STARTED" and job.rider and job.rider.last_location:
         payload["riderLocation"] = {"lat": job.rider.last_location.y, "lng": job.rider.last_location.x, "heading": job.rider.last_heading}
     transaction.on_commit(lambda: (broadcast("dispatch", payload), broadcast(f"order.{order.id}", payload), broadcast(f"rider.{job.rider_id}", payload)))
+    if to in ("PICKED_UP", "COMPLETED"):
+        from .batching import schedule_replan
+
+        schedule_replan(job.rider_id)  # Maps §4: the rider's remaining stops changed
+    if to == "COMPLETED":
+        _schedule_snap(job.id)
     return job
+
+
+def _schedule_snap(job_id) -> None:
+    def go():
+        from ..tasks import snap_trip
+
+        try:
+            snap_trip.delay(str(job_id))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("snap not queued: %s", e)
+
+    transaction.on_commit(go)
 
 
 HANDOVER_MAX_FIX_AGE_S = 120
@@ -575,9 +651,13 @@ def rider_release(job: DeliveryJob, rider: Rider, reason: str) -> DeliveryJob:
     state.assert_delivery(job.status, "SEARCHING", "rider")
     DeliveryOffer.objects.filter(job=job, rider=rider, status="ACCEPTED").update(status="DECLINED", decline_reason=f"released: {reason}"[:60])
     job.status, job.rider, job.accepted_at, job.started_at, job.at_store_at, job.searching_since, job.round = "SEARCHING", None, None, None, None, timezone.now(), 0
-    job.route_polyline, job.eta_seconds, job.route_leg = "", None, ""
+    job.route_polyline, job.eta_seconds, job.route_leg, job.route_traffic, job.route_steps, job.route_alternatives = "", None, "", [], [], []
+    job.predicted_store_at = None
     job.save()
     Rider.objects.filter(pk=rider.pk).update(presence="IDLE")
+    from .batching import schedule_replan
+
+    schedule_replan(rider.id)
     if job.order.status == "ASSIGNED":
         transition(job.order, "PREPARING", actor="system", notify_customer=False)
     add_event(job.order, "rider_released", actor="rider", actor_id=str(rider.user_id), data={"reason": reason})
@@ -630,6 +710,9 @@ def cancel_job(job: DeliveryJob, *, actor: str, reason: str) -> None:
         r = Rider.objects.get(pk=rider_id)
         Rider.objects.filter(pk=rider_id).update(presence="IDLE" if active_job_count(r) == 0 else "ASSIGNED")
         transaction.on_commit(lambda: broadcast(f"rider.{rider_id}", {"type": "job.cancelled", "jobId": str(job.id), "reason": reason}))
+        from .batching import schedule_replan
+
+        schedule_replan(rider_id)
     ev = {"type": "job.cancelled", "jobId": str(job.id), "orderId": str(job.order_id), "status": "CANCELLED"}
     transaction.on_commit(lambda: (broadcast("dispatch", ev), broadcast(f"order.{job.order_id}", ev)))
 
@@ -722,11 +805,15 @@ def job_out(j: DeliveryJob, *, for_rider: bool = False) -> dict[str, Any]:
         ],
         "totals": {"subtotal": order.subtotal, "discount": order.discount, "deliveryFee": order.delivery_fee, "total": order.total},
         "createdAt": j.created_at.isoformat(),
-        "route": j.route_polyline or None, "routeLeg": j.route_leg or None, "etaSeconds": j.eta_seconds, "pinRequired": settings_service.get("delivery.dispatch").deliveryPinEnabled,
+        "route": j.route_polyline or None, "routeLeg": j.route_leg or None, "routeTraffic": j.route_traffic or [], "etaSeconds": j.eta_seconds, "pinRequired": settings_service.get("delivery.dispatch").deliveryPinEnabled,
         "cashConfirmRequired": settings_service.get("delivery.dispatch").codRequiresCashConfirm and order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID",
         "photoRequired": settings_service.get("delivery.dispatch").proofPhotoRequired,
         "nextStep": {"ACCEPTED": "STARTED", "STARTED": "AT_STORE", "AT_STORE": "PICKED_UP", "PICKED_UP": "EN_ROUTE", "EN_ROUTE": "ARRIVED", "ARRIVED": "COMPLETED"}.get(j.status),
         "timeline": {k: getattr(j, f"{k}_at").isoformat() if getattr(j, f"{k}_at") else None for k in ("accepted", "started", "at_store", "picked_up", "en_route", "arrived", "completed")},
         "navigationUrl": f"https://www.google.com/maps/dir/?api=1&destination={nav_target.y},{nav_target.x}&travelmode=driving" if show_exact and nav_target is not None else None,
     }
+    if for_rider and show_exact:
+        # Maps §4: turn-by-turn steps (fallback when the Navigation SDK isn't available) and alternatives.
+        out["routeSteps"] = j.route_steps or []
+        out["routeAlternatives"] = j.route_alternatives or []
     return out

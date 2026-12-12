@@ -13,6 +13,7 @@ import 'package:roj_flutter/brand/a_loader.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/core/money.dart';
+import 'package:roj_flutter/core/traffic.dart';
 import 'package:roj_flutter/core/upload.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
@@ -179,7 +180,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     } else if (route.isNotEmpty) {
       final (done, ahead) = splitRoute(route, here);
       if (done.length > 1) routes.add(SwRoute('done', done, faded: true));
-      routes.add(SwRoute('ahead', ahead));
+      // Maps §4: traffic on the road ahead (amber slow, red jam); indices follow the trimmed polyline.
+      routes.add(SwRoute('ahead', ahead, traffic: shiftTraffic(j['routeTraffic'] as List?, route.length - ahead.length)));
     } else if (!toStore && here != null && dropPt != null && !nearDrop) {
       routes.add(SwRoute('to-client', [here, dropPt], dashed: true, color: c.ink));
     }

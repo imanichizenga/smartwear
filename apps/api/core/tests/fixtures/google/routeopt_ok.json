@@ -1,0 +1,16 @@
+{
+ "routes": [
+  {
+   "vehicleIndex": 0,
+   "vehicleLabel": "rider",
+   "visits": [
+    {"shipmentIndex": 1, "isPickup": true, "startTime": "2026-12-12T09:05:00Z", "shipmentLabel": "j2"},
+    {"isPickup": true, "startTime": "2026-12-12T09:12:00Z", "shipmentLabel": "j1"},
+    {"shipmentIndex": 1, "startTime": "2026-12-12T09:25:00Z", "shipmentLabel": "j2"},
+    {"startTime": "2026-12-12T09:40:00Z", "shipmentLabel": "j1"}
+   ],
+   "metrics": {"totalDuration": "2700s", "travelDuration": "2100s"}
+  }
+ ],
+ "metrics": {"totalCost": 51.3}
+}

@@ -407,6 +407,13 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   /// "Near X" into the landmark note.
   List<Json> _nearby = const [];
 
+  /// Maps §4 (Roads API): the pin sits inside a block — the nearest road point, offered (never applied silently).
+  Json? _road;
+
+  /// Where the camera is sent (a tapped road suggestion); [_jump] re-centres the map on it.
+  late LatLngD _camera = _start;
+  int _jump = 0;
+
   @override
   void initState() {
     super.initState();
@@ -446,6 +453,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
       }
       if (_streetViewOn) unawaited(_streetView(p, n));
       unawaited(_nearbyAt(p, n));
+      unawaited(_nearestRoad(p, n));
     } on ApiException {
       if (mounted && n == _seq) setState(() { _label = null; _area = null; });
     } finally {
@@ -460,6 +468,22 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
     } on ApiException {
       if (mounted && n == _seq) setState(() => _nearby = const []);
     }
+  }
+
+  Future<void> _nearestRoad(LatLngD p, int n) async {
+    try {
+      final r = await ref.read(apiProvider).get<Json>('/maps/nearest-road', query: {'lat': p.lat, 'lng': p.lng});
+      if (mounted && n == _seq) setState(() => _road = r.flag('suggest') ? r : null);
+    } on ApiException {
+      if (mounted && n == _seq) setState(() => _road = null);
+    }
+  }
+
+  void _moveToRoad() {
+    final to = LatLngD.fromJson(_road?['location']);
+    if (to == null) return;
+    HapticFeedback.selectionClick();
+    setState(() { _camera = to; _at = to; _jump++; _road = null; _moved = true; });
   }
 
   void _useNearby(Json place) {
@@ -497,7 +521,7 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final c = context.sw;
-    final sheetH = 300.0 + (_sv != null ? 76 : 0) + (widget.approximate ? 30 : 0) + (_nearby.isNotEmpty ? 44 : 0);
+    final sheetH = 300.0 + (_sv != null ? 76 : 0) + (widget.approximate ? 30 : 0) + (_nearby.isNotEmpty ? 44 : 0) + (_road != null ? 44 : 0);
     final provider = ref.watch(configProvider).value?.obj('maps_google')?['provider']?.toString();
     return Scaffold(
       body: Stack(children: [
@@ -505,7 +529,8 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
           child: Listener(
             onPointerDown: (_) => setState(() => _moving = _moved = true),
             child: SwMap(
-              center: _start,
+              center: _camera,
+              fitKey: _jump,
               zoom: 17,
               mapType: _mapType,
               padding: EdgeInsets.only(top: context.safe.top + 56, bottom: sheetH + context.safe.bottom),
@@ -614,6 +639,15 @@ class _SetOnMapScreenState extends ConsumerState<SetOnMapScreen> {
               ),
               if (_sv != null) _StreetViewPeek(sv: _sv!),
               if (_nearby.isNotEmpty && !_moving) _NearbyChips(places: _nearby, onTap: _useNearby),
+              if (_road != null && !_moving)
+                Padding(
+                  key: const ValueKey('nearest-road'),
+                  padding: const EdgeInsets.only(top: SwSpace.s3),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ChoiceChipSw(label: s('checkout.nearestRoad', {'meters': _road!.integer('distanceMeters')}), leading: const Icon(Ic.route, size: 14), selected: false, onTap: _moveToRoad),
+                  ),
+                ),
               const SizedBox(height: SwSpace.s3),
               SwTextField(controller: _landmark, hint: s('checkout.landmarkPlaceholder'), leadingIcon: Ic.flower2, maxLength: 120, textInputAction: TextInputAction.done),
               const SizedBox(height: SwSpace.s3),

@@ -1,0 +1,105 @@
+{
+ "routes": [
+  {
+   "distanceMeters": 7421,
+   "duration": "1380s",
+   "staticDuration": "1032s",
+   "polyline": {
+    "encodedPolyline": "nsmh@{zhnFgT{h@_Xo}@g^w|AwQw|A{TsyA"
+   },
+   "routeLabels": [
+    "DEFAULT_ROUTE"
+   ],
+   "legs": [
+    {
+     "travelAdvisory": {
+      "speedReadingIntervals": [
+       {
+        "endPolylinePointIndex": 2,
+        "speed": "NORMAL"
+       },
+       {
+        "startPolylinePointIndex": 2,
+        "endPolylinePointIndex": 4,
+        "speed": "SLOW"
+       },
+       {
+        "startPolylinePointIndex": 4,
+        "endPolylinePointIndex": 5,
+        "speed": "TRAFFIC_JAM"
+       },
+       {
+        "startPolylinePointIndex": 5,
+        "endPolylinePointIndex": 5
+       }
+      ]
+     },
+     "steps": [
+      {
+       "distanceMeters": 420,
+       "staticDuration": "75s",
+       "startLocation": {
+        "latLng": {
+         "latitude": -6.7924,
+         "longitude": 39.2083
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "DEPART",
+        "instructions": "Head east on Morogoro Rd"
+       }
+      },
+      {
+       "distanceMeters": 3100,
+       "staticDuration": "410s",
+       "startLocation": {
+        "latLng": {
+         "latitude": -6.789,
+         "longitude": 39.212
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_LEFT",
+        "instructions": "Turn left onto Ali Hassan Mwinyi Rd"
+       }
+      },
+      {
+       "distanceMeters": 3901,
+       "staticDuration": "547s",
+       "startLocation": {
+        "latLng": {
+         "latitude": -6.779,
+         "longitude": 39.24
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "distanceMeters": 8010,
+   "duration": "1500s",
+   "staticDuration": "1200s",
+   "polyline": {
+    "encodedPolyline": "nsmh@{zhnFgT{h@_Xo}@"
+   },
+   "routeLabels": [
+    "DEFAULT_ROUTE_ALTERNATE"
+   ],
+   "legs": [
+    {
+     "travelAdvisory": {
+      "speedReadingIntervals": [
+       {
+        "startPolylinePointIndex": 0,
+        "endPolylinePointIndex": 2,
+        "speed": "SLOW"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

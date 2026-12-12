@@ -21,6 +21,8 @@ logger = logging.getLogger("smartwear.maps")
 PLACES = "https://places.googleapis.com/v1"
 GEOCODE = "https://maps.googleapis.com/maps/api/geocode/json"
 ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
+ROUTE_MATRIX = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+ROADS = "https://roads.googleapis.com/v1"
 GEOLOCATE = "https://www.googleapis.com/geolocation/v1/geolocate"
 STREETVIEW = "https://maps.googleapis.com/maps/api/streetview"
 PLUS_CODE_RE = re.compile(r"^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}(\s.+)?$", re.I)
@@ -41,7 +43,7 @@ def _require():
 
 
 # Admin-facing names of each Google API (as they appear in Google Cloud → APIs & Services).
-API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API", "geolocation": "Geolocation API", "streetview": "Street View Static API"}
+API_NAMES = {"geocode": "Geocoding API", "places": "Places API (New)", "routes": "Routes API", "geolocation": "Geolocation API", "streetview": "Street View Static API", "roads": "Roads API", "routeopt": "Route Optimization API"}
 
 
 def explain(api: str, *, status: str | int | None = None, message: str = "", reason: str = "") -> str:
@@ -375,31 +377,117 @@ def geocode_text(text: str, *, lat: float | None = None, lng: float | None = Non
     return {"placeId": res.get("place_id", ""), "name": text.strip(), "address": res.get("formatted_address", ""), "lat": loc["lat"], "lng": loc["lng"], "area": _area(res.get("address_components", [])), "plusCode": (res.get("plus_code") or {}).get("global_code", "")}
 
 
-def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str | None = None, cache: bool = True) -> dict[str, Any]:
-    """Distance, duration and polyline. Cached per ~100m grid cell for `routeCacheSeconds`."""
+# Field masks per use (Maps §4): explicit and minimal, never `*`.
+_ROUTE_BASE = ["routes.duration", "routes.distanceMeters", "routes.polyline.encodedPolyline"]
+_ROUTE_TRAFFIC = ["routes.staticDuration", "routes.legs.travelAdvisory.speedReadingIntervals"]
+_ROUTE_STEPS = [
+    "routes.legs.steps.navigationInstruction.maneuver", "routes.legs.steps.navigationInstruction.instructions", "routes.legs.steps.distanceMeters",
+    "routes.legs.steps.staticDuration", "routes.legs.steps.startLocation", "routes.routeLabels",
+]
+ROUTE_PURPOSES = ("eta", "tracking", "rider")
+TRAFFIC_MODES = ("DRIVE", "TWO_WHEELER")
+
+
+def route_fields(purpose: str) -> str:
+    """`eta`: duration, distance and polyline (checkout quotes). `tracking`: + traffic on the polyline (customer
+    tracking, Live Operations). `rider`: + turn-by-turn steps and up to two alternatives (the rider app)."""
+    f = list(_ROUTE_BASE)
+    if purpose in ("tracking", "rider"):
+        f += _ROUTE_TRAFFIC
+    if purpose == "rider":
+        f += _ROUTE_STEPS
+    return ",".join(f)
+
+
+def route_body(origin: tuple[float, float], dest: tuple[float, float], mode: str, purpose: str) -> dict[str, Any]:
+    """computeRoutes request. TRAFFIC_AWARE_OPTIMAL (DRIVE / TWO_WHEELER only) for every customer-facing ETA;
+    departureTime is left out, which Google takes as "now"."""
+    body: dict[str, Any] = {
+        "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
+        "destination": {"location": {"latLng": {"latitude": dest[0], "longitude": dest[1]}}},
+        "travelMode": mode, "polylineQuality": "HIGH_QUALITY" if purpose != "eta" else "OVERVIEW",
+    }
+    if mode in TRAFFIC_MODES:
+        body["routingPreference"] = "TRAFFIC_AWARE_OPTIMAL"
+        if purpose != "eta":
+            body["extraComputations"] = ["TRAFFIC_ON_POLYLINE"]
+    if purpose == "rider":
+        body["computeAlternativeRoutes"] = True
+    return body
+
+
+def _secs(v: Any) -> int:
+    try:
+        return int(float(str(v or "0s").rstrip("s") or 0))
+    except ValueError:
+        return 0
+
+
+def _traffic(rt: dict) -> list[dict[str, Any]]:
+    """Speed reading intervals of every leg, as polyline point ranges [from, to) — NORMAL, SLOW or TRAFFIC_JAM. Our
+    routes have one leg, so the indices are those of the route's polyline."""
+    out = []
+    for leg in rt.get("legs") or []:
+        for iv in (leg.get("travelAdvisory") or {}).get("speedReadingIntervals") or []:
+            a, b = int(iv.get("startPolylinePointIndex", 0)), int(iv.get("endPolylinePointIndex", 0))
+            if b > a:
+                out.append({"from": a, "to": b, "speed": iv.get("speed") or "NORMAL"})
+    return out
+
+
+def _steps(rt: dict) -> list[dict[str, Any]]:
+    out = []
+    for leg in rt.get("legs") or []:
+        for st in leg.get("steps") or []:
+            ni = st.get("navigationInstruction") or {}
+            loc = _latlng((st.get("startLocation") or {}).get("latLng"))
+            out.append({"instruction": ni.get("instructions", ""), "maneuver": ni.get("maneuver") or "STRAIGHT", "distanceMeters": int(st.get("distanceMeters") or 0),
+                        "durationSeconds": _secs(st.get("staticDuration")), "location": loc})
+    return out
+
+
+def parse_route(rt: dict, mode: str, purpose: str) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "distanceMeters": int(rt.get("distanceMeters", 0)), "durationSeconds": _secs(rt.get("duration")), "polyline": (rt.get("polyline") or {}).get("encodedPolyline", ""),
+        "source": "routes", "mode": mode,
+    }
+    if purpose != "eta":
+        static = _secs(rt.get("staticDuration"))
+        out["traffic"] = _traffic(rt)
+        out["delaySeconds"] = max(0, out["durationSeconds"] - static) if static else 0
+    if purpose == "rider":
+        out["steps"] = _steps(rt)
+    return out
+
+
+def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str | None = None, cache: bool = True, purpose: str = "eta") -> dict[str, Any]:
+    """Distance, duration and polyline (+ traffic, steps and alternatives by `purpose`, see route_fields). Cached per
+    ~100 m grid cell for `routeCacheSeconds`. TWO_WHEELER falls back to DRIVE where Google doesn't offer it."""
     cfg = _cfg()
     mode = mode or cfg.routesTravelMode
     grid = lambda p: f"{round(p[0], 3)},{round(p[1], 3)}"  # noqa: E731
-    key = "sw:maps:route:" + hashlib.sha1(f"{grid(origin)}>{grid(dest)}:{mode}".encode(), usedforsecurity=False).hexdigest()
+    key = "sw:maps:route2:" + hashlib.sha1(f"{grid(origin)}>{grid(dest)}:{mode}:{purpose}".encode(), usedforsecurity=False).hexdigest()
     if cache:
         hit = _cache_get(key)
         if hit:
             return hit
     straight = haversine_m(origin, dest)
-    fallback = {"distanceMeters": int(straight * DETOUR_FACTOR), "durationSeconds": int(straight * DETOUR_FACTOR / 6.5), "polyline": "", "source": "estimate"}
+    fallback: dict[str, Any] = {"distanceMeters": int(straight * DETOUR_FACTOR), "durationSeconds": int(straight * DETOUR_FACTOR / 6.5), "polyline": "", "source": "estimate"}
+    if purpose != "eta":
+        fallback |= {"traffic": [], "delaySeconds": 0}
+    if purpose == "rider":
+        fallback |= {"steps": [], "alternatives": []}
     if not configured():
         return fallback
     for m in ([mode, "DRIVE"] if mode != "DRIVE" else ["DRIVE"]):
         try:
-            r = httpx.post(ROUTES, timeout=6, json={
-                "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
-                "destination": {"location": {"latLng": {"latitude": dest[0], "longitude": dest[1]}}},
-                "travelMode": m, **({"routingPreference": "TRAFFIC_AWARE"} if m in ("DRIVE", "TWO_WHEELER") else {}),
-            }, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"})
+            r = httpx.post(ROUTES, timeout=6, json=route_body(origin, dest, m, purpose), headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": route_fields(purpose)})
             d = _json(r)
             if r.is_success and d.get("routes"):
-                rt = d["routes"][0]
-                out = {"distanceMeters": int(rt.get("distanceMeters", 0)), "durationSeconds": int(str(rt.get("duration", "0s")).rstrip("s") or 0), "polyline": (rt.get("polyline") or {}).get("encodedPolyline", ""), "source": "routes", "mode": m}
+                routes = d["routes"]
+                out = parse_route(routes[0], m, purpose)
+                if purpose == "rider":
+                    out["alternatives"] = [{k: v for k, v in parse_route(a, m, "tracking").items() if k in ("polyline", "durationSeconds", "distanceMeters", "traffic")} for a in routes[1:3]]
                 _cache_set(key, out, cfg.routeCacheSeconds)
                 return out
             if not r.is_success:
@@ -408,6 +496,111 @@ def route(origin: tuple[float, float], dest: tuple[float, float], *, mode: str |
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("routes error: %s", e)
     return fallback
+
+
+def route_matrix(origins: list[tuple[float, float]], destinations: list[tuple[float, float]], *, mode: str | None = None) -> list[dict[str, Any]]:
+    """computeRouteMatrix: traffic-aware duration and distance for every origin × destination. Elements are
+    {o, d, durationSeconds, distanceMeters, ok}; a pair Google can't route (or the whole call failing) comes back
+    ok=False with a straight-line estimate, so callers keep working. Each element is cached for `routeCacheSeconds`
+    per ~100 m cell. TRAFFIC_AWARE_OPTIMAL allows ≤ 100 elements; bigger matrices use TRAFFIC_AWARE (≤ 625)."""
+    cfg = _cfg()
+    mode = mode or cfg.routesTravelMode
+    if mode not in TRAFFIC_MODES and mode not in ("WALK", "BICYCLE"):
+        mode = "DRIVE"
+    cell = lambda p: f"{round(p[0], 3)},{round(p[1], 3)}"  # noqa: E731
+    out: dict[tuple[int, int], dict[str, Any]] = {}
+    todo: list[tuple[int, int]] = []
+    for i, o in enumerate(origins):
+        for j, de in enumerate(destinations):
+            hit = _cache_get(f"sw:maps:mx:{cell(o)}>{cell(de)}:{mode}")
+            if hit:
+                out[(i, j)] = {"o": i, "d": j, **hit}
+            else:
+                todo.append((i, j))
+    if todo and configured():
+        oi = sorted({i for i, _ in todo})
+        di = sorted({j for _, j in todo})
+        if len(oi) * len(di) <= 625:
+            pref = "TRAFFIC_AWARE_OPTIMAL" if len(oi) * len(di) <= 100 else "TRAFFIC_AWARE"
+            body: dict[str, Any] = {
+                "origins": [{"waypoint": {"location": {"latLng": {"latitude": origins[i][0], "longitude": origins[i][1]}}}} for i in oi],
+                "destinations": [{"waypoint": {"location": {"latLng": {"latitude": destinations[j][0], "longitude": destinations[j][1]}}}} for j in di],
+                "travelMode": mode,
+            }
+            if mode in TRAFFIC_MODES:
+                body["routingPreference"] = pref
+            try:
+                r = httpx.post(ROUTE_MATRIX, json=body, timeout=8, headers={"X-Goog-Api-Key": cfg.serverApiKey, "X-Goog-FieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration"})
+                rows = r.json() if r.content else []
+                if not r.is_success:
+                    st, msg, reason = _rpc_error(r, rows if isinstance(rows, dict) else {})
+                    logger.warning("route matrix: %s", explain("routes", status=st, message=msg, reason=reason))
+                    rows = []
+                for el in rows if isinstance(rows, list) else []:
+                    i, j = oi[int(el.get("originIndex", 0))], di[int(el.get("destinationIndex", 0))]
+                    if (el.get("status") or {}).get("code", 0) or el.get("condition") != "ROUTE_EXISTS":
+                        continue
+                    v = {"durationSeconds": _secs(el.get("duration")), "distanceMeters": int(el.get("distanceMeters") or 0), "ok": True, "source": "routes"}
+                    out[(i, j)] = {"o": i, "d": j, **v}
+                    _cache_set(f"sw:maps:mx:{cell(origins[i])}>{cell(destinations[j])}:{mode}", v, cfg.routeCacheSeconds)
+            except (httpx.HTTPError, ValueError) as e:
+                logger.warning("route matrix error: %s", e)
+    for i, o in enumerate(origins):
+        for j, de in enumerate(destinations):
+            if (i, j) not in out:
+                straight = haversine_m(o, de) * DETOUR_FACTOR
+                out[(i, j)] = {"o": i, "d": j, "durationSeconds": int(straight / 6.5), "distanceMeters": int(straight), "ok": False, "source": "estimate"}
+    return [out[(i, j)] for i in range(len(origins)) for j in range(len(destinations))]
+
+
+# ------------------------------------------------------------------ Roads API
+
+
+def _roads_get(path: str, params: dict[str, Any]) -> dict:
+    try:
+        r = httpx.get(f"{ROADS}/{path}", params={**params, "key": _cfg().serverApiKey}, timeout=8)
+    except httpx.HTTPError as e:
+        raise ApiError.upstream("Google Roads", explain("roads", status="NETWORK")) from e
+    d = _json(r)
+    if not r.is_success:
+        st, msg, reason = _rpc_error(r, d)
+        logger.warning("roads %s %s: %s", path, st, msg)
+        raise ApiError.upstream("Google Roads", explain("roads", status=st, message=msg, reason=reason))
+    return d
+
+
+def snap_to_roads(points: list[tuple[float, float]], *, interpolate: bool = True) -> list[tuple[float, float]]:
+    """Snap a recorded trip to the roads it most likely followed (≤ 100 points per call, so longer trips go in
+    windows overlapping by one point). Interpolated points fill bends; the result is for replays and distance."""
+    _require()
+    if len(points) < 2:
+        return list(points)
+    out: list[tuple[float, float]] = []
+    i = 0
+    while i < len(points) - 1:
+        chunk = points[i:i + 100]
+        d = _roads_get("snapToRoads", {"path": "|".join(f"{a:.6f},{b:.6f}" for a, b in chunk), "interpolate": str(interpolate).lower()})
+        snapped = [(p["location"]["latitude"], p["location"]["longitude"]) for p in d.get("snappedPoints") or [] if p.get("location")]
+        if out and snapped and snapped[0] == out[-1]:
+            snapped = snapped[1:]
+        out += snapped
+        i += 99
+    return out or list(points)
+
+
+def nearest_road(lat: float, lng: float) -> dict[str, Any] | None:
+    """Nearest Roads: the closest point on a road to (lat, lng), with its distance; None when there's none."""
+    _require()
+    d = _roads_get("nearestRoads", {"points": f"{lat:.6f},{lng:.6f}"})
+    p = next((x for x in d.get("snappedPoints") or [] if x.get("location")), None)
+    if p is None:
+        return None
+    loc = (p["location"]["latitude"], p["location"]["longitude"])
+    return {"lat": loc[0], "lng": loc[1], "distanceMeters": round(haversine_m((lat, lng), loc)), "placeId": p.get("placeId", "")}
+
+
+def path_length_m(points: list[tuple[float, float]]) -> int:
+    return int(sum(haversine_m(points[k - 1], points[k]) for k in range(1, len(points))))
 
 
 # ------------------------------------------------------------------ Geolocation API (Wi-Fi / cell estimate)

@@ -33,6 +33,10 @@ export const palette = {
   mapRing: { light: '#FFFFFF', dark: '#FFFFFF' },
   mapRoute: { light: '#0B0B0C', dark: '#F5F2EC' },
   mapRouteSecondary: { light: '#B8955A', dark: '#D1B07A' },
+  // Traffic on a route (Maps §4, Routes speed reading intervals): normal stays mapRoute (ink); slow is amber, a jam
+  // deep red. Drawn over the route, never as the only cue (the ETA line says "+6 min traffic" too).
+  mapTrafficSlow: { light: '#D08A1E', dark: '#E5A443' },
+  mapTrafficJam: { light: '#A3241E', dark: '#E0574F' },
   // Social sources — ONLY for story rings, the tiny source badges and the viewer progress accent (never buttons/text).
   // Solid fallbacks; the gradients are in `sourceGradients` below.
   instagramRing: { light: '#E1306C', dark: '#E1306C' },

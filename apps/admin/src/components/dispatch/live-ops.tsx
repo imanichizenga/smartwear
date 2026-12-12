@@ -179,10 +179,10 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
   };
 
   /* ---------------------------------------------------------------- map content */
-  const pathOf = (j: DispatchJob): { path: LatLng[]; dashed: boolean } => {
+  const pathOf = (j: DispatchJob): { path: LatLng[]; dashed: boolean; traffic?: DispatchJob['routeTraffic'] } => {
     const r = j.rider ? riderById.get(j.rider.id) : undefined;
     const store = j.store.location ?? data.stores.find((s) => s.id === j.store.id)?.location;
-    if (j.route) return { path: decodePolyline(j.route), dashed: false };
+    if (j.route) return { path: decodePolyline(j.route), dashed: false, traffic: j.routeTraffic };
     if (r?.location && j.rider) {
       const toStore = ['ACCEPTED', 'STARTED', 'AT_STORE'].includes(j.status);
       const target = toStore ? store : j.dropoff;
@@ -219,9 +219,9 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
   const labels: MapLabel[] = [];
   if (live) {
     for (const j of jobs) {
-      const { path, dashed } = pathOf(j);
+      const { path, dashed, traffic } = pathOf(j);
       const sel = selJob === j.jobId;
-      if (path.length > 1) routes.push({ id: `rt-${j.jobId}`, path, dashed: dashed || (!!selJob && !sel), tone: !!selJob && !sel ? 'secondary' : 'primary' });
+      if (path.length > 1) routes.push({ id: `rt-${j.jobId}`, path, dashed: dashed || (!!selJob && !sel), tone: !!selJob && !sel ? 'secondary' : 'primary', traffic });
       const mid = routeMidpoint(path);
       if (!mid) continue;
       const pr = problems.get(j.jobId) ?? [];
@@ -233,7 +233,8 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
     }
   } else if (replayData.data) {
     const d = replayData.data;
-    routes.push({ id: 'rp-all', path: d.points.length > 1 ? d.points : [d.store.location, d.dropoff], dashed: true });
+    // Maps §4: a finished trip shows its road-snapped path (Roads API) instead of the raw GPS zig-zag.
+    routes.push({ id: 'rp-all', path: d.snapped || (d.points.length > 1 ? d.points : [d.store.location, d.dropoff]), dashed: true });
     if (replay.travelled.length > 1) routes.push({ id: 'rp-done', path: replay.travelled });
   }
   const replayMarkers: MapMarker[] = replayData.data
