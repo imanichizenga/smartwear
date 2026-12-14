@@ -249,7 +249,10 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
           interval: moving,
         )
         .listen(_onFix, onError: (_) {});
-    _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) => _sender?.flush());
+    _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      // Waiting still: re-send the last fix so dispatch keeps offering jobs (the OS sends none under 8 m).
+      if (!(_sender?.keepAlive() ?? false)) _sender?.flush();
+    });
     ref.read(locationWatchProvider.notifier).started(forJob: active != null);
     _readBattery();
     _batteryTimer = Timer.periodic(const Duration(minutes: 1), (_) => _readBattery());

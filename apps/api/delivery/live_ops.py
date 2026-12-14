@@ -90,7 +90,7 @@ def board() -> dict[str, Any]:
     now = timezone.now()
     cfg = settings_service.get("delivery.dispatch")
     stores = [{"id": str(s.id), "name": s.name, "code": s.code, "location": {"lat": s.location.y, "lng": s.location.x}, "kind": s.kind} for s in Store.objects.filter(is_active=True)]
-    riders = [rider_admin_out(r) for r in Rider.objects.filter(status="ACTIVE").exclude(presence="OFFLINE").select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")]
+    riders = [rider_admin_out(r) for r in Rider.objects.filter(status="ACTIVE").exclude(presence="OFFLINE").select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents")]
     jobs = (
         DeliveryJob.objects.filter(status__in=state.DELIVERY_ACTIVE + ["NO_RIDER"])
         .select_related("order__user", "store", "rider__user")
@@ -100,7 +100,7 @@ def board() -> dict[str, Any]:
     # A rider holding a job who went offline is no longer in `riders` (online only) — keep them on the map.
     held = {r["rider"]["id"] for r in rows if r["rider"]} - {r["id"] for r in riders}
     if held:
-        riders += [rider_admin_out(r) for r in Rider.objects.filter(id__in=held).select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")]
+        riders += [rider_admin_out(r) for r in Rider.objects.filter(id__in=held).select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents")]
     # Maps §4: each batching rider's optimised stops, drawn on the map.
     plans = {str(r.id): r.route_plan for r in Rider.objects.filter(id__in=[x["id"] for x in riders]).exclude(route_plan={}).only("id", "route_plan")}
     for x in riders:
@@ -149,7 +149,7 @@ def drawer(j: DeliveryJob) -> dict[str, Any]:
     }
     rider = None
     if j.rider_id:
-        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents").get(pk=j.rider_id)
+        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents").get(pk=j.rider_id)
         start, end = _today_bounds()
         today = DeliveryJob.objects.filter(rider=r).filter(Q(accepted_at__gte=start, accepted_at__lt=end) | Q(status__in=state.RIDER_HOLDS)).select_related("order").order_by("-accepted_at")[:20]
         rider = rider_admin_out(r) | {

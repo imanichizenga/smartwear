@@ -37,6 +37,9 @@ class Rider(UUIDModel):
     licence_number = models.CharField(max_length=40, blank=True, default="")
     zone = models.ForeignKey(DeliveryZone, null=True, blank=True, on_delete=models.SET_NULL, related_name="riders")
     home_store = models.ForeignKey("inventory.Store", null=True, blank=True, on_delete=models.SET_NULL, related_name="riders")
+    # Every store the rider takes jobs from (the home store included). Dispatch offers a job to riders of its own store
+    # first, then to riders of the next closest store, and so on; riders with no store come last.
+    stores = models.ManyToManyField("inventory.Store", blank=True, related_name="assigned_riders")
     payout_method = models.CharField(max_length=20, blank=True, default="", help_text="mobile_money | bank")
     payout_details = models.TextField(blank=True, default="", help_text="AES-GCM ciphertext JSON")
     rating_avg = models.FloatField(default=5.0)

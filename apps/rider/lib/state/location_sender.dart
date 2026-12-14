@@ -38,6 +38,8 @@ class LocationSender {
   final List<Map<String, dynamic>> _queue = [];
   DateTime? _lastSent;
   DateTime? _lastBatch;
+  LocFix? _lastFix;
+  double? _lastBattery;
   bool _posting = false;
 
   /// The fixes waiting for the socket or the HTTP fallback, oldest first.
@@ -53,6 +55,8 @@ class LocationSender {
   bool onFix(LocFix f, {double? battery}) {
     final now = _now();
     final last = _lastSent;
+    _lastFix = f;
+    _lastBattery = battery;
     if (last != null && now.difference(last) < intervalFor(speed: f.speed, battery: battery)) return false;
     _lastSent = now;
     final fix = <String, dynamic>{
@@ -101,9 +105,20 @@ class LocationSender {
     }
   }
 
+  /// Standing still, the OS reports nothing (the [distanceFilter]), and dispatch stops offering jobs to a rider it
+  /// hasn't heard from. Called on the periodic tick: once [idle] has passed without a send, the last known fix goes
+  /// out again (stamped now). Returns true when it re-sent.
+  bool keepAlive() {
+    final f = _lastFix, last = _lastSent;
+    if (f == null || last == null || _now().difference(last) < intervalFor(battery: _lastBattery)) return false;
+    _lastSent = null; // let onFix take it
+    return onFix(LocFix(f.point, accuracy: f.accuracy, heading: f.heading, speed: 0, precise: f.precise, mocked: f.mocked), battery: _lastBattery);
+  }
+
   void reset() {
     _queue.clear();
     _lastSent = null;
     _lastBatch = null;
+    _lastFix = null;
   }
 }

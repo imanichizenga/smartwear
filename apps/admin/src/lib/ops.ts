@@ -118,6 +118,8 @@ export interface RiderAdmin {
   vehicle: { type: string; plate: string; color: string; make: string } | null;
   zone: { id: string; name: string } | null;
   homeStore: { id: string; name: string } | null;
+  /** Every store the rider takes jobs from, home store first. Dispatch searches the job's store, then the next closest. */
+  stores: { id: string; name: string }[];
   location: (LatLng & { heading: number | null; at: string | null; speed?: number | null; battery?: number | null }) | null;
   documentAlerts: { kind: string; expiresAt: string; expired: boolean }[];
   invitedAt: string | null;

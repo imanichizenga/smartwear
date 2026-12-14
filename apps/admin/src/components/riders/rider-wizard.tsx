@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { StorePicker } from '@/components/riders/store-picker';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
@@ -39,7 +40,7 @@ interface Doc {
 }
 const EMPTY: Form = {
   phone: '', name: '', photo: null, nationalId: '', licenceNumber: '', documents: [],
-  vehicle: { type: 'MOTORBIKE', plate: '', color: '', make: '' }, zoneId: '', homeStoreId: '',
+  vehicle: { type: 'MOTORBIKE', plate: '', color: '', make: '' }, zoneId: '', homeStoreId: '', storeIds: [],
   payout: { method: 'mobile_money', provider: 'mpesa', account: '', name: '' }, approve: true, sendInvite: true,
 };
 interface Form {
@@ -52,6 +53,7 @@ interface Form {
   vehicle: { type: string; plate: string; color: string; make: string };
   zoneId: string;
   homeStoreId: string;
+  storeIds: string[];
   payout: { method: string; provider: string; account: string; name: string };
   approve: boolean;
   sendInvite: boolean;
@@ -95,7 +97,7 @@ export function RiderWizard() {
         body: {
           phone, name: f.name.trim(), photoMediaId: f.photo?.id, nationalId: f.nationalId, licenceNumber: f.licenceNumber,
           documents: f.documents.map((d) => ({ kind: d.kind, mediaId: d.media.id, number: d.number, expiresAt: d.expiresAt || null })),
-          vehicle: f.vehicle, zoneId: f.zoneId || null, homeStoreId: f.homeStoreId || null,
+          vehicle: f.vehicle, zoneId: f.zoneId || null, homeStoreId: f.homeStoreId || null, storeIds: [...new Set([f.homeStoreId, ...f.storeIds].filter(Boolean))],
           payout: f.payout.account ? f.payout : null, approve: f.approve, sendInvite: f.sendInvite,
         },
       });
@@ -218,6 +220,7 @@ export function RiderWizard() {
                     )}
                   </Field>
                 </div>
+                <StorePicker stores={stores.data?.items ?? []} home={f.homeStoreId} value={f.storeIds} onChange={(v) => set('storeIds', v)} />
                 <div>
                   <div className="mb-2 text-[13px] font-semibold">Payouts <span className="font-normal text-subtle">Optional</span></div>
                   <div className="grid gap-5 md:grid-cols-3">

@@ -33,6 +33,12 @@ from ..models import DeliveryJob, DeliveryOffer, Rider, RiderLocationPing
 logger = logging.getLogger("smartwear.dispatch")
 GEO_KEY = "sw:riders:geo"
 RIDER_KEY = "sw:rider:{id}"
+# Set when the watchdog takes a silent rider offline (not when the rider taps Offline): the next sign of life from
+# the app (socket ping or a fix) puts them back online, instead of the app showing "Online" while dispatch skips them.
+AUTO_OFFLINE_KEY = "sw:rider:autooff:{id}"
+AUTO_OFFLINE_TTL_S = 12 * 3600
+# NO_RIDER jobs whose order is still open are retried automatically once an eligible rider is around.
+NO_RIDER_RETRY_HOURS = 3
 PING_SAMPLE_SECONDS = 15
 PING_SAMPLE_METERS = 40
 NEARBY_SECONDS = 180
@@ -82,7 +88,7 @@ def go_offline(rider: Rider) -> Rider:
         raise ApiError.conflict("active_job", "Finish your current delivery before going offline")
     try:
         _r().zrem(GEO_KEY, str(rider.id))
-        _r().delete(RIDER_KEY.format(id=rider.id))
+        _r().delete(RIDER_KEY.format(id=rider.id), AUTO_OFFLINE_KEY.format(id=rider.id))
     except Exception:  # noqa: BLE001, S110
         pass
     rider.presence = "OFFLINE"
@@ -91,6 +97,49 @@ def go_offline(rider: Rider) -> Rider:
     DeliveryOffer.objects.filter(rider=rider, status="PENDING").update(status="WITHDRAWN", responded_at=timezone.now())
     broadcast("dispatch", {"type": "rider.presence", "riderId": str(rider.id), "presence": "OFFLINE"})
     return rider
+
+
+def _revive(rider: Rider) -> bool:
+    """Back online after the watchdog took this rider offline for silence (their app never went Offline). False when
+    the rider chose Offline themselves (or was never auto-offlined): they stay offline."""
+    try:
+        if not _r().delete(AUTO_OFFLINE_KEY.format(id=rider.id)):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    if rider.status != "ACTIVE":
+        return False
+    rider.presence = "ASSIGNED" if active_job_count(rider) else "IDLE"
+    rider.online_since = timezone.now()
+    Rider.objects.filter(pk=rider.pk, presence="OFFLINE").update(presence=rider.presence, online_since=rider.online_since)
+    broadcast("dispatch", {"type": "rider.presence", "riderId": str(rider.id), "presence": rider.presence})
+    logger.info("rider %s back online (app alive after watchdog offline)", rider.id)
+    from ..tasks import dispatch_waiting_jobs
+
+    transaction.on_commit(lambda: dispatch_waiting_jobs.delay())
+    return True
+
+
+def heartbeat(rider: Rider) -> bool:
+    """The Rider app's socket ping (every 25 s) while it is open. The OS only reports a fix after ~8 m of movement, so
+    a rider waiting still at the store sends no location for minutes; without this they fell out of dispatch after
+    `heartbeatTtlSeconds` and were taken offline after 5 min while their app still said Online. The ping keeps
+    their last known position fresh. Returns whether the rider is offerable."""
+    if rider.status != "ACTIVE" or rider.last_location is None:
+        return False
+    if rider.presence == "OFFLINE" and not _revive(rider):
+        return False
+    v = next((x for x in rider.vehicles.all() if x.is_primary), None)
+    try:
+        pipe = _r().pipeline()
+        pipe.geoadd(GEO_KEY, (rider.last_location.x, rider.last_location.y, str(rider.id)))
+        pipe.hset(RIDER_KEY.format(id=rider.id), mapping={"lastSeen": int(time.time()), "vehicle": v.type if v else "MOTORBIKE", "rating": rider.rating_avg})
+        pipe.expire(RIDER_KEY.format(id=rider.id), 3600)
+        pipe.execute()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("rider heartbeat failed: %s", e)
+        return False
+    return True
 
 
 def _store_location(rider: Rider, lat: float, lng: float, heading: float | None, at, *, persist: bool, extra: dict | None = None) -> None:
@@ -114,7 +163,7 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     """One fix from the rider app (socket `rider.location`, or the HTTP batch fallback). Validates (accuracy cap,
     impossible speed), stores Redis GEO + a sampled ping, broadcasts to dispatch and — from Start on — to the
     customer's order room, refreshes the ETA (≤ every 20 s) and applies the arrival rule."""
-    if rider.presence == "OFFLINE":
+    if rider.presence == "OFFLINE" and not _revive(rider):
         raise ApiError.conflict("offline", "Go online to share your location")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         raise ApiError.bad_request("Invalid coordinates")
@@ -292,11 +341,31 @@ def online_candidates(lat: float, lng: float, radius_m: int) -> list[tuple[str, 
     return [(m, float(d)) for m, d in rows]
 
 
-def rank(job: DeliveryJob, found: list[tuple[str, float]]) -> list[tuple[Rider, float]]:
+NO_STORE_TIER = 10_000  # riders with no (active) store: offered after every store's riders
+
+
+def store_tiers(job: DeliveryJob) -> dict[str, int]:
+    """Store id → search order for this job: the job's own store is 0, then the other active stores, closest first."""
+    from inventory.models import Store
+
+    others = [s for s in Store.objects.filter(is_active=True).exclude(pk=job.store_id).only("id", "location")]
+    others.sort(key=lambda s: maps.haversine_m((s.location.y, s.location.x), (job.pickup.y, job.pickup.x)))
+    return {str(job.store_id): 0, **{str(s.id): i for i, s in enumerate(others, 1)}}
+
+
+def rider_tier(r: Rider, tiers: dict[str, int]) -> int:
+    return min((tiers.get(str(s.id), NO_STORE_TIER) for s in r.stores.all()), default=NO_STORE_TIER)
+
+
+def rank(job: DeliveryJob, found: list[tuple[str, float]], *, open_radius_m: float | None = None, with_tier: bool = False) -> list:
+    """Eligible riders, in offer order: by store tier (riders of the job's store, then of the next closest store, …,
+    then riders with no store), and within a tier by road travel time, rating and recency. `open_radius_m` limits
+    riders with no store to the round's search radius (store riders are searched up to the max radius)."""
     cfg = _cfg()
     now = time.time()
     ids = [rid for rid, _ in found]
-    riders = {str(r.id): r for r in Rider.objects.filter(id__in=ids, status="ACTIVE").exclude(presence="OFFLINE").prefetch_related("vehicles")}
+    riders = {str(r.id): r for r in Rider.objects.filter(id__in=ids, status="ACTIVE").exclude(presence="OFFLINE").prefetch_related("vehicles", "stores")}
+    tiers = store_tiers(job)
     declined = set(DeliveryOffer.objects.filter(job=job, status__in=["DECLINED", "EXPIRED", "WITHDRAWN"]).values_list("rider_id", flat=True))
     pending = set(DeliveryOffer.objects.filter(status="PENDING", expires_at__gt=timezone.now()).values_list("rider_id", flat=True))
     out = []
@@ -316,18 +385,21 @@ def rank(job: DeliveryJob, found: list[tuple[str, float]]) -> list[tuple[Rider, 
             continue
         if active_job_count(r) >= cfg.maxConcurrentJobsPerRider:
             continue
-        out.append((r, dist, last))
+        tier = rider_tier(r, tiers)
+        if tier == NO_STORE_TIER and open_radius_m is not None and dist > open_radius_m:
+            continue
+        out.append((r, dist, last, tier))
     # Maps §4: distance by road with traffic (Routes matrix, rider → store), not straight line. The weight stays per
     # "km": travel time is turned into km at a city pace of 6.5 m/s.
-    travel = travel_to(job.pickup, [r for r, _, _ in out])
+    travel = travel_to(job.pickup, [r for r, *_ in sorted(out, key=lambda x: (x[3], x[1]))])
     w = cfg.weights
     scored = []
-    for r, dist, last in out:
+    for r, dist, last, tier in out:
         km = (travel[r.id][0] * 6.5 / 1000) if r.id in travel else dist / 1000
         score = km * w.distance + (5 - min(5, max(0, r.rating_avg))) * w.rating + (now - last) / 10 * w.recency
-        scored.append((r, dist, score))
-    scored.sort(key=lambda x: (x[2], x[1]))
-    return [(r, d) for r, d, _ in scored]
+        scored.append((r, dist, score, tier))
+    scored.sort(key=lambda x: (x[3], x[2], x[1]))
+    return [(r, d, t) if with_tier else (r, d) for r, d, _, t in scored]
 
 
 def travel_to(target, riders: list[Rider]) -> dict[Any, tuple[int, int, bool]]:
@@ -400,8 +472,8 @@ def run_round(job_id: str) -> dict[str, Any]:
         if cfg.mode == "manual":
             return {"skipped": True, "reason": "manual"}
         radius = min(cfg.maxRadiusMeters, cfg.initialRadiusMeters + job.round * cfg.radiusStepMeters)
-        found = online_candidates(job.pickup.y, job.pickup.x, radius)
-        ranked = rank(job, found)
+        found = online_candidates(job.pickup.y, job.pickup.x, cfg.maxRadiusMeters)
+        ranked = rank(job, found, open_radius_m=radius, with_tier=True)
         if not ranked:
             job.round += 1
             if job.round >= cfg.maxRounds:
@@ -412,7 +484,8 @@ def run_round(job_id: str) -> dict[str, Any]:
             transaction.on_commit(lambda: run_dispatch_round.apply_async((str(job.id),), countdown=8))
             broadcast(f"order.{job.order_id}", {"type": "job.searching", "radiusMeters": min(cfg.maxRadiusMeters, cfg.initialRadiusMeters + job.round * cfg.radiusStepMeters)})
             return {"offered": 0, "round": job.round, "radius": radius}
-        take = ranked[: (cfg.batchSize if cfg.strategy == "batch" else 1)]
+        # One store tier at a time: a batch never mixes riders of a closer store with riders of a farther one.
+        take = [(r, d) for r, d, t in ranked if t == ranked[0][2]][: (cfg.batchSize if cfg.strategy == "batch" else 1)]
         expires = timezone.now() + timedelta(seconds=cfg.offerTimeoutSeconds)
         offers = []
         for rider, dist in take:
@@ -763,12 +836,35 @@ def keep_searching(job: DeliveryJob, actor: str = "customer") -> DeliveryJob:
     job = DeliveryJob.objects.select_for_update().get(pk=job.pk)
     state.assert_delivery(job.status, "SEARCHING", actor)
     job.status, job.round, job.searching_since, job.no_rider_alerted_at = "SEARCHING", 0, timezone.now(), None
-    DeliveryOffer.objects.filter(job=job, status__in=["EXPIRED", "DECLINED"]).delete()  # everyone gets a fresh chance
+    if actor != "system":  # a person asked: everyone gets a fresh chance (an automatic retry doesn't re-ask decliners)
+        DeliveryOffer.objects.filter(job=job, status__in=["EXPIRED", "DECLINED"]).delete()
     job.save()
     from ..tasks import run_dispatch_round
 
-    transaction.on_commit(lambda: run_dispatch_round.delay(str(job.id)))
+    ev = {"type": "job.searching", "jobId": str(job.id), "orderId": str(job.order_id), "reason": "retry"}
+    transaction.on_commit(lambda: (broadcast(f"order.{job.order_id}", ev), broadcast("dispatch", ev), run_dispatch_round.delay(str(job.id))))
     return job
+
+
+def revive_no_rider_jobs(limit: int = 20) -> int:
+    """NO_RIDER after a short search (≈ maxRounds × 8 s) used to be final until someone pressed Keep searching. Retry
+    automatically (orders still open, from the last NO_RIDER_RETRY_HOURS) as soon as an eligible rider is around:
+    one who just came online, finished a job or moved within range."""
+    cfg = _cfg()
+    if cfg.mode == "manual":
+        return 0
+    since = timezone.now() - timedelta(hours=NO_RIDER_RETRY_HOURS)
+    n = 0
+    for job in DeliveryJob.objects.filter(status="NO_RIDER", order__status__in=state.ORDER_ACTIVE, created_at__gte=since).select_related("order", "store").order_by("created_at")[:limit]:
+        found = online_candidates(job.pickup.y, job.pickup.x, cfg.maxRadiusMeters)
+        if not found or not rank(job, found, open_radius_m=cfg.maxRadiusMeters):
+            continue
+        try:
+            keep_searching(job, "system")
+            n += 1
+        except ApiError:
+            continue
+    return n
 
 
 def watchdog() -> dict[str, int]:
@@ -791,14 +887,22 @@ def watchdog() -> dict[str, int]:
             last = int(_r().hget(RIDER_KEY.format(id=rid), "lastSeen") or 0)
             if time.time() - last > max(cfg.heartbeatTtlSeconds * 4, 300):
                 _r().zrem(GEO_KEY, rid)
-                Rider.objects.filter(id=rid, presence="IDLE").update(presence="OFFLINE", online_since=None)
+                if Rider.objects.filter(id=rid, presence="IDLE").update(presence="OFFLINE", online_since=None):
+                    # Their app may only be asleep: its next ping or fix brings them back (see _revive).
+                    _r().set(AUTO_OFFLINE_KEY.format(id=rid), "1", ex=AUTO_OFFLINE_TTL_S)
+                    broadcast("dispatch", {"type": "rider.presence", "riderId": str(rid), "presence": "OFFLINE"})
                 stale += 1
     except Exception:  # noqa: BLE001, S110
         pass
+    revived = 0
     if cfg.mode != "manual":
         for job in DeliveryJob.objects.filter(status="SEARCHING").values_list("id", flat=True)[:50]:
             run_round(str(job))
-    return {"alerted": alerted, "staleRiders": stale, "locationLost": location_watchdog(now)}
+        try:
+            revived = revive_no_rider_jobs()
+        except Exception:  # noqa: BLE001 — the watchdog must keep running
+            logger.warning("no-rider retry failed", exc_info=True)
+    return {"alerted": alerted, "staleRiders": stale, "noRiderRetried": revived, "locationLost": location_watchdog(now)}
 
 
 LOCATION_LOST_SECONDS = 60

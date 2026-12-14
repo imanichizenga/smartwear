@@ -23,13 +23,14 @@ def expire_offers(job_id: str, offer_ids: list[int]) -> None:
 @shared_task
 def dispatch_waiting_jobs() -> int:
     from .models import DeliveryJob
-    from .services.dispatch import run_round
+    from .services.dispatch import revive_no_rider_jobs, run_round
 
     n = 0
     for jid in DeliveryJob.objects.filter(status="SEARCHING").values_list("id", flat=True)[:50]:
         run_round(str(jid))
         n += 1
-    return n
+    # A rider just came online: orders that ran out of riders a moment ago get searched again.
+    return n + revive_no_rider_jobs()
 
 
 @shared_task

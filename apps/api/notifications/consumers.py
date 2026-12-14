@@ -95,6 +95,8 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
         if t == "ping":
             await self.send_json({"type": "pong"})
             await self._presence(True, heartbeat=True)
+            if self.principal.kind == "rider":
+                await self._rider_heartbeat()
             for tid in list(self._viewing):
                 await self._set_viewing(tid, True)
         elif t == "subscribe":
@@ -144,6 +146,19 @@ class RealtimeConsumer(AsyncJsonWebsocketConsumer):
         # An admin blocked the account or a session was revoked: drop this socket if it belongs to that session.
         if event.get("type") == "session.revoked" and str(getattr(self.principal, "session_id", "") or "") in (event.get("sessionIds") or []):
             await self.close(code=4403)
+
+    @database_sync_to_async
+    def _rider_heartbeat(self) -> None:
+        """The Rider app is open: keep the rider offerable while they stand still (no fixes under the 8 m filter)."""
+        from delivery.models import Rider
+        from delivery.services.dispatch import heartbeat
+
+        try:
+            r = Rider.objects.prefetch_related("vehicles").filter(user=self.principal.user).first()
+            if r is not None:
+                heartbeat(r)
+        except Exception:  # noqa: BLE001, S110 — a heartbeat must never close the socket
+            pass
 
     @database_sync_to_async
     def _rider_id(self):

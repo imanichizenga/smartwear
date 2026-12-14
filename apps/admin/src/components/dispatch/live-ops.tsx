@@ -122,7 +122,7 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
   const toAssign = jobs.filter((j) => WAITING.has(j.status)).sort((a, b) => slaRank(b) - slaRank(a) || a.placedAt.localeCompare(b.placedAt));
   const inProgress = jobs.filter((j) => !WAITING.has(j.status));
   const withProblems = jobs.filter((j) => (problems.get(j.jobId)?.length ?? 0) > 0);
-  const riders = data.riders.filter((r) => (!r.location || inZone(r.location)) && (!storeId || r.homeStore?.id === storeId || data.jobs.some((j) => j.rider?.id === r.id && j.store.id === storeId) || !r.homeStore));
+  const riders = data.riders.filter((r) => (!r.location || inZone(r.location)) && (!storeId || (r.stores ?? []).some((s) => s.id === storeId) || r.homeStore?.id === storeId || data.jobs.some((j) => j.rider?.id === r.id && j.store.id === storeId) || !(r.stores?.length || r.homeStore)));
   const job = data.jobs.find((j) => j.jobId === selJob) ?? null;
   const rider = data.riders.find((r) => r.id === selRider) ?? null;
   const followed = follow ? riderById.get(follow) ?? null : null;

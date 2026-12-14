@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, FileText, MessageSquareText, Pause, Phone, Play, Route, Star } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, FileText, MessageSquareText, Pause, Pencil, Phone, Play, Route, Star, Store } from 'lucide-react';
 import { toast } from 'sonner';
 import { RiderAvatar } from '@/components/dispatch/live-ops';
 import { LiveMap, type MapMarker } from '@/components/maps/live-map';
 import { AppLink } from '@/components/ui/app-link';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, Select } from '@/components/ui/field';
+import { StorePicker } from '@/components/riders/store-picker';
 import { Card, CardHeader, Chip, EmptyState, Stat } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api';
 import { useCan } from '@/lib/admin-context';
@@ -62,7 +63,7 @@ export function RiderDetail({ initial, currency }: { initial: RiderFull; currenc
           </div>
           <p className="mt-1 text-sm text-muted tabular">
             {r.phone} · {r.vehicle ? `${VEHICLES[r.vehicle.type]}${r.vehicle.plate ? ` ${r.vehicle.plate}` : ''}${r.vehicle.color ? ` · ${r.vehicle.color}` : ''}` : 'No vehicle'}
-            {r.zone && ` · ${r.zone.name}`}{r.homeStore && ` · ${r.homeStore.name}`}
+            {r.zone && ` · ${r.zone.name}`}
           </p>
           {r.suspendedReason && r.status === 'SUSPENDED' && <p className="mt-1 text-[13px] text-danger">Suspended: {r.suspendedReason}</p>}
         </div>
@@ -91,6 +92,7 @@ export function RiderDetail({ initial, currency }: { initial: RiderFull; currenc
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <RouteReplay riderId={r.id} jobId={jobId} jobs={r.recentJobs} onPick={setJobId} live={r.location} presence={r.presence} />
         <div className="flex flex-col gap-4">
+          <AssignmentCard r={r} canManage={canManage} onSave={(body) => patch(body, 'Stores and zone updated')} />
           <Card>
             <CardHeader title="Documents" />
             {r.documents.length === 0 ? (
@@ -210,6 +212,59 @@ function RouteReplay({ riderId, jobId, jobs, onPick, live, presence }: { riderId
         <input type="range" min={0} max={1000} value={Math.round(t * 1000)} onChange={(e) => { setPlaying(false); setT(Number(e.target.value) / 1000); }} disabled={pts.length < 2} aria-label="Scrub route" className="h-1 flex-1 cursor-pointer accent-[var(--sw-ink)]" />
         <span className="w-14 text-right text-xs text-muted tabular">{Math.round(t * 100)}%</span>
       </div>
+    </Card>
+  );
+}
+
+function AssignmentCard({ r, canManage, onSave }: { r: RiderFull; canManage: boolean; onSave: (body: Record<string, unknown>) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [zoneId, setZoneId] = useState('');
+  const [home, setHome] = useState('');
+  const [ids, setIds] = useState<string[]>([]);
+  const zones = useQuery({ queryKey: ['zones'], queryFn: () => api<{ items: { id: string; name: string }[] }>('/admin/zones'), enabled: open });
+  const stores = useQuery({ queryKey: ['stores'], queryFn: () => api<{ items: { id: string; name: string; area: string | null }[] }>('/admin/stores'), enabled: open });
+  const list = r.stores?.length ? r.stores : r.homeStore ? [r.homeStore] : [];
+  const edit = () => {
+    setZoneId(r.zone?.id ?? '');
+    setHome(r.homeStore?.id ?? '');
+    setIds(list.map((s) => s.id));
+    setOpen(true);
+  };
+  return (
+    <Card>
+      <CardHeader title="Stores & zone" description="Jobs are offered to riders of the order’s store first, then of the next closest store." actions={canManage && <Button variant="secondary" size="sm" icon={<Pencil strokeWidth={1.5} />} onClick={edit}>Edit</Button>} />
+      <dl className="grid gap-3 px-5 pb-4 text-[13px]">
+        <div><dt className="label-caps text-muted">Home store</dt><dd className="mt-1">{r.homeStore?.name ?? 'None'}</dd></div>
+        <div>
+          <dt className="label-caps text-muted">Takes jobs from</dt>
+          <dd className="mt-1 flex flex-wrap gap-1.5">{list.length ? list.map((s) => <Chip key={s.id} tone={s.id === r.homeStore?.id ? 'ink' : 'neutral'}><Store className="mr-1 inline size-3" strokeWidth={1.75} />{s.name}</Chip>) : <span className="text-muted">Any store — offered after the store riders</span>}</dd>
+        </div>
+        <div><dt className="label-caps text-muted">Zone</dt><dd className="mt-1">{r.zone?.name ?? 'Any zone'}</dd></div>
+      </dl>
+      <Dialog open={open} onOpenChange={setOpen} title="Stores & zone" description="Choose the store the rider usually waits at, and every other store they can collect from."
+        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><ActionButton onAction={async () => { await onSave({ zoneId: zoneId || null, homeStoreId: home || null, storeIds: [...new Set([home, ...ids].filter(Boolean))] }); setOpen(false); }}>Save</ActionButton></>}>
+        <div className="flex flex-col gap-5">
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Home store" optional help="Where they usually wait for jobs.">
+              {(id) => (
+                <Select id={id} value={home} onChange={(e) => setHome(e.target.value)}>
+                  <option value="">None</option>
+                  {stores.data?.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label="Zone" optional help="Dispatch prefers riders in the order’s zone.">
+              {(id) => (
+                <Select id={id} value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+                  <option value="">Any zone</option>
+                  {zones.data?.items.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+                </Select>
+              )}
+            </Field>
+          </div>
+          <StorePicker stores={stores.data?.items ?? []} home={home} value={ids} onChange={setIds} />
+        </div>
+      </Dialog>
     </Card>
   );
 }

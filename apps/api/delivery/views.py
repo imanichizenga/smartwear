@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.contrib.gis.geos import Point, Polygon
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
@@ -374,6 +375,7 @@ def rider_admin_out(r: Rider, *, full: bool = False) -> dict:
         "id": str(r.id), "userId": str(r.user_id), "name": r.user.name, "phone": r.user.phone, "status": r.status, "presence": r.presence, "photo": media_out(r.photo) if r.photo_id else None,
         "rating": round(r.rating_avg, 2), "ratingCount": r.rating_count, "deliveries": r.deliveries_count, "vehicle": {"type": v.type, "plate": v.plate, "color": v.color, "make": v.make} if v else None,
         "zone": {"id": str(r.zone_id), "name": r.zone.name} if r.zone_id else None, "homeStore": {"id": str(r.home_store_id), "name": r.home_store.name} if r.home_store_id else None,
+        "stores": sorted(({"id": str(s.id), "name": s.name} for s in r.stores.all()), key=lambda s: (s["id"] != str(r.home_store_id), s["name"])),
         "location": {"lat": r.last_location.y, "lng": r.last_location.x, "heading": r.last_heading, "speed": r.last_speed_mps, "battery": r.last_battery, "at": r.last_seen_at.isoformat() if r.last_seen_at else None} if r.last_location else None,
         "documentAlerts": [{"kind": d.kind, "expiresAt": d.expires_at.isoformat(), "expired": d.expires_at < timezone.localdate()} for d in docs if d.expires_at and d.expires_at <= soon],
         "app": {"version": r.app_version or None, "platform": r.app_platform or None, "pushEnabled": r.app_push_enabled, "location": r.app_location_permission or None, "seenAt": r.app_seen_at.isoformat() if r.app_seen_at else None,
@@ -415,7 +417,7 @@ class AdminRidersView(APIView):
 
     def get(self, request):
         q = request.query_params
-        qs = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents")
+        qs = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents")
         if q.get("status"):
             qs = qs.filter(status=q["status"])
         if q.get("deletion") == "requested":
@@ -459,13 +461,14 @@ class AdminRidersView(APIView):
             payout_details=encrypt_secret(json.dumps(d["payout"]), ring) if d.get("payout") else "", notes=(d.get("notes") or "")[:2000],
             approved_at=timezone.now() if d.get("approve", True) else None, approved_by=request.user.admin if d.get("approve", True) else None,
         )
+        _set_stores(r, d)
         v = d["vehicle"]
         Vehicle.objects.create(rider=r, type=vt, plate=(v.get("plate") or "").upper()[:16], color=(v.get("color") or "")[:24], make=(v.get("make") or "")[:40], is_primary=True)
         for doc in d.get("documents") or []:
             RiderDocument.objects.create(rider=r, kind=doc["kind"], media_id=doc["mediaId"], number=(doc.get("number") or "")[:60], expires_at=doc.get("expiresAt") or None, verified_at=timezone.now(), verified_by=request.user.admin)
         audit("rider.register", "rider", r.id, request=request, after={"phone": phone, "name": name, "vehicle": vt})
         invite = _send_invite(r) if d.get("sendInvite", True) else {"sent": False}
-        return Response({**rider_admin_out(Rider.objects.select_related("user").prefetch_related("vehicles", "documents").get(id=r.id), full=True), "invite": invite}, status=201)
+        return Response({**rider_admin_out(Rider.objects.select_related("user").prefetch_related("vehicles", "stores", "documents").get(id=r.id), full=True), "invite": invite}, status=201)
 
 
 def _send_invite(r: Rider) -> dict:
@@ -486,12 +489,36 @@ def _send_invite(r: Rider) -> dict:
     return {"sent": res.ok, "reason": None if res.ok else res.message, "requestId": res.request_id}
 
 
+def _set_stores(r: Rider, d: dict) -> None:
+    """`storeIds` (every store the rider serves) and/or `homeStoreId` (the one they wait at). The home store is always
+    one of the rider's stores; without one, the first listed store becomes home."""
+    if "storeIds" not in d and "homeStoreId" not in d:
+        return
+    current = [str(s.id) for s in r.stores.all()]
+    ids = list(dict.fromkeys(str(x) for x in (d["storeIds"] or []) if x)) if "storeIds" in d else current
+    if "homeStoreId" in d:
+        home = str(d["homeStoreId"]) if d["homeStoreId"] else None
+    else:
+        home = str(r.home_store_id) if r.home_store_id and str(r.home_store_id) in ids else None
+    if home and home not in ids:
+        ids.insert(0, home)
+    try:
+        found = {str(s) for s in Store.objects.filter(id__in=ids).values_list("id", flat=True)}
+    except (ValueError, DjangoValidationError) as e:
+        raise ApiError.bad_request("Unknown store", details={"field": "storeIds"}) from e
+    if len(found) != len(ids):
+        raise ApiError.bad_request("Unknown store", details={"field": "storeIds"})
+    r.home_store_id = home or (ids[0] if ids else None)
+    r.save(update_fields=["home_store"])
+    r.stores.set(ids)
+
+
 class AdminRiderView(APIView):
     def get_permissions(self):
         return [AdminPerm("riders.view")()] if self.request.method == "GET" else [AdminPerm("riders.manage")()]
 
     def _get(self, rid) -> Rider:
-        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents__media").filter(id=rid).first()
+        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents__media").filter(id=rid).first()
         if r is None:
             raise ApiError.not_found("Rider")
         return r
@@ -520,9 +547,11 @@ class AdminRiderView(APIView):
             if d["status"] == "ACTIVE" and not r.approved_at:
                 r.approved_at, r.approved_by = timezone.now(), request.user.admin
             r.status = d["status"]
-        for k, f in (("zoneId", "zone_id"), ("homeStoreId", "home_store_id"), ("photoMediaId", "photo_id"), ("notes", "notes"), ("licenceNumber", "licence_number")):
+        before.update(zoneId=str(r.zone_id) if r.zone_id else None, storeIds=[str(s.id) for s in r.stores.all()])
+        for k, f in (("zoneId", "zone_id"), ("photoMediaId", "photo_id"), ("notes", "notes"), ("licenceNumber", "licence_number")):
             if k in d:
-                setattr(r, f, d[k])
+                setattr(r, f, d[k] or (None if k in ("zoneId", "photoMediaId") else ""))
+        _set_stores(r, d)
         if "name" in d:
             r.user.name = (d["name"] or r.user.name)[:120]
             r.user.save(update_fields=["name"])
@@ -531,7 +560,7 @@ class AdminRiderView(APIView):
             Vehicle.objects.filter(rider=r, is_primary=True).update(is_primary=False)
             Vehicle.objects.create(rider=r, type=v["type"], plate=(v.get("plate") or "").upper()[:16], color=(v.get("color") or "")[:24], make=(v.get("make") or "")[:40], is_primary=True)
         r.save()
-        audit("rider.update", "rider", r.id, request=request, before=before, after={"status": r.status})
+        audit("rider.update", "rider", r.id, request=request, before=before, after={"status": r.status, "zoneId": str(r.zone_id) if r.zone_id else None, "storeIds": [str(s.id) for s in r.stores.all()]})
         return Response(rider_admin_out(self._get(rid), full=True))
 
 
@@ -568,7 +597,7 @@ class AdminRiderOffboardingView(APIView):
             audit("rider.deletion_cancelled", "rider", r.id, request=request)
         else:
             raise ApiError.bad_request("Unknown action")
-        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "documents__media").get(id=rid)
+        r = Rider.objects.select_related("user", "photo", "zone", "home_store").prefetch_related("vehicles", "stores", "documents__media").get(id=rid)
         return Response(rider_admin_out(r, full=True))
 
 
