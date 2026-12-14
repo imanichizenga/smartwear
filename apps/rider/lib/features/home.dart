@@ -232,6 +232,11 @@ class _OnlineToggleState extends ConsumerState<OnlineToggle> {
       if (err != null && mounted) showSwToast(context, ref.s(err), error: true, icon: Ic.mapPin);
     } on ApiException catch (e) {
       if (mounted) showSwToast(context, e.isNetwork ? ref.s('common.offlineAction') : e.message, error: true);
+    } catch (e) {
+      // A plugin or platform error (location, permissions): never a silent switch.
+      debugPrint('Online switch failed: $e');
+      ref.invalidate(locationAccessProvider);
+      if (mounted) showSwToast(context, ref.s('rider.locationNeeded'), error: true, icon: Ic.mapPin);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

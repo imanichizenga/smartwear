@@ -51,3 +51,19 @@
 -keep class com.google.android.libraries.mapsplatform.** { *; }
 -dontwarn com.google.android.libraries.navigation.**
 -keep class tz.co.roomofjeans.rider.MainActivity { *; }
+
+# The Navigation SDK's map renderer and guidance engine are found from native code (libgmm-jni.so) by class and
+# member name: keep them whole and unmerged, or the map stays blank and guidance never starts in release builds.
+-keep class com.google.android.libraries.geo.** { *; }
+-keep class com.google.android.apps.gmm.** { *; }
+-keep class com.google.android.libraries.navigation.** { *; }
+-dontwarn com.google.android.apps.gmm.**
+-dontwarn com.google.android.libraries.geo.**
+-optimizations !class/merging/horizontal,!class/merging/vertical
+
+# The Flutter Maps and Navigation plugins (platform views + Pigeon channels).
+-keep class io.flutter.plugins.googlemaps.** { *; }
+-keep class com.google.maps.flutter.navigation.** { *; }
+
+# geolocator (location stream, permission dialogs, foreground service).
+-keep class com.baseflow.geolocator.** { *; }
