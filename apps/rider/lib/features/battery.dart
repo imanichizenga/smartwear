@@ -11,6 +11,7 @@ import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
 
 import '../state/location_watch.dart';
+import '../state/rider_state.dart';
 
 /// The phone maker families the guide has specific steps for (M10 §5).
 enum PhoneFamily { transsion, xiaomi, samsung, oppo, other }
@@ -255,7 +256,10 @@ class _LocationLostBannerState extends ConsumerState<LocationLostBanner> {
                       alignment: AlignmentDirectional.centerStart,
                       child: TextButton(
                         key: const ValueKey('location-lost-fix'),
-                        onPressed: () => ref.read(locationServiceProvider).openLocationSettings(),
+                        onPressed: () async {
+                          await ref.read(locationServiceProvider).fixAccess();
+                          await ref.read(riderProvider.notifier).recoverTracking();
+                        },
                         style: TextButton.styleFrom(foregroundColor: c.onInk, padding: EdgeInsets.zero, textStyle: context.type.bodyS.copyWith(fontWeight: FontWeight.w600, decoration: TextDecoration.underline)),
                         child: Text(s('rapp.locLost.fix')),
                       ),

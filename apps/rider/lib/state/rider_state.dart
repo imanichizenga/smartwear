@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:roj_flutter/core/api.dart';
@@ -85,12 +86,28 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   double? _battery;
   String _trackingFor = '';
 
+  /// Starts (or restarts) the OS location stream for the current sharing session.
+  void Function()? _listen;
+
+  /// The stream ended with an error (permission withdrawn, Location switched off…): the 10 s tick and app resume
+  /// restart it once access is back, instead of staying silent for good.
+  bool _streamDown = false;
+  DateTime? _lastOsFix, _lastRestart;
+  bool _probing = false;
+  AppLifecycleListener? _life;
+
+  /// Standing still the OS sends nothing (distance filter); after this long a one-shot fix proves location works.
+  static const probeAfter = Duration(seconds: 25);
+
   Api get _api => ref.read(apiProvider);
   Realtime get _realtime => ref.read(realtimeProvider);
 
   @override
   Future<RiderState> build() async {
     ref.onDispose(_stopTracking);
+    // Back from Settings (or any return to the app): pick up a permission the rider just granted.
+    _life = AppLifecycleListener(onResume: () => unawaited(recoverTracking()));
+    ref.onDispose(() => _life?.dispose());
     ref.onDispose(() {
       _rt?.cancel();
       _conn?.cancel();
@@ -196,14 +213,28 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     final loc = ref.read(locationServiceProvider);
     if (on) {
       var p = await loc.permission();
-      if (p != LocPermission.granted) p = await loc.request();
-      if (p == LocPermission.serviceOff && await loc.turnOnServices()) p = await loc.request();
+      if (p == LocPermission.serviceOff && await loc.turnOnServices()) p = await loc.permission();
+      if (p == LocPermission.denied || p == LocPermission.unknown) p = await loc.request();
+      if (p == LocPermission.deniedForever) {
+        // "Don't ask again": Android shows no dialog any more, only the app's settings page can grant it.
+        await loc.openSettings();
+        return 'rider.locationNeeded';
+      }
       if (p != LocPermission.granted) return p == LocPermission.serviceOff ? 'rapp.locationOff.title' : 'rider.locationNeeded';
       // Approximate location (Android 12+ / iOS 14+) is kilometres-blurred: useless for arrival and handover.
       if (await loc.isApproximate() && !await loc.requestPrecise()) return 'rapp.precise.needed';
       LatLngD? here;
-      await for (final f in loc.fixes()) {
-        here = f.point;
+      try {
+        await for (final f in loc.fixes()) {
+          here = f.point;
+        }
+      } catch (_) {
+        // A stream hiccup (GPS warming up, provider switching): fall through to a one-shot fix.
+      }
+      if (here == null) {
+        try {
+          here = (await loc.currentFix(timeLimit: const Duration(seconds: 20)))?.point;
+        } catch (_) {}
       }
       if (here == null) return 'rider.locationNeeded';
       final r = await _api.post<Json>('/rider/presence', {'online': true, 'lat': here.lat, 'lng': here.lng});
@@ -240,19 +271,19 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
       moving: moving,
       idle: idle,
     );
-    _loc = ref
-        .read(locationServiceProvider)
-        .track(
-          notificationTitle: str('rapp.name'),
-          notificationText: active != null ? str('rapp.fgs.order', {'number': active.str('orderNumber')}) : str('rapp.fgs.online'),
-          distanceFilter: LocationSender.distanceFilter,
-          interval: moving,
-        )
-        .listen(_onFix, onError: (_) {});
-    _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      // Waiting still: re-send the last fix so dispatch keeps offering jobs (the OS sends none under 8 m).
-      if (!(_sender?.keepAlive() ?? false)) _sender?.flush();
-    });
+    final title = str('rapp.name');
+    final text = active != null ? str('rapp.fgs.order', {'number': active.str('orderNumber')}) : str('rapp.fgs.online');
+    _listen = () {
+      _loc?.cancel();
+      _streamDown = false;
+      _loc = ref
+          .read(locationServiceProvider)
+          .track(notificationTitle: title, notificationText: text, distanceFilter: LocationSender.distanceFilter, interval: moving)
+          .listen(_onOsFix, onError: (_) => _streamFailed(), cancelOnError: true);
+    };
+    _lastOsFix = DateTime.now();
+    _listen!();
+    _flushTimer = Timer.periodic(const Duration(seconds: 10), (_) => unawaited(_tick()));
     ref.read(locationWatchProvider.notifier).started(forJob: active != null);
     _readBattery();
     _batteryTimer = Timer.periodic(const Duration(minutes: 1), (_) => _readBattery());
@@ -268,6 +299,9 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   void _stopTracking() {
     _loc?.cancel();
     _loc = null;
+    _listen = null;
+    _streamDown = false;
+    _lastOsFix = null;
     _flushTimer?.cancel();
     _batteryTimer?.cancel();
     _sender?.flush();
@@ -277,6 +311,69 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
       ref.read(locationWatchProvider.notifier).stopped();
     } catch (_) {
       // Disposing: the watch goes with the session.
+    }
+  }
+
+  void _onOsFix(LocFix f) {
+    _lastOsFix = DateTime.now();
+    _onFix(f);
+  }
+
+  /// The OS stream errored (and closed). In the foreground, ask for access again right away; otherwise the tick
+  /// retries quietly and the resume listener asks when the rider is back.
+  void _streamFailed() {
+    _loc = null;
+    _streamDown = true;
+    final fg = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    unawaited(recoverTracking(ask: fg));
+  }
+
+  /// Every 10 s while sharing: restart a broken stream; standing still, take a one-shot fix so the watchdog (and the
+  /// server's 60 s rule) knows location still works; else re-send the last fix / flush the queue.
+  Future<void> _tick() async {
+    if (_listen == null) return;
+    if (_streamDown) {
+      await recoverTracking(ask: false);
+      return;
+    }
+    final since = _lastOsFix;
+    if (!_probing && since != null && DateTime.now().difference(since) > probeAfter) {
+      _probing = true;
+      try {
+        final f = await ref.read(locationServiceProvider).currentFix();
+        if (f != null && _listen != null) {
+          _lastOsFix = DateTime.now();
+          _onFix(f);
+        }
+      } catch (_) {
+        // Permission withdrawn or Location switched off since the stream started.
+        if (_listen != null) _streamFailed();
+      } finally {
+        _probing = false;
+      }
+    }
+    if (!(_sender?.keepAlive() ?? false)) _sender?.flush();
+  }
+
+  /// While Online or holding a job and the location stream isn't running: if access is back, start it again.
+  /// [ask] shows the permission dialog when access isn't granted (only in the foreground).
+  Future<void> recoverTracking({bool ask = true}) async {
+    final s = state.value;
+    if (s == null || !(s.online || s.active != null)) return;
+    if (_listen != null && !_streamDown) return;
+    final loc = ref.read(locationServiceProvider);
+    var p = await loc.permission();
+    if (ask && (p == LocPermission.denied || p == LocPermission.unknown)) p = await loc.request();
+    if (p != LocPermission.granted) return;
+    if (_listen == null) {
+      _trackingFor = '';
+      _syncTracking();
+    } else if (_streamDown) {
+      // A stream that fails again at once (with access granted) retries on the next tick, not in a tight loop.
+      final last = _lastRestart;
+      if (last != null && DateTime.now().difference(last) < const Duration(seconds: 8)) return;
+      _lastRestart = _lastOsFix = DateTime.now();
+      _listen!();
     }
   }
 

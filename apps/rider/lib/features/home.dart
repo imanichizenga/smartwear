@@ -383,7 +383,11 @@ class _LocationOff extends ConsumerWidget {
                 const SizedBox(height: SwSpace.s2),
                 PressableLink(
                   loaderOverlay: false,
-                  onTap: () => access == 'off' ? loc.turnOnServices() : loc.openSettings(),
+                  onTap: () async {
+                    await loc.fixAccess();
+                    ref.invalidate(locationAccessProvider);
+                    await ref.read(riderProvider.notifier).recoverTracking();
+                  },
                   child: Text(
                     s('rapp.locationOff.cta'),
                     style: context.type.titleS.copyWith(decoration: TextDecoration.underline, decorationColor: c.accent),

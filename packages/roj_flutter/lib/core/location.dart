@@ -203,6 +203,42 @@ class LocationService {
     };
   }
 
+  /// One fresh fix right now (Rider Mode's stand-still check: the tracking stream sends nothing while the phone
+  /// doesn't move). Null when the phone can't get one in [timeLimit]; throws on a permission or service problem.
+  Future<LocFix?> currentFix({Duration timeLimit = const Duration(seconds: 15)}) async {
+    if (_testing) return testFix;
+    try {
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: Platform.isAndroid ? AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: timeLimit) : LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeLimit),
+      );
+      return LocFix(LatLngD(p.latitude, p.longitude), accuracy: p.accuracy, heading: p.heading >= 0 ? p.heading : null, speed: p.speed, precise: true, mocked: p.isMocked);
+    } on TimeoutException {
+      return null;
+    }
+  }
+
+  /// Runtime best practice, one tap: location switched off → the system's "Turn on location" dialog; not allowed
+  /// yet → the permission dialog; "Don't ask again" (or no dialog came) → the app's settings page; only "While
+  /// using the app" → the background ("Allow all the time") page; otherwise the phone's Location settings.
+  Future<void> fixAccess() async {
+    if (_testing) return;
+    final a = await access();
+    if (a == 'off') {
+      await turnOnServices();
+      return;
+    }
+    if (a == 'always') {
+      await Geolocator.openLocationSettings();
+      return;
+    }
+    final asked = DateTime.now();
+    final p = await Geolocator.requestPermission();
+    final noDialog = DateTime.now().difference(asked) < const Duration(milliseconds: 400);
+    if (p == LocationPermission.deniedForever || p == LocationPermission.denied || (noDialog && p != LocationPermission.always)) {
+      await Geolocator.openAppSettings();
+    }
+  }
+
   Future<void> openSettings() => Geolocator.openAppSettings();
 
   /// The phone's Location switch (when location services are off).
