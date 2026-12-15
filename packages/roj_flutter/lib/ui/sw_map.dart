@@ -34,6 +34,11 @@ const _staging = bool.fromEnvironment('STAGING');
 bool get _underTest => !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
 bool get _useNative => _nativeMaps && !_underTest;
 
+/// Whether this build carries the Google Maps key (and native maps aren't switched off). Anything that creates a
+/// native Google map view directly (the rider app's Navigation SDK view) must check this first: on Android the
+/// Maps SDK throws on a missing key inside the native view, which closes the app with no Dart error to catch.
+bool get nativeMapsBuild => _nativeMaps;
+
 /// Debug/staging only — and tests may opt in to render the tile fallback.
 @visibleForTesting
 bool devTilesForTest = false;

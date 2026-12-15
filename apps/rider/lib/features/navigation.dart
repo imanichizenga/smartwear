@@ -14,6 +14,7 @@ import 'package:roj_flutter/core/geo.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/ui/sw_map.dart' show nativeMapsBuild;
 
 import '../state/rider_state.dart';
 import 'order.dart';
@@ -66,6 +67,8 @@ class GoogleRiderNavigator implements RiderNavigator {
   @override
   Future<NavStart> start({required LatLngD to, required String title, required String termsTitle, required String company, required bool voice}) async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return NavStart.unavailable;
+    // A build without MAPS_API_KEY has an empty key in the manifest: the SDK's native view would crash the app.
+    if (!nativeMapsBuild) return NavStart.unavailable;
     try {
       if (!await gnav.GoogleMapsNavigator.areTermsAccepted()) {
         if (!await gnav.GoogleMapsNavigator.showTermsAndConditionsDialog(termsTitle, company)) return NavStart.termsDeclined;
@@ -158,6 +161,9 @@ class NavigationScreen extends ConsumerStatefulWidget {
 class _NavigationScreenState extends ConsumerState<NavigationScreen> {
   String? _leg;
   bool _starting = true;
+  // The SDK's view is created only once a session is up (terms accepted, navigator ready), as in the plugin's own
+  // sample: creating it earlier lets the native Maps/Navigation view start before the SDK owns Maps initialisation.
+  bool _viewReady = false;
   bool _cardOpen = false;
   bool _leaving = false;
   late bool _voice;
@@ -205,7 +211,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
       await openExternalNavigation(ref, job, to);
       return;
     }
-    setState(() => _starting = false);
+    setState(() {
+      _starting = false;
+      _viewReady = true;
+    });
     unawaited(reportNavigation(ref, widget.jobId, 'started', 'in_app'));
   }
 
@@ -243,7 +252,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
       child: Scaffold(
         body: Stack(
           children: [
-            Positioned.fill(child: KeyedSubtree(key: const ValueKey('nav-view'), child: _nav.view(dark: context.isDark))),
+            if (_viewReady) Positioned.fill(child: KeyedSubtree(key: const ValueKey('nav-view'), child: _nav.view(dark: context.isDark))),
             if (_starting)
               Positioned.fill(
                 child: ColoredBox(
