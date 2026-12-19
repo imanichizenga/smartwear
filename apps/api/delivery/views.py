@@ -81,7 +81,7 @@ class RiderMeView(APIView):
         from .services.batching import plan_out
 
         # `plan`: Maps §4 — the optimised order of stops while the rider holds several orders ({} otherwise).
-        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "sequentialQueue": settings_service.get("delivery.dispatch").mode == "auto", "pendingOffer": dispatch.offer_out(pending) if pending else None, "plan": plan_out(r)})
+        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "sequentialQueue": False, "pendingOffer": dispatch.offer_out(pending) if pending else None, "plan": plan_out(r)})
 
 
 class RiderPresenceView(APIView):

@@ -425,7 +425,7 @@ class _Sheet extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text(title, style: context.type.titleM, maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(title, style: context.type.titleM),
               ),
               if (eta != null && eta > 0 && !toStore) ...[
                 Text('${(eta / 60).ceil()} ${s('track.min')}', style: context.type.titleS.copyWith(color: c.accent)),
@@ -449,11 +449,11 @@ class _Sheet extends ConsumerWidget {
                     variant: SwButtonVariant.secondary,
                     onPressed: target == null
                         ? null
-                        : () => inAppNavigation(ref) ? context.push('/jobs/${j.str('id')}/navigate') : openExternalNavigation(ref, j, target),
+                        : () => context.push('/jobs/${j.str('id')}/navigate'),
                   ),
                 ),
                 // The external hand-off stays as a secondary action (and is the fallback when the SDK can't start).
-                if (target != null && inAppNavigation(ref)) ...[
+                if (target != null) ...[
                   const SizedBox(width: SwSpace.s2),
                   SwIconButton(
                     key: const ValueKey('open-in-maps'),
@@ -808,10 +808,6 @@ class JobPrimaryActionState extends ConsumerState<JobPrimaryAction> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final status = j.str('status');
-    final rider = ref.watch(riderProvider).value;
-    if (status == 'ACCEPTED' && rider?.me.flag('sequentialQueue') == true && rider?.active?.str('id') != j.str('id')) {
-      return Text(s('rapp.order.queued'), style: context.type.bodyM);
-    }
     return switch (status) {
       'ACCEPTED' => SlideToStart(label: s('rapp.slideToStart'), hint: s('rapp.slideHint'), onSubmit: () => _step('STARTED')),
       'STARTED' => SwButton(label: s('rider.arrivedAtStore'), icon: Ic.store, large: true, expand: true, haptic: true, onPressed: () => _step('AT_STORE')),

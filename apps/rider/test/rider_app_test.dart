@@ -11,6 +11,7 @@ import 'package:roj_flutter/ui/splash.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 import 'package:roj_rider/app.dart';
 import 'package:roj_rider/features/history.dart';
+import 'package:roj_rider/features/home.dart';
 import 'package:roj_rider/router.dart';
 import 'package:roj_rider/state/app_state.dart';
 import 'package:roj_rider/state/location_sender.dart';
@@ -95,6 +96,34 @@ void main() {
   });
 
   /* ------------------------------------------------------------------ Home + realtime */
+  test('latest and nearest sort by assignment and next stop without hiding unknown distances', () {
+    const here = LatLngD(-6.75, 39.27);
+    final jobs = <Json>[
+      {'id': 'missing'},
+      {'id': 'pickup', 'status': 'ACCEPTED', 'store': {'location': {'lat': -6.70, 'lng': 39.27}}, 'createdAt': '2026-01-02'},
+      {'id': 'customer', 'status': 'EN_ROUTE', 'dropoff': {'location': {'lat': -6.751, 'lng': 39.27}}, 'timeline': {'accepted': '2026-02-01'}},
+    ];
+    List<String> ids(JobSort sort, LatLngD? point) => sortedJobs(jobs, sort, point).map((j) => j.str('id')).toList();
+    expect(ids(JobSort.closest, here), ['customer', 'pickup', 'missing']);
+    expect(ids(JobSort.latest, null), ['customer', 'pickup', 'missing']);
+    expect(ids(JobSort.closest, null), ids(JobSort.all, here));
+    expect(jobs.first['id'], 'missing');
+  });
+
+  testWidgets('assigned orders show sort options and a wrapping store name', (t) async {
+    final me = fx('rider_me');
+    final job = (me['jobs'] as List).first as Map;
+    const store = 'Room of Jeans Dar es Salaam Mikocheni Branch Main Store and Collection Point';
+    job['store']['name'] = store;
+    final h = await _open(t, '/', overrides: {'/rider/me': () => me});
+    for (final label in ['Latest', 'Close to you', 'All']) {
+      await t.tap(find.text(label));
+      await settle(t);
+    }
+    expect(t.widget<Text>(find.text(store).first).maxLines, isNull);
+    await _close(t, h);
+  });
+
   testWidgets('Home reacts to job.assigned from the socket: the card slides in with the alert', (t) async {
     var me = fx('rider_me_empty');
     final h = await _open(t, '/', overrides: {'/rider/me': () => me});

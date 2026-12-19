@@ -93,8 +93,11 @@ def test_full_lifecycle(world, admin_user):
     assert loc["ok"] and loc["nextIntervalSeconds"] == 3
     live = c.get(f"/v1/me/orders/{o['id']}").json()["delivery"]
     assert live["riderLocation"]["lat"] == -6.76 and live["riderLocation"]["heading"] == 270
-    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": 0, "lng": 0}, format="json").json()["code"] == "too_far"
-    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").status_code == 200
+    assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": 0, "lng": 0}, format="json").status_code == 200
+    job = DeliveryJob.objects.get(pk=jid)
+    dispatch._arrival_rule(job, 0, 0, 5, timezone.now())
+    job.refresh_from_db()
+    assert job.status == "ARRIVED"
     bad = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "pin": "0000" if pin != "0000" else "1111"}, format="json")
     assert bad.status_code == 400 and bad.json()["code"] == "pin_invalid"
     if j["payment"]["collect"]:

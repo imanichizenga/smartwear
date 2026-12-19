@@ -2,7 +2,7 @@
 Dispatch engine.
 
 Automatic dispatch assigns an approved rider using presence, outstanding jobs and distance
-from the pickup. Riders work through those assignments in acceptance order. Hybrid dispatch
+from the pickup. Riders can start their assignments in any order. Hybrid dispatch
 sends timed offers to nearby riders using Redis GEO and heartbeat data. Manual dispatch
 waits for an administrator. All three modes use the delivery and order state machines.
 """
@@ -46,7 +46,6 @@ MAX_SPEED_MPS = 60  # 216 km/h: a jump faster than this from the last fix is a G
 MIN_BROADCAST_GAP_S = 0.8  # throttle: a burst of fixes still reaches clients at most ~1/s
 ARRIVAL_ACCURACY_CREDIT_M = 30  # distance − min(accuracy, 30) ≤ radius
 LEAVE_MARGIN_M = 150  # ARRIVED → EN_ROUTE again when this far outside the radius
-START_FIX_MAX_AGE_S = 120
 
 
 def _r():
@@ -60,6 +59,13 @@ def _cfg():
 # ================================================================ presence
 def active_job_count(rider: Rider) -> int:
     return DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).count()
+
+
+def _remaining_presence(rider: Rider) -> str:
+    statuses = set(DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).values_list("status", flat=True))
+    if statuses & {"PICKED_UP", "EN_ROUTE", "ARRIVED"}:
+        return "EN_ROUTE"
+    return "ASSIGNED" if statuses else "IDLE"
 
 
 def go_online(rider: Rider, lat: float, lng: float) -> Rider:
@@ -225,7 +231,7 @@ def _arrival_rule(job: DeliveryJob, lat: float, lng: float, accuracy: float | No
     dist = maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
     effective = dist - min(accuracy if accuracy is not None else ARRIVAL_ACCURACY_CREDIT_M, ARRIVAL_ACCURACY_CREDIT_M)
     if job.status == "ARRIVED":
-        if dist > cfg.arrivalRadiusMeters + LEAVE_MARGIN_M:
+        if job.inside_since is not None and dist > cfg.arrivalRadiusMeters + LEAVE_MARGIN_M:
             DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
             advance(job, "EN_ROUTE", actor="system")
             job.refresh_from_db()
@@ -589,18 +595,25 @@ def expire(job_id: str, offer_ids: list[int]) -> None:
     logger.info("expired %s offers for %s", n, job_id)
 
 
+def _lock_offer(rider: Rider, offer_id: int):
+    # All contenders lock the same job before touching any offer, as do expiry and auto-assignment.
+    offers = DeliveryOffer.objects.filter(pk=offer_id, rider=rider)
+    job_id = offers.values_list("job_id", flat=True).first()
+    if job_id is None:
+        return None, None
+    job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order").filter(pk=job_id).first()
+    return job, offers.select_for_update().filter(job_id=job_id).first()
+
+
 @transaction.atomic
 def accept(rider: Rider, offer_id: int) -> DeliveryJob:
-    offer = DeliveryOffer.objects.select_for_update().filter(id=offer_id, rider=rider).first()
-    if offer is None:
+    job, offer = _lock_offer(rider, offer_id)
+    if not job or not offer:
         raise ApiError.not_found("Offer")
-    job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order").get(id=offer.job_id)
-    if offer.status != "PENDING" or offer.expires_at < timezone.now():
-        raise ApiError.conflict("offer_gone", "This request has expired")
-    if job.status not in ("OFFERED", "SEARCHING") or job.rider_id:
-        offer.status = "WITHDRAWN"
-        offer.save(update_fields=["status"])
+    if job.rider_id and job.rider_id != rider.pk:
         raise ApiError.conflict("offer_taken", "Another rider accepted this delivery")
+    if offer.status != "PENDING" or offer.expires_at <= timezone.now() or job.status not in ("OFFERED", "SEARCHING") or job.rider_id:
+        raise ApiError.conflict("offer_gone", "This request has expired")
     if rider.status != "ACTIVE" or rider.presence == "OFFLINE":
         raise ApiError.forbidden("Go online to accept deliveries")
     now = timezone.now()
@@ -646,12 +659,11 @@ def _assign(job: DeliveryJob, rider: Rider, *, actor: str, actor_id: str = "") -
 
 @transaction.atomic
 def decline(rider: Rider, offer_id: int, reason: str = "") -> None:
-    offer = DeliveryOffer.objects.select_for_update().filter(id=offer_id, rider=rider, status="PENDING").first()
-    if offer is None:
+    job, offer = _lock_offer(rider, offer_id)
+    if not job or not offer or offer.status != "PENDING":
         return
     offer.status, offer.responded_at, offer.decline_reason = "DECLINED", timezone.now(), reason[:60]
     offer.save(update_fields=["status", "responded_at", "decline_reason"])
-    job = DeliveryJob.objects.select_for_update().get(id=offer.job_id)
     if job.status == "OFFERED" and not DeliveryOffer.objects.filter(job=job, status="PENDING").exists():
         job.status = "SEARCHING"
         job.save(update_fields=["status"])
@@ -668,15 +680,12 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     from commerce.services.orders import reveal_pin, transition
 
     job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order", "rider__user").get(pk=job.pk)
+    # The assignment may have changed since the request was authorised in RiderJobView.
+    if actor == "rider" and (not job.rider_id or str(job.rider.user_id) != actor_id):
+        raise ApiError.conflict("offer_taken", "This delivery is no longer assigned to you")
     state.assert_delivery(job.status, to, actor)
     order = job.order
     cfg = _cfg()
-    if to == "STARTED" and actor == "rider" and cfg.mode == "auto":
-        held = DeliveryJob.objects.filter(rider_id=job.rider_id, status__in=state.RIDER_HOLDS)
-        if held.exclude(status="ACCEPTED").exists() or held.order_by("accepted_at", "created_at", "pk").first().pk != job.pk:
-            raise ApiError.conflict("queued", "Finish the earlier delivery before starting this one")
-    if to == "STARTED" and actor == "rider" and cfg.startRequiresNearStore:
-        _assert_near_store(job, lat, lng, cfg.startMaxDistanceFromStoreMeters)
     if to == "COMPLETED" and cash_collected:
         job.cash_collected_at = timezone.now()
     if to == "COMPLETED" and actor == "rider" and cfg.deliveryPinEnabled:
@@ -693,11 +702,9 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
             raise ApiError("Take a photo at the door to complete this delivery", status_code=400, code="photo_required")
         if cfg.codRequiresCashConfirm and order.payment_method == "CASH_ON_DELIVERY" and order.payment_status != "PAID" and not cash_collected:
             raise ApiError("Confirm you collected the cash first", status_code=400, code="cash_not_confirmed", details={"amount": order.total, "currency": order.currency})
-    # Proximity check only when the customer gave real coordinates (manual orders without GPS have none).
-    if to == "ARRIVED" and lat is not None and lng is not None and job.order.destination is not None:
-        dist = maps.haversine_m((lat, lng), (job.dropoff.y, job.dropoff.x))
-        if dist > 600:
-            raise ApiError.conflict("too_far", f"You're {dist / 1000:.1f} km from the drop-off. Get closer before marking arrived.")
+    # A manual arrival has no GPS dwell. A later fix must not undo the rider's decision.
+    if to == "ARRIVED" and actor == "rider":
+        job.inside_since = None
     field = RIDER_STEPS.get(to)
     if field:
         setattr(job, field, timezone.now())
@@ -721,7 +728,7 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     if to == "COMPLETED":
         from django.db.models import F
 
-        Rider.objects.filter(pk=job.rider_id).update(deliveries_count=F("deliveries_count") + 1, presence="IDLE" if active_job_count(job.rider) == 0 else "ASSIGNED")
+        Rider.objects.filter(pk=job.rider_id).update(deliveries_count=F("deliveries_count") + 1, presence=_remaining_presence(job.rider))
     if to != "ARRIVED":
         job.inside_since = None
         DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
@@ -787,19 +794,6 @@ def _record_handover(job: DeliveryJob, lat: float | None, lng: float | None) -> 
             SavedPlace.objects.filter(pk=sp.pk).update(last_handover=at, last_handover_at=timezone.now())
 
 
-def _assert_near_store(job: DeliveryJob, lat: float | None, lng: float | None, max_m: int) -> None:
-    """Start needs location permission (a fresh fix) and the rider within `startMaxDistanceFromStoreMeters`."""
-    rider = job.rider
-    if lat is None or lng is None:
-        fresh = rider and rider.last_location and rider.last_seen_at and (timezone.now() - rider.last_seen_at).total_seconds() <= START_FIX_MAX_AGE_S
-        if not fresh:
-            raise ApiError.conflict("location_needed", "Turn on location to start — the customer follows you live from here")
-        lat, lng = rider.last_location.y, rider.last_location.x
-    dist = maps.haversine_m((lat, lng), (job.pickup.y, job.pickup.x))
-    if dist > max_m:
-        raise ApiError.conflict("too_far_from_store", f"You're {dist / 1000:.1f} km from {job.store.name}. Start when you're at the store.", {"distanceMeters": int(dist), "maxMeters": max_m})
-
-
 @transaction.atomic
 def rider_release(job: DeliveryJob, rider: Rider, reason: str) -> DeliveryJob:
     """Rider cancels before pickup → automatic re-dispatch."""
@@ -814,7 +808,7 @@ def rider_release(job: DeliveryJob, rider: Rider, reason: str) -> DeliveryJob:
     job.route_polyline, job.eta_seconds, job.route_leg, job.route_traffic, job.route_steps, job.route_alternatives = "", None, "", [], [], []
     job.predicted_store_at = None
     job.save()
-    Rider.objects.filter(pk=rider.pk).update(presence="IDLE")
+    Rider.objects.filter(pk=rider.pk).update(presence=_remaining_presence(rider))
     from .batching import schedule_replan
 
     schedule_replan(rider.id)
@@ -838,10 +832,11 @@ def manual_assign(job: DeliveryJob, rider: Rider, *, admin) -> DeliveryJob:
         if job.status not in ("ACCEPTED", "STARTED", "AT_STORE"):
             raise ApiError.conflict("picked_up", "The order is already picked up — reassigning isn't possible")
         old = job.rider
+        job.offers.filter(status="ACCEPTED").update(status="WITHDRAWN")
         job.status = "SEARCHING"
         job.rider = None
         job.save(update_fields=["status", "rider"])
-        Rider.objects.filter(pk=old.pk).update(presence="IDLE")
+        Rider.objects.filter(pk=old.pk).update(presence=_remaining_presence(old))
         broadcast(f"rider.{old.id}", {"type": "job.reassigned", "jobId": str(job.id)})
         if job.order.status == "ASSIGNED":
             from commerce.services.orders import transition
@@ -870,7 +865,7 @@ def cancel_job(job: DeliveryJob, *, actor: str, reason: str) -> None:
     order_chat.job_event(job, "CANCELLED")
     if rider_id:
         r = Rider.objects.get(pk=rider_id)
-        Rider.objects.filter(pk=rider_id).update(presence="IDLE" if active_job_count(r) == 0 else "ASSIGNED")
+        Rider.objects.filter(pk=rider_id).update(presence=_remaining_presence(r))
         transaction.on_commit(lambda: broadcast(f"rider.{rider_id}", {"type": "job.cancelled", "jobId": str(job.id), "reason": reason}))
         from .batching import schedule_replan
 

@@ -45,7 +45,7 @@ void main() {
   testWidgets('slide to Start opens guidance to the store with our order card on top', (t) async {
     final job = _job(0);
     final id = job.str('id');
-    var me = fx('rider_me');
+    var me = fx('rider_me')..['sequentialQueue'] = true;
     final h = await _open(t, '/jobs/$id', overrides: {
       '/rider/me': () => me,
       'POST /rider/jobs/$id': () {
@@ -104,34 +104,23 @@ void main() {
     await _close(t, h);
   });
 
-  testWidgets('when the SDK cannot start, the rider is sent to the maps app', (t) async {
-    final id = _job(1).str('id');
-    final h = await _open(t, '/jobs/$id');
-    h.nav.result = NavStart.unavailable;
-    await t.tap(find.byKey(const ValueKey('navigate')));
-    await settle(t, rounds: 16);
-    expect(find.text('In-app navigation isn’t available on this phone. Opening Maps.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('fake-nav-view')), findsNothing);
-    expect(h.launcher.launched.single, startsWith('google.navigation:q='));
-    expect(_navPosts(h, id), [
-      {'event': 'started', 'mode': 'external'},
-    ]);
-    await _close(t, h);
-  });
-
-  testWidgets('declined terms fall back too, and Open in Maps stays on the order sheet', (t) async {
-    final id = _job(1).str('id');
-    final h = await _open(t, '/jobs/$id');
-    h.nav.result = NavStart.termsDeclined;
-    await t.tap(find.byKey(const ValueKey('navigate')));
-    await settle(t, rounds: 16);
-    expect(find.text('Navigation terms not accepted. Opening Maps instead.'), findsOneWidget);
-    expect(h.launcher.launched, hasLength(1));
-    await t.tap(find.byKey(const ValueKey('open-in-maps')));
-    await settle(t, rounds: 4);
-    expect(h.launcher.launched, hasLength(2));
-    await _close(t, h);
-  });
+  for (final result in [NavStart.unavailable, NavStart.termsDeclined]) {
+    testWidgets('$result keeps the route in Rider until the driver chooses Maps', (t) async {
+      final id = _job(1).str('id');
+      final h = await _open(t, '/jobs/$id');
+      h.nav.result = result;
+      await t.tap(find.byKey(const ValueKey('navigate')));
+      await settle(t, rounds: 16);
+      expect(find.byKey(const ValueKey('nav-preview')), findsOneWidget);
+      expect(h.launcher.launched, isEmpty);
+      expect(_navPosts(h, id), isEmpty);
+      await t.tap(find.byKey(const ValueKey('open-in-maps')).hitTestable());
+      await settle(t);
+      expect(h.launcher.launched.single, startsWith('google.navigation:q='));
+      expect(_navPosts(h, id).single, {'event': 'started', 'mode': 'external'});
+      await _close(t, h);
+    });
+  }
 
   testWidgets('an unhandled native intent falls back to browser directions and reports launch failure', (t) async {
     final id = _job(1).str('id');
@@ -139,27 +128,28 @@ void main() {
     (cfg['riderApp'] as Map)['inAppNavigation'] = false;
     final h = await _open(t, '/jobs/$id', overrides: {'/config/public': () => cfg});
     h.launcher.handles = (url) => url.startsWith('https://');
-    await t.tap(find.byKey(const ValueKey('navigate')));
+    await t.tap(find.byKey(const ValueKey('open-in-maps')));
     await settle(t);
     expect(h.launcher.launched, [startsWith('google.navigation:'), startsWith('https://')]);
     h.launcher.handles = (_) => false;
-    await t.tap(find.byKey(const ValueKey('navigate')));
+    await t.tap(find.byKey(const ValueKey('open-in-maps')));
     await settle(t);
     expect(find.text('Could not open directions. Check that a maps app or browser is available.'), findsOneWidget);
     expect(_navPosts(h, id), hasLength(1));
     await _close(t, h);
   });
 
-  testWidgets('with in-app navigation off, Navigate opens the maps app directly', (t) async {
+  testWidgets('with the SDK disabled, Navigate still opens the delivery map', (t) async {
     final id = _job(1).str('id');
     final cfg = fx('config');
     (cfg['riderApp'] as Map)['inAppNavigation'] = false;
     final h = await _open(t, '/jobs/$id', overrides: {'/config/public': () => cfg});
-    expect(find.byKey(const ValueKey('open-in-maps')), findsNothing);
+    expect(find.byKey(const ValueKey('open-in-maps')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('navigate')));
     await settle(t, rounds: 6);
     expect(h.nav.calls, isEmpty);
-    expect(h.launcher.launched.single, startsWith('google.navigation:q='));
+    expect(h.launcher.launched, isEmpty);
+    expect(find.byKey(const ValueKey('nav-preview')), findsOneWidget);
     await _close(t, h);
   });
 }

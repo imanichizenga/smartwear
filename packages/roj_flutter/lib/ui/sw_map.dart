@@ -1028,11 +1028,11 @@ class _PinWithChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: c.surface,
-              borderRadius: BorderRadius.circular(SwRadius.full),
+              borderRadius: BorderRadius.circular(SwRadius.md),
               border: Border.all(color: c.mapOffice.withValues(alpha: 0.6)),
               boxShadow: [BoxShadow(color: c.ink.withValues(alpha: 0.16), blurRadius: 8, offset: const Offset(0, 2))],
             ),
-            child: Text(m.label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption.copyWith(fontWeight: FontWeight.w700, color: c.ink, height: 1.2)),
+            child: Text(m.label!, textAlign: TextAlign.center, style: context.type.caption.copyWith(fontWeight: FontWeight.w700, color: c.ink, height: 1.2)),
           ),
         ),
       ),

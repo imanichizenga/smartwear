@@ -60,12 +60,44 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _HomeList extends ConsumerWidget {
+enum JobSort { all, latest, closest }
+
+bool _pickup(Json job) => const {'ACCEPTED', 'STARTED', 'AT_STORE'}.contains(job.str('status'));
+
+double? nextStopMeters(Json job, LatLngD? here) {
+  final point = LatLngD.fromJson(job.obj(_pickup(job) ? 'store' : 'dropoff')?['location']);
+  return here == null || point == null ? null : distanceMeters(here, point);
+}
+
+List<Json> sortedJobs(List<Json> jobs, JobSort sort, LatLngD? here) {
+  if (sort == JobSort.all) return jobs;
+  int timestamp(Json j) => (DateTime.tryParse(j.obj('timeline')?.str('accepted') ?? '') ??
+      DateTime.tryParse(j.str('createdAt')))?.microsecondsSinceEpoch ?? 0;
+  final ranked = [
+    for (final (i, job) in jobs.indexed)
+      (index: i, job: job, score: sort == JobSort.latest ? -timestamp(job) : nextStopMeters(job, here) ?? double.infinity),
+  ];
+  ranked.sort((a, b) {
+    final cmp = a.score.compareTo(b.score);
+    return cmp == 0 ? a.index.compareTo(b.index) : cmp;
+  });
+  return [for (final row in ranked) row.job];
+}
+
+class _HomeList extends ConsumerStatefulWidget {
   const _HomeList({required this.st});
   final RiderState st;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_HomeList> createState() => _HomeListState();
+}
+
+class _HomeListState extends ConsumerState<_HomeList> {
+  JobSort sort = JobSort.all;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.st;
     final s = ref.s;
     final access = ref.watch(locationAccessProvider).value;
     final locWarn = (st.online || st.jobs.isNotEmpty) && access != null && access != 'always';
@@ -90,13 +122,26 @@ class _HomeList extends ConsumerWidget {
             s('rapp.assigned'),
             padding: const EdgeInsets.only(top: SwSpace.s8, bottom: SwSpace.s3),
           ),
+          if (st.jobs.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: SwSpace.s3),
+              child: Wrap(spacing: SwSpace.s2, runSpacing: SwSpace.s2, children: [
+                for (final option in JobSort.values)
+                  ChoiceChipSw(
+                    label: s('rapp.sort.${option.name}'),
+                    selected: option == sort,
+                    dense: true,
+                    onTap: () => setState(() => sort = option),
+                  ),
+              ]),
+            ),
           if (st.jobs.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: SwSpace.s4),
               child: EmptyState(icon: Ic.package, title: s('rapp.empty.title'), body: s('rapp.empty.body')),
             )
           else
-            for (final (i, j) in st.jobs.indexed)
+            for (final (i, j) in sortedJobs(st.jobs, sort, st.here).indexed)
               Padding(
                 padding: const EdgeInsets.only(bottom: SwSpace.s3),
                 child: _SlideIn(
@@ -146,7 +191,7 @@ class PlanStops extends ConsumerWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(s(st.str('kind') == 'pickup' ? 'rapp.plan.pickup' : 'rapp.plan.dropoff', {'number': st.str('number')}), style: context.type.titleS, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    Text(st.str('kind') == 'pickup' ? st.str('store') : st.str('area'), style: context.type.caption.copyWith(color: c.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(st.str('kind') == 'pickup' ? st.str('store') : st.str('area'), style: context.type.caption.copyWith(color: c.muted)),
                   ]),
                 ),
                 if (DateTime.tryParse(st.str('etaAt')) case final at?) Text(TimeOfDay.fromDateTime(at.toLocal()).format(context), style: context.type.caption.copyWith(color: c.muted)),
@@ -421,8 +466,8 @@ class JobCard extends ConsumerWidget {
     final s = ref.s;
     final c = context.sw;
     final store = job.obj('store') ?? const {};
-    final storePt = LatLngD.fromJson(store['location']);
-    final dist = here != null && storePt != null ? distanceMeters(here!, storePt) : null;
+    final dist = nextStopMeters(job, here);
+    final trip = job['distanceMeters'] as num?;
     final area = job.obj('dropoff')?.strN('area') ?? job.obj('dropoff')?.strN('label') ?? '';
     final total = job.obj('totals')?.integer('total') ?? 0;
     return PressableLink(
@@ -458,9 +503,8 @@ class JobCard extends ConsumerWidget {
                 const PlaceDot(store: true),
                 const SizedBox(width: SwSpace.s3),
                 Expanded(
-                  child: Text(store.str('name'), style: context.type.titleM, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(store.str('name'), style: context.type.titleM),
                 ),
-                if (dist != null) Text(s('rapp.toStore', {'distance': fmtDistance(dist)}), style: context.type.caption.copyWith(color: c.muted)),
               ],
             ),
             Padding(
@@ -478,6 +522,17 @@ class JobCard extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: SwSpace.s2),
+            Wrap(spacing: SwSpace.s3, runSpacing: SwSpace.s1, children: [
+              Text(
+                dist == null
+                    ? s('rapp.distanceUnknown')
+                    : s(_pickup(job) ? 'rapp.toStore' : 'rapp.toCustomer', {'distance': fmtDistance(dist)}),
+                style: context.type.bodyS,
+              ),
+              if (trip != null && trip > 0)
+                Text(s('rider.trip', {'distance': fmtDistance(trip)}), style: context.type.bodyS.copyWith(color: c.muted)),
+            ]),
             const SizedBox(height: SwSpace.s4),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -599,100 +654,102 @@ class _OfferOverlayState extends ConsumerState<_OfferOverlay> with SingleTickerP
             margin: const EdgeInsets.all(SwSpace.s3),
             padding: const EdgeInsets.all(SwSpace.s6),
             decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(SwRadius.lg)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(caps(s('rider.newRequest')), style: context.type.label.copyWith(color: c.accent)),
-                          const SizedBox(height: SwSpace.s1),
-                          Text(formatMoney(o.integer('earning'), o.str('currency', 'TZS')), style: context.type.displayL),
-                          Text(s('rider.estimatedEarning'), style: context.type.caption.copyWith(color: c.muted)),
-                        ],
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(caps(s('rider.newRequest')), style: context.type.label.copyWith(color: c.accent)),
+                            const SizedBox(height: SwSpace.s1),
+                            Text(formatMoney(o.integer('earning'), o.str('currency', 'TZS')), style: context.type.displayL),
+                            Text(s('rider.estimatedEarning'), style: context.type.caption.copyWith(color: c.muted)),
+                          ],
+                        ),
                       ),
-                    ),
-                    AnimatedBuilder(
-                      animation: _ring,
-                      builder: (_, _) {
-                        final left = (_total * (1 - _ring.value)).ceil();
-                        return SizedBox(
-                          width: 76,
-                          height: 76,
-                          child: CustomPaint(
-                            painter: _RingPainter(1 - _ring.value, left <= 5 ? c.danger : c.ink, c.hairline),
-                            child: Center(
-                              child: Text(s('rider.offerExpires', {'seconds': left}), style: context.type.priceM.copyWith(color: left <= 5 ? c.danger : c.ink)),
+                      AnimatedBuilder(
+                        animation: _ring,
+                        builder: (_, _) {
+                          final left = (_total * (1 - _ring.value)).ceil();
+                          return SizedBox(
+                            width: 76,
+                            height: 76,
+                            child: CustomPaint(
+                              painter: _RingPainter(1 - _ring.value, left <= 5 ? c.danger : c.ink, c.hairline),
+                              child: Center(
+                                child: Text(s('rider.offerExpires', {'seconds': left}), style: context.type.priceM.copyWith(color: left <= 5 ? c.danger : c.ink)),
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SwSpace.s5),
-                Row(
-                  children: [
-                    const PlaceDot(store: true),
-                    const SizedBox(width: SwSpace.s3),
-                    Expanded(
-                      child: Text(store.str('name'), style: context.type.titleM, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                    Text(
-                      s('rapp.toStore', {'distance': fmtDistance(o['distanceToStoreMeters'] as num?)}),
-                      style: context.type.caption.copyWith(color: c.muted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SwSpace.s2),
-                Row(
-                  children: [
-                    const PlaceDot(store: false),
-                    const SizedBox(width: SwSpace.s3),
-                    Expanded(
-                      child: Text(o.obj('dropoffArea')?.str('label') ?? '', style: context.type.bodyM, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                    Text(s('rider.trip', {'distance': fmtDistance(o['tripDistanceMeters'] as num?)}), style: context.type.caption.copyWith(color: c.muted)),
-                  ],
-                ),
-                const SizedBox(height: SwSpace.s6),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: SwButton(
-                        label: s('rider.decline'),
-                        variant: SwButtonVariant.secondary,
-                        large: true,
-                        onPressed: () => ref.read(riderProvider.notifier).decline(o.integer('id')),
-                      ),
-                    ),
-                    const SizedBox(width: SwSpace.s3),
-                    Expanded(
-                      flex: 3,
-                      child: SwButton(
-                        label: s('rider.accept'),
-                        icon: Ic.check,
-                        variant: SwButtonVariant.premium,
-                        large: true,
-                        haptic: true,
-                        onPressed: () async {
-                          try {
-                            await ref.read(riderProvider.notifier).accept(o.integer('id'));
-                          } on ApiException catch (e) {
-                            if (context.mounted) showSwToast(context, e.message, error: true);
-                            ref.read(riderProvider.notifier).offerExpired();
-                          }
+                          );
                         },
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: SwSpace.s5),
+                  Row(
+                    children: [
+                      const PlaceDot(store: true),
+                      const SizedBox(width: SwSpace.s3),
+                      Expanded(
+                        child: Text(store.str('name'), style: context.type.titleM),
+                      ),
+                      Text(
+                        s('rapp.toStore', {'distance': fmtDistance(o['distanceToStoreMeters'] as num?)}),
+                        style: context.type.caption.copyWith(color: c.muted),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SwSpace.s2),
+                  Row(
+                    children: [
+                      const PlaceDot(store: false),
+                      const SizedBox(width: SwSpace.s3),
+                      Expanded(
+                        child: Text(o.obj('dropoffArea')?.str('label') ?? '', style: context.type.bodyM, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                      Text(s('rider.trip', {'distance': fmtDistance(o['tripDistanceMeters'] as num?)}), style: context.type.caption.copyWith(color: c.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: SwSpace.s6),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: SwButton(
+                          label: s('rider.decline'),
+                          variant: SwButtonVariant.secondary,
+                          large: true,
+                          onPressed: () => ref.read(riderProvider.notifier).decline(o.integer('id')),
+                        ),
+                      ),
+                      const SizedBox(width: SwSpace.s3),
+                      Expanded(
+                        flex: 3,
+                        child: SwButton(
+                          label: s('rider.accept'),
+                          icon: Ic.check,
+                          variant: SwButtonVariant.premium,
+                          large: true,
+                          haptic: true,
+                          onPressed: () async {
+                            try {
+                              await ref.read(riderProvider.notifier).accept(o.integer('id'));
+                            } on ApiException catch (e) {
+                              if (context.mounted) showSwToast(context, e.message, error: true);
+                              ref.read(riderProvider.notifier).offerExpired();
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

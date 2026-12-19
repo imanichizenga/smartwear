@@ -167,6 +167,8 @@ configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
 }
 
 dependencies {
+    // 8.2 fixes the release startup crash in the Flutter plugin's 8.1 dependency (Google issue 586824094).
+    if (!mapsOnly) implementation("com.google.android.libraries.navigation:navigation:8.2.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
 

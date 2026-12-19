@@ -1,4 +1,4 @@
-"""Milestone 3 — dispatch: manual by default (admin assigns), an explicit Start step (near the store, fresh fix;
+"""Milestone 3 — dispatch: independent starts for assigned jobs (any distance;
 the customer sees the rider only from then on), the server-decided arrival rule (accuracy-adjusted radius + dwell,
 jitter-proof, leaving returns to EN_ROUTE), location validation (accuracy cap, impossible speed, order) and the
 ETA cadence (≤ one route call per 20 s, `job.route` on a new polyline)."""
@@ -83,7 +83,7 @@ def test_explicit_manual_mode_waits_for_assignment(world, admin_user):  # noqa: 
     assert job.status == "SEARCHING"  # shown in "To assign"
 
 
-def test_auto_assign_without_gps_or_online_presence_queues_second_job(world):  # noqa: F811
+def test_auto_assign_without_gps_allows_starting_in_any_order(world):  # noqa: F811
     assert settings_service.get("delivery.dispatch").mode == "auto"
     rc = rider_client(world["riderUser"])
     first, second = (_order(world)[2] for _ in range(2))
@@ -94,7 +94,10 @@ def test_auto_assign_without_gps_or_online_presence_queues_second_job(world):  #
     assert [j["id"] for j in me["jobs"]] == [str(first.pk), str(second.pk)]
     assert me["activeJob"]["id"] == str(first.pk)
     result = rc.post(f"/v1/rider/jobs/{second.pk}", {"step": "STARTED"}, format="json")
-    assert result.status_code == 409 and result.json()["code"] == "queued"
+    assert me["sequentialQueue"] is False
+    assert result.status_code == 200
+    assert rc.post(f"/v1/rider/jobs/{first.pk}", {"step": "STARTED"}, format="json").status_code == 200
+    assert DeliveryJob.objects.filter(rider=world["rider"], status="STARTED").count() == 2
 
 
 def test_auto_assign_prefers_free_then_closest_and_retries_old_orders(world, admin_user):  # noqa: F811
@@ -118,16 +121,10 @@ def test_auto_assign_prefers_free_then_closest_and_retries_old_orders(world, adm
     assert res.json()["riderId"] == str(far.pk)
 
 
-def test_start_needs_a_fresh_fix_near_the_store(world, admin_user, django_capture_on_commit_callbacks, events):  # noqa: F811
+def test_start_far_from_store(world, admin_user, django_capture_on_commit_callbacks, events):  # noqa: F811
     c, rc, o, jid = _assigned(world, admin_user, online_at=north_of(NEAR_STORE, 2000))
-    far = rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED"}, format="json")
-    assert far.status_code == 409 and far.json()["code"] == "too_far_from_store" and far.json()["details"]["maxMeters"] == 300
-    Rider.objects.filter(id=world["rider"].id).update(last_seen_at=timezone.now() - timedelta(minutes=5))
-    stale = rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED"}, format="json")
-    assert stale.status_code == 409 and stale.json()["code"] == "location_needed"
-    # The app sends its current fix with the request.
     with django_capture_on_commit_callbacks(execute=True):
-        ok = rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED", "lat": NEAR_STORE[0], "lng": NEAR_STORE[1]}, format="json")
+        ok = rc.post(f"/v1/rider/jobs/{jid}", {"step": "STARTED", "lat": 0, "lng": 0}, format="json")
     assert ok.status_code == 200 and ok.json()["status"] == "STARTED" and ok.json()["nextStep"] == "AT_STORE"
     started = [(g, e) for g, e in events if e["type"] == "job.started"]
     assert {g for g, _ in started} == {"dispatch", f"order.{o['id']}", f"rider.{world['rider'].id}"}
@@ -247,3 +244,48 @@ def test_photo_required_setting(world, admin_user, django_capture_on_commit_call
     rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json")
     r = rc.post(f"/v1/rider/jobs/{jid}", {"step": "COMPLETED", "cashCollected": True}, format="json")
     assert r.status_code == 400 and r.json()["code"] == "photo_required"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_simultaneous_offers_have_exactly_one_winner(world):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import connections
+
+    from accounts.models import User
+    from core.exceptions import ApiError
+    from delivery.models import DeliveryOffer
+
+    settings_service.update("delivery.dispatch", {"mode": "manual"})
+    _, _, job = _order(world)
+    job.status = "OFFERED"
+    job.save(update_fields=["status"])
+    first = world["rider"]
+    first.presence = "IDLE"
+    first.save(update_fields=["presence"])
+    other = Rider.objects.create(user=User.objects.create(name="Second rider"), status="ACTIVE", presence="IDLE")
+    offers = [DeliveryOffer.objects.create(job=job, rider=r, expires_at=timezone.now() + timedelta(minutes=1))
+              for r in (first, other)]
+    gate = Barrier(2)
+
+    def claim(offer):
+        try:
+            gate.wait(timeout=10)
+            return dispatch.accept(offer.rider, offer.pk).rider_id
+        except ApiError as exc:
+            assert exc.status_code == 409 and exc.code == "offer_taken"
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, offers))
+    job.refresh_from_db()
+    assert results.count(None) == 1
+    assert job.rider_id in results
+    assert job.offers.get(status="ACCEPTED").rider_id == job.rider_id
+    loser = job.offers.get(status="WITHDRAWN").rider
+    assert rider_client(loser.user).post(f"/v1/rider/jobs/{job.pk}", {"step": "STARTED"}, format="json").status_code == 404
+    with pytest.raises(ApiError, match="no longer assigned"):
+        dispatch.advance(job, "STARTED", actor="rider", actor_id=str(loser.user_id))

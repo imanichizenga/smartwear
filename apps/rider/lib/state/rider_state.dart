@@ -40,9 +40,9 @@ class RiderState {
   Json? job(String id) => jobs.where((j) => j.str('id') == id).firstOrNull;
 
   /// Maps §4: the optimised stops while holding several orders (pickups and drop-offs in order); empty otherwise.
-  List<Json> get planStops => me.flag('sequentialQueue') ? const [] : me.obj('plan')?.list('stops') ?? const [];
+  List<Json> get planStops => me.obj('plan')?.list('stops') ?? const [];
 
-  /// The job past "assigned" (or the oldest one) — the one location sharing is for.
+  /// Representative order for the foreground notification. Tracking covers every started job.
   Json? get active => jobs.where((j) => j.str('status') != 'ACCEPTED').firstOrNull ?? jobs.firstOrNull;
 
   RiderState copy({Json? me, List<Json>? jobs, Object? offer = _keep, LatLngD? here, double? heading, Set<String>? fresh, Object? justCompleted = _keep}) =>
