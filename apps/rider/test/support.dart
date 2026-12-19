@@ -159,6 +159,7 @@ class SignedIn extends SessionNotifier {
 /// Records launched URLs (tel:, maps…) instead of leaving the app.
 class FakeLauncher extends Fake with MockPlatformInterfaceMixin implements UrlLauncherPlatform {
   final launched = <String>[];
+  bool Function(String) handles = (_) => true;
   @override
   LinkDelegate? get linkDelegate => null;
   @override
@@ -166,7 +167,7 @@ class FakeLauncher extends Fake with MockPlatformInterfaceMixin implements UrlLa
   @override
   Future<bool> launchUrl(String url, LaunchOptions options) async {
     launched.add(url);
-    return true;
+    return handles(url);
   }
 
   @override
@@ -181,7 +182,7 @@ class FakeLauncher extends Fake with MockPlatformInterfaceMixin implements UrlLa
     String? webOnlyWindowName,
   }) async {
     launched.add(url);
-    return true;
+    return handles(url);
   }
 }
 

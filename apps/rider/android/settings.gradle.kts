@@ -1,3 +1,5 @@
+import java.util.Base64
+
 pluginManagement {
     val flutterSdkPath =
         run {
@@ -26,3 +28,13 @@ plugins {
 }
 
 include(":app")
+
+// The Navigation SDK replaces the Maps SDK and requires its own Google Cloud entitlement.
+// Maps-only builds use the ordinary Maps SDK and hand driving directions to the phone.
+val mapsOnly = providers.gradleProperty("dart-defines").orNull.orEmpty().split(",").any {
+    String(Base64.getDecoder().decode(it)) == "MAPS_ONLY=true"
+}
+if (mapsOnly) {
+    project(":google_navigation_flutter").projectDir = file("external-navigation")
+}
+gradle.extra["mapsOnly"] = mapsOnly

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { VEHICLE_TYPES, type VehicleType } from '../enums';
 
 export const DispatchSettingsSchema = z.object({
-  /** manual (default, the owner's workflow): new jobs wait in "To assign"; auto/hybrid offer to riders. */
-  mode: z.enum(['auto', 'manual', 'hybrid']).default('manual'),
+  /** Auto assigns directly, hybrid sends offers, and manual waits for a dispatcher. */
+  mode: z.enum(['auto', 'manual', 'hybrid']).default('auto'),
   /** 'sequential' offers one rider at a time; 'batch' offers to N riders and first to accept wins. */
   strategy: z.enum(['sequential', 'batch']).default('sequential'),
   batchSize: z.number().int().min(1).max(10).default(3),

@@ -272,8 +272,8 @@ class WorkingHours(BaseModel):
 
 
 class DeliveryDispatch(BaseModel):
-    # manual (default, the owner's workflow): new jobs wait in "To assign" for an admin. auto/hybrid offer to riders.
-    mode: Literal["auto", "manual", "hybrid"] = "manual"
+    # Auto assigns directly. Hybrid offers jobs to riders. Manual waits for a dispatcher.
+    mode: Literal["auto", "manual", "hybrid"] = "auto"
     strategy: Literal["sequential", "batch"] = "sequential"
     batchSize: int = Field(3, ge=1, le=10)
     offerTimeoutSeconds: int = Field(20, ge=5, le=120)
@@ -281,7 +281,7 @@ class DeliveryDispatch(BaseModel):
     radiusStepMeters: int = Field(1500, ge=100)
     maxRadiusMeters: int = Field(12000, ge=500)
     maxRounds: int = Field(6, ge=1, le=20)
-    maxConcurrentJobsPerRider: int = Field(1, ge=1, le=5)
+    maxConcurrentJobsPerRider: int = Field(10, ge=1, le=50)
     eligibleVehicleTypes: list[Literal["MOTORBIKE", "BICYCLE", "CAR", "ON_FOOT"]] = ["MOTORBIKE", "BICYCLE", "CAR", "ON_FOOT"]
     heartbeatTtlSeconds: int = Field(45, ge=10)
     noRiderAlertMinutes: int = Field(5, ge=1)

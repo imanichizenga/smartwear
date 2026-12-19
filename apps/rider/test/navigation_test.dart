@@ -133,6 +133,23 @@ void main() {
     await _close(t, h);
   });
 
+  testWidgets('an unhandled native intent falls back to browser directions and reports launch failure', (t) async {
+    final id = _job(1).str('id');
+    final cfg = fx('config');
+    (cfg['riderApp'] as Map)['inAppNavigation'] = false;
+    final h = await _open(t, '/jobs/$id', overrides: {'/config/public': () => cfg});
+    h.launcher.handles = (url) => url.startsWith('https://');
+    await t.tap(find.byKey(const ValueKey('navigate')));
+    await settle(t);
+    expect(h.launcher.launched, [startsWith('google.navigation:'), startsWith('https://')]);
+    h.launcher.handles = (_) => false;
+    await t.tap(find.byKey(const ValueKey('navigate')));
+    await settle(t);
+    expect(find.text('Could not open directions. Check that a maps app or browser is available.'), findsOneWidget);
+    expect(_navPosts(h, id), hasLength(1));
+    await _close(t, h);
+  });
+
   testWidgets('with in-app navigation off, Navigate opens the maps app directly', (t) async {
     final id = _job(1).str('id');
     final cfg = fx('config');

@@ -16,7 +16,7 @@ from delivery.models import DeliveryJob, Rider, Vehicle
 from delivery.services import dispatch
 from inventory.models import InventoryLevel
 
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("auto_dispatch")]
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("offer_dispatch")]
 
 MIKOCHENI = (-6.7700, 39.2420)
 

@@ -363,7 +363,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       { title: 'Ranking weights', fields: ['weights'] },
     ],
     fields: {
-      mode: { label: 'Dispatch mode', options: { manual: 'Manual — a dispatcher assigns (new orders wait in “To assign”)', auto: 'Automatic — offered to nearby riders', hybrid: 'Automatic with dispatcher override' } },
+      mode: { label: 'Dispatch mode', options: { manual: 'Manual — a dispatcher assigns (new orders wait in “To assign”)', auto: 'Automatic — assign by availability and distance, queue extra orders', hybrid: 'Hybrid — send offers to nearby riders' } },
       strategy: { label: 'Offer strategy', options: { sequential: 'One rider at a time (nearest first)', batch: 'Several riders at once — first to accept wins' } },
       batchSize: { label: 'Riders per batch' },
       offerTimeoutSeconds: { label: 'Time to accept', suffix: 'seconds' },

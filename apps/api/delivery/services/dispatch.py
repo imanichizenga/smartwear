@@ -1,12 +1,10 @@
 """
 Dispatch engine.
 
-Online riders live in a Redis GEO set (`sw:riders:geo`) plus a per-rider hash with heartbeat, vehicle and
-active job count. A job is offered round by round: rank eligible riders near the store, offer to one
-(sequential) or N (batch, first to accept wins), expire after `offerTimeoutSeconds`, then try the next
-riders; the radius grows when nobody is in range. After `maxRounds` the job becomes NO_RIDER, admins are
-alerted and the customer is told (with the option to keep searching). Every state change is validated by
-delivery.state and mirrored onto the order.
+Automatic dispatch assigns an approved rider using presence, outstanding jobs and distance
+from the pickup. Riders work through those assignments in acceptance order. Hybrid dispatch
+sends timed offers to nearby riders using Redis GEO and heartbeat data. Manual dispatch
+waits for an administrator. All three modes use the delivery and order state machines.
 """
 from __future__ import annotations
 
@@ -170,7 +168,7 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     cfg = _cfg()
     now = timezone.now()
     at = recorded_at or now
-    jobs = list(DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).select_related("order"))
+    jobs = list(DeliveryJob.objects.filter(rider=rider, status__in=state.RIDER_HOLDS).select_related("order").order_by("accepted_at", "created_at", "pk"))
     lost = [j for j in jobs if j.location_lost_at]
     if lost:  # the phone is talking again
         DeliveryJob.objects.filter(pk__in=[j.pk for j in lost]).update(location_lost_at=None)
@@ -196,17 +194,19 @@ def update_location(rider: Rider, *, lat: float, lng: float, heading: float | No
     # Sample against the last *saved* ping (not the previous update): riders report every 3–5 s and
     # ~20 m apart, so comparing consecutive updates would never cross the thresholds.
     last = RiderLocationPing.objects.filter(rider=rider).order_by("-recorded_at").only("recorded_at", "location", "job_id").first()
-    job_id = jobs[0].id if jobs else None
+    current = next((j for j in jobs if j.status != "ACCEPTED"), jobs[0] if jobs else None)
+    job_id = current.id if current else None
     moved = maps.haversine_m((last.location.y, last.location.x), (lat, lng)) if last else 1e9
     if mocked or last is None or last.job_id != job_id or abs((at - last.recorded_at).total_seconds()) >= PING_SAMPLE_SECONDS or moved >= PING_SAMPLE_METERS:
         # Mocked fixes are always kept (Maps §2): Live Operations and History can show where a fake location began.
-        RiderLocationPing.objects.create(rider=rider, job=jobs[0] if jobs else None, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at, mocked=bool(mocked))
+        RiderLocationPing.objects.create(rider=rider, job=current, location=Point(lng, lat, srid=4326), heading=heading, speed_mps=speed, accuracy_m=accuracy, battery=battery, recorded_at=at, mocked=bool(mocked))
     throttled = gap is not None and gap < MIN_BROADCAST_GAP_S
     payload = {"type": "rider.location", "riderId": str(rider.id), "lat": lat, "lng": lng, "heading": heading, "speed": speed, "accuracy": accuracy, "at": at.isoformat()}
     if not throttled:
         # Dispatch also gets the battery and the mock-location flag (Live Operations → Rider); the customer never does.
         broadcast("dispatch", payload | {"battery": battery, **({"mocked": True} if mocked else {})})
-    for job in jobs:
+    current_jobs = [j for j in jobs if j.status != "ACCEPTED"] or jobs[:1]
+    for job in (current_jobs if cfg.mode == "auto" else jobs):
         _refresh_eta(job, lat, lng, at=at)
         if not mocked:  # a mock-location app must never be able to "arrive" a delivery
             _arrival_rule(job, lat, lng, accuracy, at)
@@ -383,8 +383,6 @@ def rank(job: DeliveryJob, found: list[tuple[str, float]], *, open_radius_m: flo
         v = next((x for x in r.vehicles.all() if x.is_primary), None)
         if v is None or v.type not in cfg.eligibleVehicleTypes:
             continue
-        if active_job_count(r) >= cfg.maxConcurrentJobsPerRider:
-            continue
         tier = rider_tier(r, tiers)
         if tier == NO_STORE_TIER and open_radius_m is not None and dist > open_radius_m:
             continue
@@ -415,24 +413,63 @@ def travel_to(target, riders: list[Rider]) -> dict[Any, tuple[int, int, bool]]:
     return {located[e["o"]].id: (e["durationSeconds"], e["distanceMeters"], e["ok"]) for e in els}
 
 
+def assignable_riders():
+    return Rider.objects.filter(status="ACTIVE", user__is_blocked=False, user__deleted_at__isnull=True)
+
+
+def candidates(job):
+    from django.contrib.gis.db.models.functions import Distance
+    from django.db.models import Case, Count, F, IntegerField, OuterRef, Subquery, When
+    from django.db.models.functions import Coalesce
+
+    held = (DeliveryJob.objects.filter(rider=OuterRef("pk"), status__in=state.RIDER_HOLDS)
+            .values("rider").annotate(n=Count("pk")).values("n"))
+    return (assignable_riders().exclude(pk=job.rider_id)
+            .annotate(load=Coalesce(Subquery(held, output_field=IntegerField()), 0),
+                      offline=Case(When(presence="OFFLINE", then=1), default=0),
+                      distance=Distance("last_location", job.pickup))
+            .order_by("offline", "load", F("distance").asc(nulls_last=True), "pk"))
+
+
 def suggest_riders(job: DeliveryJob, limit: int = 8) -> list[dict[str, Any]]:
-    """Live Operations → assign: free riders ranked by road travel time to the store (Routes matrix), with the
-    straight-line distance for reference. Riders at capacity or without a recent position come last."""
-    cfg = _cfg()
-    riders = list(Rider.objects.filter(status="ACTIVE").exclude(presence="OFFLINE").select_related("user").prefetch_related("vehicles"))
-    riders = [r for r in riders if active_job_count(r) < cfg.maxConcurrentJobsPerRider and r.id != job.rider_id]
-    near = sorted((r for r in riders if r.last_location is not None), key=lambda r: maps.haversine_m((r.last_location.y, r.last_location.x), (job.pickup.y, job.pickup.x)))[:25]
-    travel = travel_to(job.pickup, near)
+    riders = list(candidates(job).select_related("user")[:max(limit, 25)])
+    travel = travel_to(job.pickup, riders)
+    riders.sort(key=lambda r: (r.offline, r.load, travel.get(r.id, (float("inf"),))[0]))
     rows = []
-    for r in near:
+    for r in riders[:limit]:
         sec, m, ok = travel.get(r.id, (None, None, False))
         rows.append({
-            "riderId": str(r.id), "name": r.user.name, "presence": r.presence, "activeJobs": active_job_count(r),
+            "riderId": str(r.id), "name": r.user.name, "presence": r.presence, "activeJobs": r.load,
             "travelSeconds": sec, "travelMeters": m, "source": "routes" if ok else "estimate",
-            "straightMeters": round(maps.haversine_m((r.last_location.y, r.last_location.x), (job.pickup.y, job.pickup.x))),
+            "straightMeters": round(r.distance.m) if r.distance is not None else None,
         })
-    rows.sort(key=lambda x: (x["travelSeconds"] is None, x["travelSeconds"] or 0, x["straightMeters"]))
-    return rows[:limit]
+    return rows
+
+
+@transaction.atomic
+def auto_assign(job_id, *, admin=None):
+    job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order", "store").filter(pk=job_id).first()
+    if job is None:
+        return {"skipped": True, "status": None}
+    if job.rider_id or job.status not in ("SEARCHING", "OFFERED", "NO_RIDER"):
+        return {"skipped": True, "status": job.status, "riderId": str(job.rider_id) if job.rider_id else None}
+    if job.status == "OFFERED":
+        DeliveryOffer.objects.filter(job=job, status="PENDING").update(status="WITHDRAWN", responded_at=timezone.now())
+    pool = candidates(job)
+    rider = pool.select_for_update(of=("self",), skip_locked=True).first()
+    if rider is None:
+        # All candidates may be handling concurrent assignments. Wait before declaring the pool empty.
+        rider = pool.select_for_update(of=("self",)).first()
+    if rider is None:
+        return _no_rider(job) if job.status != "NO_RIDER" else {"noRider": True}
+    if admin is not None:
+        job.manual_assigned_by = admin
+        job.save(update_fields=["manual_assigned_by"])
+    now = timezone.now()
+    DeliveryOffer.objects.create(job=job, rider=rider, status="ACCEPTED", round=job.round,
+                                 earning=job.earning, expires_at=now, responded_at=now)
+    _assign(job, rider, actor="admin" if admin else "system", actor_id=str(admin.pk) if admin else "")
+    return {"ok": True, "riderId": str(rider.pk)}
 
 
 # ================================================================ jobs
@@ -465,6 +502,8 @@ def create_job(order) -> DeliveryJob:
 
 def run_round(job_id: str) -> dict[str, Any]:
     cfg = _cfg()
+    if cfg.mode == "auto":
+        return auto_assign(job_id)
     with transaction.atomic():
         job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order", "store").filter(id=job_id).first()
         if job is None or job.status not in ("SEARCHING",):
@@ -564,8 +603,6 @@ def accept(rider: Rider, offer_id: int) -> DeliveryJob:
         raise ApiError.conflict("offer_taken", "Another rider accepted this delivery")
     if rider.status != "ACTIVE" or rider.presence == "OFFLINE":
         raise ApiError.forbidden("Go online to accept deliveries")
-    if active_job_count(rider) >= _cfg().maxConcurrentJobsPerRider:
-        raise ApiError.conflict("busy", "Finish your current delivery first")
     now = timezone.now()
     offer.status, offer.responded_at = "ACCEPTED", now
     offer.save(update_fields=["status", "responded_at"])
@@ -584,12 +621,15 @@ def _assign(job: DeliveryJob, rider: Rider, *, actor: str, actor_id: str = "") -
     job.status, job.rider, job.accepted_at = "ACCEPTED", rider, timezone.now()
     job.route_leg, job.eta_updated_at = "", None
     job.save(update_fields=["status", "rider", "accepted_at", "route_leg", "eta_updated_at"])
-    Rider.objects.filter(pk=rider.pk).update(presence="ASSIGNED")
+    Rider.objects.filter(pk=rider.pk).exclude(presence__in=["OFFLINE", "EN_ROUTE"]).update(presence="ASSIGNED")
     order = job.order
     if order.status in ("PREPARING", "READY_FOR_PICKUP"):
-        transition(order, "ASSIGNED", actor="system" if actor == "rider" else "admin", actor_id=actor_id)
-    if rider.last_location:
-        _refresh_eta(job, rider.last_location.y, rider.last_location.x)
+        transition(order, "ASSIGNED", actor="admin" if actor == "admin" else "system", actor_id=actor_id)
+    if rider.last_location and (actor != "system" or active_job_count(rider) == 1):
+        try:
+            _refresh_eta(job, rider.last_location.y, rider.last_location.x)
+        except (TimeoutError, ConnectionError):
+            logger.warning("Initial ETA unavailable for job %s", job.pk, exc_info=True)
     from notifications import order_chat
 
     order_chat.job_event(job, "ACCEPTED")  # the 3-party chat opens with the customer and the rider in it
@@ -631,6 +671,10 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     state.assert_delivery(job.status, to, actor)
     order = job.order
     cfg = _cfg()
+    if to == "STARTED" and actor == "rider" and cfg.mode == "auto":
+        held = DeliveryJob.objects.filter(rider_id=job.rider_id, status__in=state.RIDER_HOLDS)
+        if held.exclude(status="ACCEPTED").exists() or held.order_by("accepted_at", "created_at", "pk").first().pk != job.pk:
+            raise ApiError.conflict("queued", "Finish the earlier delivery before starting this one")
     if to == "STARTED" and actor == "rider" and cfg.startRequiresNearStore:
         _assert_near_store(job, lat, lng, cfg.startMaxDistanceFromStoreMeters)
     if to == "COMPLETED" and cash_collected:
@@ -670,6 +714,8 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
         if to == "PICKED_UP" and order.status in ("PREPARING", "READY_FOR_PICKUP"):
             transition(order, "ASSIGNED", actor="system", notify_customer=False)
         transition(order, order_to, actor=actor if actor in ("rider", "system") else ("system" if to == "EN_ROUTE" else "admin"), actor_id=actor_id, reason=reason)
+    if to == "STARTED" and actor == "rider":
+        Rider.objects.filter(pk=job.rider_id, presence="OFFLINE").update(presence="ASSIGNED", online_since=timezone.now())
     if to in ("PICKED_UP", "EN_ROUTE"):
         Rider.objects.filter(pk=job.rider_id).update(presence="EN_ROUTE")
     if to == "COMPLETED":
@@ -784,8 +830,10 @@ def rider_release(job: DeliveryJob, rider: Rider, reason: str) -> DeliveryJob:
 @transaction.atomic
 def manual_assign(job: DeliveryJob, rider: Rider, *, admin) -> DeliveryJob:
     job = DeliveryJob.objects.select_for_update(of=("self",)).select_related("order").get(pk=job.pk)
-    if rider.status != "ACTIVE":
+    if not assignable_riders().filter(pk=rider.pk).exists():
         raise ApiError.bad_request("That rider isn't active")
+    if job.rider_id == rider.pk and job.status in state.RIDER_HOLDS:
+        return job
     if job.rider_id and job.status in state.RIDER_HOLDS:
         if job.status not in ("ACCEPTED", "STARTED", "AT_STORE"):
             raise ApiError.conflict("picked_up", "The order is already picked up — reassigning isn't possible")
@@ -853,6 +901,12 @@ def revive_no_rider_jobs(limit: int = 20) -> int:
     cfg = _cfg()
     if cfg.mode == "manual":
         return 0
+    if cfg.mode == "auto":
+        if not assignable_riders().exists():
+            return 0
+        waiting = (DeliveryJob.objects.filter(status="NO_RIDER", order__status__in=state.ORDER_ACTIVE)
+                   .order_by("created_at").values_list("pk", flat=True)[:limit])
+        return sum(bool(auto_assign(pk).get("ok")) for pk in list(waiting))
     since = timezone.now() - timedelta(hours=NO_RIDER_RETRY_HOURS)
     n = 0
     for job in DeliveryJob.objects.filter(status="NO_RIDER", order__status__in=state.ORDER_ACTIVE, created_at__gte=since).select_related("order", "store").order_by("created_at")[:limit]:

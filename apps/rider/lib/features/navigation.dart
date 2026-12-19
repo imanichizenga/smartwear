@@ -40,7 +40,8 @@ abstract class RiderNavigator {
 final riderNavigatorProvider = Provider<RiderNavigator>((ref) => GoogleRiderNavigator());
 
 /// In-app navigation switched on in Admin → Settings → Rider app.
-bool inAppNavigation(WidgetRef ref) => ref.read(configProvider).value?.obj('riderApp')?['inAppNavigation'] != false;
+bool inAppNavigation(WidgetRef ref) => !(defaultTargetPlatform == TargetPlatform.android && const bool.fromEnvironment('MAPS_ONLY')) &&
+    ref.read(configProvider).value?.obj('riderApp')?['inAppNavigation'] != false;
 
 /// Tells the server how a leg is navigated (Maps quality dashboard) or that the SDK arrived. Best effort.
 Future<void> reportNavigation(WidgetRef ref, String jobId, String event, String mode) async {
@@ -53,8 +54,14 @@ Future<void> reportNavigation(WidgetRef ref, String jobId, String event, String 
 
 /// "Open in Maps": the external hand-off, recorded as such.
 Future<void> openExternalNavigation(WidgetRef ref, Json job, LatLngD to) async {
-  unawaited(reportNavigation(ref, job.str('id'), 'started', 'external'));
-  await navigateTo(to, fallbackUrl: job.strN('navigationUrl'));
+  final context = ref.context;
+  final opened = await navigateTo(to, fallbackUrl: job.strN('navigationUrl'));
+  if (!context.mounted) return;
+  if (opened) {
+    unawaited(reportNavigation(ref, job.str('id'), 'started', 'external'));
+  } else {
+    showSwToast(context, ref.s('rapp.nav.launchFailed'), error: true);
+  }
 }
 
 class GoogleRiderNavigator implements RiderNavigator {
@@ -207,8 +214,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
     if (!mounted) return;
     if (r != NavStart.started) {
       showSwToast(context, s(r == NavStart.termsDeclined ? 'rapp.nav.termsDeclined' : 'rapp.nav.unavailable'));
-      await _leave();
       await openExternalNavigation(ref, job, to);
+      if (mounted) await _leave();
       return;
     }
     setState(() {
@@ -229,7 +236,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final c = context.sw;
-    final job = ref.watch(riderProvider).value?.job(widget.jobId);
+    final state = ref.watch(riderProvider);
+    if (state.isLoading && !state.hasValue) return const Scaffold(body: Center(child: ALoader()));
+    final job = state.value?.job(widget.jobId);
     final status = job?.str('status') ?? '';
     // At the door (ARRIVED) the hand-over happens on the order screen; a finished or released job ends guidance.
     if (job == null || const {'ARRIVED', 'COMPLETED', 'CANCELLED'}.contains(status)) {

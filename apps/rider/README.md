@@ -12,3 +12,9 @@ flutter test test/screenshots_test.dart                                  # every
 
 Configuration (Firebase app, release signing, background-location declaration, `riderApp` settings):
 `docs/CONFIGURATION.md` → Rider app. Decisions: `docs/DECISIONS.md`.
+
+For an Android key enabled for the Maps SDK, build with the command below. The order screen embeds Google Maps and Navigate opens the phone's maps app, with browser directions as a fallback. Omit `MAPS_ONLY` for deployments using the Google Navigation SDK for embedded guidance.
+
+```sh
+flutter build apk --release --dart-define=MAPS_ONLY=true --dart-define=MAPS_API_KEY="$MAPS_API_KEY"
+```

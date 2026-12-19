@@ -174,7 +174,7 @@ export function LiveOps({ initial, currency }: { initial: DispatchBoard; currenc
   const auto = async (j: DispatchJob) => {
     try {
       const r = await api<{ offered?: number; riderId?: string; pending?: boolean; restarted?: boolean }>(`/admin/dispatch/jobs/${j.jobId}/auto`, { method: 'POST' });
-      toast.success(r.pending ? 'An offer is already out' : r.restarted ? 'Searching again' : r.riderId ? 'Assigned to the nearest rider' : 'Offer sent to the nearest riders');
+      toast.success(r.pending ? 'An offer is already out' : r.restarted ? 'Searching again' : r.riderId ? 'Rider assigned' : 'Offer sent to the nearest riders');
       await refetch();
       await qc.invalidateQueries({ queryKey: ['live-job', j.jobId] });
     } catch (e) {

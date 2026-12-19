@@ -21,8 +21,8 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, Partial<Record<OrderStatus, 
 };
 
 export const DELIVERY_TRANSITIONS: Record<DeliveryJobStatus, Partial<Record<DeliveryJobStatus, Actor[]>>> = {
-  SEARCHING: { OFFERED: ['system'], ACCEPTED: ['admin'], NO_RIDER: ['system'], CANCELLED: ['admin', 'system'] },
-  OFFERED: { ACCEPTED: ['rider', 'admin'], SEARCHING: ['system', 'admin'], NO_RIDER: ['system'], CANCELLED: ['admin', 'system'] },
+  SEARCHING: { OFFERED: ['system'], ACCEPTED: ['admin', 'system'], NO_RIDER: ['system'], CANCELLED: ['admin', 'system'] },
+  OFFERED: { ACCEPTED: ['rider', 'admin', 'system'], SEARCHING: ['system', 'admin'], NO_RIDER: ['system'], CANCELLED: ['admin', 'system'] },
   ACCEPTED: { STARTED: ['rider', 'admin'], AT_STORE: ['admin'], SEARCHING: ['rider', 'admin', 'system'], CANCELLED: ['admin', 'system'] },
   STARTED: { AT_STORE: ['rider', 'admin'], PICKED_UP: ['rider', 'admin'], SEARCHING: ['rider', 'admin', 'system'], CANCELLED: ['admin', 'system'] },
   AT_STORE: { PICKED_UP: ['rider', 'admin'], SEARCHING: ['admin', 'system'], CANCELLED: ['admin', 'system'] },
@@ -31,7 +31,7 @@ export const DELIVERY_TRANSITIONS: Record<DeliveryJobStatus, Partial<Record<Deli
   ARRIVED: { COMPLETED: ['rider', 'admin'], EN_ROUTE: ['rider', 'system'], CANCELLED: ['admin'] },
   COMPLETED: {},
   CANCELLED: {},
-  NO_RIDER: { SEARCHING: ['admin', 'system', 'customer'], ACCEPTED: ['admin'], CANCELLED: ['admin', 'customer', 'system'] },
+  NO_RIDER: { SEARCHING: ['admin', 'system', 'customer'], ACCEPTED: ['admin', 'system'], CANCELLED: ['admin', 'customer', 'system'] },
 };
 
 export class InvalidTransitionError extends Error {

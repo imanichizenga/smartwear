@@ -20,7 +20,7 @@ from core.integrations import google_maps, polyline
 from delivery.models import DeliveryJob
 from delivery.services import dispatch
 
-pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("auto_dispatch")]
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("offer_dispatch")]
 FIX = Path(__file__).resolve().parents[2] / "core" / "tests" / "fixtures" / "google"
 
 

@@ -40,7 +40,7 @@ class RiderState {
   Json? job(String id) => jobs.where((j) => j.str('id') == id).firstOrNull;
 
   /// Maps §4: the optimised stops while holding several orders (pickups and drop-offs in order); empty otherwise.
-  List<Json> get planStops => me.obj('plan')?.list('stops') ?? const [];
+  List<Json> get planStops => me.flag('sequentialQueue') ? const [] : me.obj('plan')?.list('stops') ?? const [];
 
   /// The job past "assigned" (or the oldest one) — the one location sharing is for.
   Json? get active => jobs.where((j) => j.str('status') != 'ACCEPTED').firstOrNull ?? jobs.firstOrNull;
@@ -152,7 +152,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
       case 'job.assigned':
         final job = e['job'] is Map ? Map<String, dynamic>.from(e['job'] as Map) : null;
         if (job != null && s.job(job.str('id')) == null) {
-          state = AsyncData(s.copy(jobs: [job, ...s.jobs], offer: null, fresh: {...s.fresh, job.str('id')}));
+          state = AsyncData(s.copy(jobs: [...s.jobs, job], offer: null, fresh: {...s.fresh, job.str('id')}));
           ref.read(assignmentAlertProvider).play();
         }
         refresh().ignore();
@@ -390,7 +390,7 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     final r = await _api.post<Json>('/rider/offers/$offerId/accept');
     HapticFeedback.heavyImpact();
     final job = r.obj('job');
-    state = AsyncData(_s.copy(jobs: [?job, ..._s.jobs.where((j) => j.str('id') != job?.str('id'))], offer: null));
+    state = AsyncData(_s.copy(jobs: [..._s.jobs.where((j) => j.str('id') != job?.str('id')), ?job], offer: null));
     _syncTracking();
   }
 

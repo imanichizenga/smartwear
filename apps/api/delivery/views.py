@@ -81,7 +81,7 @@ class RiderMeView(APIView):
         from .services.batching import plan_out
 
         # `plan`: Maps §4 — the optimised order of stops while the rider holds several orders ({} otherwise).
-        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "pendingOffer": dispatch.offer_out(pending) if pending else None, "plan": plan_out(r)})
+        return Response({"rider": rider_self_out(r), "stores": stores, "jobs": jobs, "activeJob": active, "sequentialQueue": settings_service.get("delivery.dispatch").mode == "auto", "pendingOffer": dispatch.offer_out(pending) if pending else None, "plan": plan_out(r)})
 
 
 class RiderPresenceView(APIView):
@@ -637,22 +637,10 @@ class AdminDispatchAutoView(APIView):
         j = DeliveryJob.objects.filter(id=jid).first()
         if j is None:
             raise ApiError.not_found("Delivery")
-        if j.status == "NO_RIDER":
-            dispatch.keep_searching(j, "admin")
-            return Response({"ok": True, "restarted": True})
-        if j.status == "OFFERED":
-            return Response({"ok": True, "pending": True})
-        prev_mode = settings_service.get("delivery.dispatch").mode
-        if prev_mode == "manual":
-            # Manual mode: a one-off auto round on the dispatcher's request.
-            from .services.dispatch import online_candidates, rank
-
-            ranked = rank(j, online_candidates(j.pickup.y, j.pickup.x, settings_service.get("delivery.dispatch").maxRadiusMeters))
-            if not ranked:
-                raise ApiError.conflict("no_riders", "No eligible riders online near the store")
-            dispatch.manual_assign(j, ranked[0][0], admin=request.user.admin)
-            return Response({"ok": True, "riderId": str(ranked[0][0].id)})
-        return Response(dispatch.run_round(str(j.id)))
+        result = dispatch.auto_assign(j.pk, admin=request.user.admin)
+        if result.get("noRider"):
+            raise ApiError.conflict("no_riders", "No approved rider account is available for assignment")
+        return Response(result)
 
 
 class AdminDispatchSuggestView(APIView):

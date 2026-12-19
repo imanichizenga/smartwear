@@ -244,32 +244,32 @@ function RiderPicker({ board, jobId, storeId, currentRiderId, onAssign }: { boar
   const store = board.stores.find((s) => s.id === storeId);
   const ranked = useQuery({ queryKey: ['admin', 'dispatch', 'suggest', jobId, currentRiderId], queryFn: () => api<{ items: RiderSuggestion[] }>(`/admin/dispatch/jobs/${jobId}/riders`), staleTime: 30_000 });
   const byId = new Map(board.riders.map((r) => [r.id, r]));
-  const free: { r: RiderAdmin; d: number; s: RiderSuggestion | null }[] = ranked.data
-    ? ranked.data.items.flatMap((s) => (byId.get(s.riderId) ? [{ r: byId.get(s.riderId)!, d: s.straightMeters, s }] : [])).slice(0, 5)
+  const choices: { id: string; name: string; r?: RiderAdmin; d: number | null; s: RiderSuggestion | null }[] = ranked.data
+    ? ranked.data.items.map((s) => ({ id: s.riderId, name: s.name, r: byId.get(s.riderId), d: s.straightMeters, s })).slice(0, 5)
     : board.riders
         .filter((r) => r.presence === 'IDLE' && r.location && r.id !== currentRiderId)
-        .map((r) => ({ r, d: store ? distanceMeters(store.location, r.location!) : 0, s: null }))
+        .map((r) => ({ id: r.id, name: r.name, r, d: store ? distanceMeters(store.location, r.location!) : 0, s: null }))
         .sort((a, b) => a.d - b.d)
         .slice(0, 5);
-  if (free.length === 0) return <p className="text-[13px] text-muted">No idle riders online near {store?.name ?? 'the store'}. Auto-assign keeps widening the search.</p>;
+  if (choices.length === 0) return <p className="text-[13px] text-muted">{ranked.isLoading ? 'Checking riders…' : ranked.isError ? 'Could not load rider suggestions.' : 'No approved rider available.'}</p>;
   return (
     <ul className="divide-y divide-hairline" data-ranked={ranked.data ? 'travel-time' : 'distance'}>
-      {free.map(({ r, d, s }) => (
-        <li key={r.id} className="flex items-center gap-3 py-2.5">
-          <RiderAvatar r={r} size={32} />
+      {choices.map(({ id, name, r, d, s }) => (
+        <li key={id} className="flex items-center gap-3 py-2.5">
+          {r && <RiderAvatar r={r} size={32} />}
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold">{r.name}</div>
+            <div className="truncate text-[13px] font-semibold">{name}</div>
             <div className="flex items-center gap-2 text-xs text-muted">
               {s?.travelSeconds != null ? (
                 <span title={`${fmtDistance(d)} in a straight line${s.source === 'estimate' ? ' · estimated' : ' · with traffic'}`}>{fmtEta(s.travelSeconds)} to store{s.source === 'estimate' ? ' (est.)' : ''}</span>
               ) : (
-                <span>{fmtDistance(d)} from store</span>
+                <span>{d == null ? 'Location unavailable' : `${fmtDistance(d)} from store`}</span>
               )}
               {s && s.activeJobs > 0 && <span>· {s.activeJobs} on hand</span>}
-              <span className="flex items-center gap-0.5"><Star className="size-3 fill-accent text-accent" strokeWidth={0} /> {r.rating.toFixed(1)}</span>
+              {r && <span className="flex items-center gap-0.5"><Star className="size-3 fill-accent text-accent" strokeWidth={0} /> {r.rating.toFixed(1)}</span>}
             </div>
           </div>
-          <ActionButton size="sm" variant="secondary" icon={<Bike strokeWidth={1.5} />} onAction={() => onAssign(r.id)}>Assign</ActionButton>
+          <ActionButton size="sm" variant="secondary" icon={<Bike strokeWidth={1.5} />} onAction={() => onAssign(id)}>Assign</ActionButton>
         </li>
       ))}
     </ul>

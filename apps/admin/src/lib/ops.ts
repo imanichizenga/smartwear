@@ -258,7 +258,7 @@ export interface RiderSuggestion {
   activeJobs: number;
   travelSeconds: number | null;
   travelMeters: number | null;
-  straightMeters: number;
+  straightMeters: number | null;
   /** "routes" = road time with traffic; "estimate" = straight-line fallback. */
   source: 'routes' | 'estimate';
 }

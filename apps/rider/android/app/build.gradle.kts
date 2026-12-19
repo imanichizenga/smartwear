@@ -140,8 +140,11 @@ flutter {
 
 // The Google Navigation SDK (google_navigation_flutter) bundles the Maps SDK; google_maps_flutter's
 // play-services-maps would duplicate every com.google.android.gms.maps class (checkReleaseDuplicateClasses).
-configurations.all {
-    exclude(group = "com.google.android.gms", module = "play-services-maps")
+val mapsOnly = gradle.extra["mapsOnly"] as Boolean
+if (!mapsOnly) {
+    configurations.all {
+        exclude(group = "com.google.android.gms", module = "play-services-maps")
+    }
 }
 
 /**
@@ -160,7 +163,7 @@ dependencies {
     }
 }
 configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
-    attributes.attribute(jniZeroStripped, true)
+    if (!mapsOnly) attributes.attribute(jniZeroStripped, true)
 }
 
 dependencies {

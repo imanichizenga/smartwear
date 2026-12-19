@@ -72,8 +72,8 @@ class Clock:
 
 
 # ------------------------------------------------------------------ manual default + Start
-def test_dispatch_is_manual_by_default_and_waits_to_be_assigned(world, admin_user):  # noqa: F811
-    assert settings_service.get("delivery.dispatch").mode == "manual"
+def test_explicit_manual_mode_waits_for_assignment(world, admin_user):  # noqa: F811
+    settings_service.update("delivery.dispatch", {"mode": "manual"})
     rc = rider_client(world["riderUser"])
     rc.post("/v1/rider/presence", {"online": True, "lat": NEAR_STORE[0], "lng": NEAR_STORE[1]}, format="json")
     _, o, job = _order(world)
@@ -81,6 +81,41 @@ def test_dispatch_is_manual_by_default_and_waits_to_be_assigned(world, admin_use
     assert rc.get("/v1/rider/me").json()["pendingOffer"] is None
     job.refresh_from_db()
     assert job.status == "SEARCHING"  # shown in "To assign"
+
+
+def test_auto_assign_without_gps_or_online_presence_queues_second_job(world):  # noqa: F811
+    assert settings_service.get("delivery.dispatch").mode == "auto"
+    rc = rider_client(world["riderUser"])
+    first, second = (_order(world)[2] for _ in range(2))
+    for job in (first, second):
+        assert dispatch.run_round(str(job.pk))["riderId"] == str(world["rider"].pk)
+    assert dispatch.run_round(str(second.pk))["skipped"]
+    me = rc.get("/v1/rider/me").json()
+    assert [j["id"] for j in me["jobs"]] == [str(first.pk), str(second.pk)]
+    assert me["activeJob"]["id"] == str(first.pk)
+    result = rc.post(f"/v1/rider/jobs/{second.pk}", {"step": "STARTED"}, format="json")
+    assert result.status_code == 409 and result.json()["code"] == "queued"
+
+
+def test_auto_assign_prefers_free_then_closest_and_retries_old_orders(world, admin_user):  # noqa: F811
+    from django.contrib.gis.geos import Point
+
+    from accounts.models import User
+
+    nearest = world["rider"]
+    Rider.objects.filter(pk=nearest.pk).update(status="SUSPENDED")
+    _, _, first = _order(world)
+    assert dispatch.run_round(str(first.pk))["noRider"]
+    DeliveryJob.objects.filter(pk=first.pk).update(created_at=timezone.now() - timedelta(days=1))
+    Rider.objects.filter(pk=nearest.pk).update(status="ACTIVE", presence="IDLE", last_location=first.pickup)
+    far = Rider.objects.create(user=User.objects.create(name="Far rider"), status="ACTIVE", presence="IDLE",
+                               last_location=Point(first.pickup.x + 1, first.pickup.y, srid=4326))
+    assert dispatch.revive_no_rider_jobs() == 1
+    first.refresh_from_db()
+    assert first.rider_id == nearest.pk
+    _, _, second = _order(world)
+    res = admin_client(admin_user).post(f"/v1/admin/dispatch/jobs/{second.pk}/auto")
+    assert res.json()["riderId"] == str(far.pk)
 
 
 def test_start_needs_a_fresh_fix_near_the_store(world, admin_user, django_capture_on_commit_callbacks, events):  # noqa: F811

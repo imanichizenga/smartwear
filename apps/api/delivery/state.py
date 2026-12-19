@@ -19,8 +19,8 @@ ORDER_TRANSITIONS: dict[str, dict[str, list[str]]] = {
 }
 
 DELIVERY_TRANSITIONS: dict[str, dict[str, list[str]]] = {
-    "SEARCHING": {"OFFERED": ["system"], "ACCEPTED": ["admin"], "NO_RIDER": ["system"], "CANCELLED": ["admin", "system"]},
-    "OFFERED": {"ACCEPTED": ["rider", "admin"], "SEARCHING": ["system", "admin"], "NO_RIDER": ["system"], "CANCELLED": ["admin", "system"]},
+    "SEARCHING": {"OFFERED": ["system"], "ACCEPTED": ["admin", "system"], "NO_RIDER": ["system"], "CANCELLED": ["admin", "system"]},
+    "OFFERED": {"ACCEPTED": ["rider", "admin", "system"], "SEARCHING": ["system", "admin"], "NO_RIDER": ["system"], "CANCELLED": ["admin", "system"]},
     # Start (M3): the rider presses Start; customer location sharing begins. Admin may skip straight to the store.
     "ACCEPTED": {"STARTED": ["rider", "admin"], "AT_STORE": ["admin"], "SEARCHING": ["rider", "admin", "system"], "CANCELLED": ["admin", "system"]},
     "STARTED": {"AT_STORE": ["rider", "admin"], "PICKED_UP": ["rider", "admin"], "SEARCHING": ["rider", "admin", "system"], "CANCELLED": ["admin", "system"]},
@@ -31,7 +31,7 @@ DELIVERY_TRANSITIONS: dict[str, dict[str, list[str]]] = {
     "ARRIVED": {"COMPLETED": ["rider", "admin"], "EN_ROUTE": ["rider", "system"], "CANCELLED": ["admin"]},
     "COMPLETED": {},
     "CANCELLED": {},
-    "NO_RIDER": {"SEARCHING": ["admin", "system", "customer"], "ACCEPTED": ["admin"], "CANCELLED": ["admin", "customer", "system"]},
+    "NO_RIDER": {"SEARCHING": ["admin", "system", "customer"], "ACCEPTED": ["admin", "system"], "CANCELLED": ["admin", "customer", "system"]},
 }
 
 DELIVERY_TO_ORDER = {"ACCEPTED": "ASSIGNED", "PICKED_UP": "PICKED_UP", "EN_ROUTE": "ON_THE_WAY", "ARRIVED": "ARRIVED", "COMPLETED": "DELIVERED"}

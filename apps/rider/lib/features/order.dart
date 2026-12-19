@@ -59,25 +59,26 @@ Future<void> dial(String? phone) async {
 }
 
 /// Turn-by-turn in Google Maps (Apple Maps on iPhone without Google Maps).
-Future<void> navigateTo(LatLngD p, {String? fallbackUrl}) async {
-  if (!kIsWeb && Platform.isIOS) {
-    final g = Uri.parse('comgooglemaps://?daddr=${p.lat},${p.lng}&directionsmode=driving');
-    if (await canLaunchUrl(g)) {
-      await launchUrl(g);
-      return;
+Future<bool> navigateTo(LatLngD p, {String? fallbackUrl}) async {
+  final ios = !kIsWeb && Platform.isIOS;
+  final urls = [
+    if (!kIsWeb)
+      Uri.parse(ios
+          ? 'comgooglemaps://?daddr=${p.lat},${p.lng}&directionsmode=driving'
+          : 'google.navigation:q=${p.lat},${p.lng}&mode=d'),
+    if (ios)
+      Uri.parse('https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d')
+    else
+      Uri.tryParse(fallbackUrl ?? '')?.isScheme('https') == true ? Uri.parse(fallbackUrl!) : mapsDirectionsUrl(p.lat, p.lng),
+  ];
+  for (final url in urls) {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return true;
+    } on PlatformException {
+      // The native maps app may be missing. Try the browser directions URL next.
     }
-    await launchUrl(Uri.parse('https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d'), mode: LaunchMode.externalApplication);
-    return;
   }
-  final nav = Uri.parse('google.navigation:q=${p.lat},${p.lng}&mode=d');
-  if (!kIsWeb && await canLaunchUrl(nav)) {
-    await launchUrl(nav);
-    return;
-  }
-  await launchUrl(
-    fallbackUrl != null ? Uri.parse(fallbackUrl) : mapsDirectionsUrl(p.lat, p.lng),
-    mode: LaunchMode.externalApplication,
-  );
+  return false;
 }
 
 /// The route split at the rider: the part behind them (faded) and the part ahead (solid).
@@ -807,6 +808,10 @@ class JobPrimaryActionState extends ConsumerState<JobPrimaryAction> {
   Widget build(BuildContext context) {
     final s = ref.s;
     final status = j.str('status');
+    final rider = ref.watch(riderProvider).value;
+    if (status == 'ACCEPTED' && rider?.me.flag('sequentialQueue') == true && rider?.active?.str('id') != j.str('id')) {
+      return Text(s('rapp.order.queued'), style: context.type.bodyM);
+    }
     return switch (status) {
       'ACCEPTED' => SlideToStart(label: s('rapp.slideToStart'), hint: s('rapp.slideHint'), onSubmit: () => _step('STARTED')),
       'STARTED' => SwButton(label: s('rider.arrivedAtStore'), icon: Ic.store, large: true, expand: true, haptic: true, onPressed: () => _step('AT_STORE')),
