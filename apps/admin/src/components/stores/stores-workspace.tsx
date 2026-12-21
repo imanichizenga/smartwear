@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, MapPin, Plus, Save, Store as StoreIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -51,6 +51,18 @@ export function StoresWorkspace() {
   const markers: MapMarker[] = items.map((s) => ({ id: s.id, kind: 'store', position: s.location, label: sel === s.id ? s.name : undefined, selected: sel === s.id, dimmed: !s.isActive, onClick: () => setSel(s.id) }));
   // Every delivering store's radius, so gaps in coverage are visible at a glance.
   const radii: MapZone[] = items.filter((s) => s.isActive && s.fulfilsDelivery && s.kind === 'store').map((s) => ({ id: `r-${s.id}`, name: '', polygon: circlePolygon(s.location, s.serviceableRadiusMeters), color: GOLD }));
+  const remove = async (store: StoreRow) => {
+    if (!window.confirm(`Delete “${store.name}” permanently? This cannot be undone.`)) return;
+    try {
+      await api(`/admin/stores/${store.id}`, { method: 'DELETE' });
+      setSel((current) => current === store.id ? null : current);
+      await qc.invalidateQueries();
+      toast.success(`${store.name} deleted`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Could not delete this store');
+    }
+  };
+
   const save = async () => {
     if (!draft) return;
     try {
@@ -82,8 +94,8 @@ export function StoresWorkspace() {
           ) : (
             <ul className="divide-y divide-hairline">
               {items.map((s) => (
-                <li key={s.id}>
-                  <button type="button" onClick={() => setSel(s.id)} className={cn('flex w-full items-start gap-3 px-5 py-4 text-left transition-colors', sel === s.id ? 'bg-accent-soft/60' : 'hover:bg-ink/[0.025]')}>
+                <li key={s.id} className="flex items-center">
+                  <button type="button" onClick={() => setSel(s.id)} className={cn('flex min-w-0 flex-1 items-start gap-3 px-5 py-4 text-left transition-colors', sel === s.id ? 'bg-accent-soft/60' : 'hover:bg-ink/[0.025]')}>
                     <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-map-office text-white"><StoreIcon className="size-4" strokeWidth={1.75} /></span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 text-sm font-semibold">{s.name} {!s.isActive && <Chip>Inactive</Chip>}</div>
@@ -101,8 +113,13 @@ export function StoresWorkspace() {
                         <p className="mt-1.5 text-[11px] text-subtle">Pin set by hand</p>
                       )}
                     </div>
-                    {canManage && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setDraft({ ...s, registration: undefined }); }} onKeyDown={(e) => e.key === 'Enter' && setDraft({ ...s, registration: undefined })} className="text-xs font-semibold text-muted hover:text-ink">Edit</span>}
                   </button>
+                  {canManage && (
+                    <div className="flex flex-col gap-2 pr-4 text-xs font-semibold">
+                      <button type="button" onClick={() => setDraft({ ...s, registration: undefined })}>Edit</button>
+                      <button type="button" className="text-red-600" onClick={() => void remove(s)}>Delete</button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -114,18 +131,62 @@ export function StoresWorkspace() {
   );
 }
 
-function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: Draft | null) => void; onSave: () => Promise<void> }) {
+function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: Dispatch<SetStateAction<Draft | null>>; onSave: () => Promise<void> }) {
   const [fix, setFix] = useState<GpsFix | null>(null);
+  const selection = useRef(0);
+  const [query, setQuery] = useState('');
+  const [gpsKey, setGpsKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  type Result = { primary: string; secondary: string; placeId?: string; location?: LatLng };
+  const [results, setResults] = useState<{ items: Result[]; session: string }>();
+  const search = async () => {
+    if (busy || !query.trim()) return;
+    setBusy(true);
+    try {
+      const data = await api<{ items: Result[]; session: string }>('/maps/search', { query: { q: query.trim() } });
+      setResults({ ...data, items: data.items.filter((item) => item.location || item.placeId) });
+    } catch {
+      toast.error('Search failed. Try again or drop a pin on the map.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const choose = async (item: Result) => {
+    const version = ++selection.current;
+    setBusy(true);
+    try {
+      const place: LatLng & { address?: string; area?: string } = item.location ??
+        await api<LatLng & { address?: string; area?: string }>(`/maps/places/${encodeURIComponent(item.placeId!)}`, { query: { session: results?.session } });
+      if (selection.current !== version) return;
+      setFix(null);
+      setGpsKey((key) => key + 1);
+      setDraft((current) => current && ({
+        ...current, location: { lat: place.lat, lng: place.lng }, registration: undefined,
+        address: place.address || item.secondary || item.primary, area: place.area || null,
+      }));
+      setResults(undefined);
+      setQuery(item.primary);
+    } catch {
+      toast.error('Could not locate this place. Try another result.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (location: LatLng) => {
+    selection.current++;
+    set({ location, registration: undefined });
+  };
   const reg = draft.registration;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
 
   const applyFix = async (f: GpsFix) => {
+    const version = ++selection.current;
     const next: Draft = { ...draft, location: { lat: f.lat, lng: f.lng }, registration: { accuracyMeters: f.accuracy } };
     setDraft(next);
     // Pre-fill the address from the maps provider (only empty fields; the admin's text always wins).
     try {
       const r = await api<{ address?: string; area?: string }>('/maps/reverse', { query: { lat: f.lat, lng: f.lng } });
-      setDraft({ ...next, address: next.address || r.address || '', area: next.area || r.area || null });
+      if (selection.current === version) setDraft((d) => d && ({ ...d, address: d.address || r.address || '', area: d.area || r.area || null }));
     } catch {
       /* the pin is what matters */
     }
@@ -135,7 +196,7 @@ function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: 
   const zones: MapZone[] = ring ? [{ id: 'acc', name: '', polygon: circlePolygon(ring, Math.max(ring.accuracy, 3)), color: ring.accuracy <= GOOD_ACCURACY_M ? 'var(--sw-success)' : 'var(--sw-warning)' }] : [];
   const markers: MapMarker[] = [
     ...(fix ? [{ id: 'gps', kind: 'client' as const, position: fix, label: 'You' }] : []),
-    ...(draft.location ? [{ id: 'pin', kind: 'store' as const, position: draft.location, label: draft.name || 'New location', onDragEnd: (p: LatLng) => set({ location: p }) }] : []),
+    ...(draft.location ? [{ id: 'pin', kind: 'store' as const, position: draft.location, label: draft.name || 'New location', onDragEnd: move }] : []),
   ];
   const hours = draft.hours ?? DEFAULT_HOURS;
 
@@ -145,11 +206,11 @@ function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: 
       onOpenChange={(v) => !v && setDraft(null)}
       size="lg"
       title={draft.id ? `Edit ${draft.name}` : 'Add a location'}
-      description="Register the shop’s exact spot from inside it, or click the map and drag the pin to where riders collect orders."
+      description="Search for the shop, use your GPS on site, or click the map. Drag the pin to the collection point."
       footer={
         <>
           <Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-          <ActionButton icon={<Save strokeWidth={1.5} />} onAction={onSave} disabled={!draft.location || !draft.name || !draft.address}>Save location</ActionButton>
+          <ActionButton icon={<Save strokeWidth={1.5} />} onAction={onSave} disabled={busy || !draft.location || !draft.name || !draft.address}>Save location</ActionButton>
         </>
       }
     >
@@ -182,9 +243,30 @@ function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: (d: 
           <HoursEditor hours={hours} onChange={(h) => set({ hours: h })} />
         </div>
         <div className="flex flex-col gap-3">
-          <RegisterLocation onFix={setFix} onUse={(f) => void applyFix(f)} used={!!reg} />
+          <Field label="Search for a store or address">
+            {(id) => (
+              <div className="flex gap-2">
+                <Input id={id} placeholder="Place, street or coordinates" value={query} disabled={busy}
+                  onChange={(e) => { setQuery(e.target.value); setResults(undefined); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }} />
+                <Button type="button" disabled={busy || !query.trim()} onClick={() => void search()}>{busy ? 'Looking…' : 'Search'}</Button>
+              </div>
+            )}
+          </Field>
+          {results && (
+            <div className="max-h-44 overflow-auto text-sm" aria-live="polite">
+              {!results.items.length && 'No places found. Try a nearby landmark or coordinates.'}
+              {results.items.map((item, index) => (
+                <button key={index} type="button" disabled={busy} onClick={() => void choose(item)}
+                  className="block w-full rounded-md p-2 text-left hover:bg-accent-soft">
+                  {item.primary}<span className="block text-xs text-muted">{item.secondary}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <RegisterLocation key={gpsKey} onFix={setFix} onUse={(f) => void applyFix(f)} used={!!reg} />
           <div className="overflow-hidden rounded-md border border-hairline">
-            <LiveMap className="h-[340px]" layers={{ satellite: true }} markers={markers} zones={zones} fitKey={`${draft.id ?? 'new'}:${reg?.accuracyMeters ?? ''}:${fix ? 'gps' : ''}`} onMapClick={(p) => set({ location: p })} />
+            <LiveMap className="h-[340px]" layers={{ satellite: true }} markers={markers} zones={zones} fitKey={`${draft.id ?? 'new'}:${gpsKey}:${reg?.accuracyMeters ?? ''}:${fix ? 'gps' : ''}`} onMapClick={move} />
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted tabular">
             <MapPin className="size-3.5" strokeWidth={1.5} />

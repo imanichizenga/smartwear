@@ -6,6 +6,7 @@ from django.contrib.gis.geos import Point, Polygon
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -777,6 +778,21 @@ class AdminStoresView(APIView):
 
 class AdminStoreView(APIView):
     permission_classes = [AdminPerm("stores.manage")]
+
+    @transaction.atomic
+    def delete(self, request, sid):
+        store = Store.objects.select_for_update().filter(pk=sid).first()
+        if store is None:
+            raise ApiError.not_found("Store")
+        before = store_out(store)
+        if store.inventory.exclude(on_hand=0, reserved=0).exists() or store.movements.exists() or store.riders.exists() or store.assigned_riders.exists():
+            raise ApiError.conflict("store_in_use", "This store has stock, stock history or assigned riders. Deactivate it instead.")
+        try:
+            store.delete()
+        except ProtectedError as exc:
+            raise ApiError.conflict("store_in_use", "This store has orders, deliveries or transfers. Deactivate it instead.") from exc
+        audit("store.delete", "store", sid, request=request, before=before)
+        return Response({"ok": True})
 
     def patch(self, request, sid):
         s = Store.objects.filter(id=sid).first()

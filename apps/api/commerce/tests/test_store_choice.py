@@ -147,6 +147,22 @@ def test_register_this_location_records_gps_accuracy_and_who(admin_user):
     assert a.patch(f"/v1/admin/stores/{sid}", {"location": {"lat": -6.7810, "lng": 39.2240}}, format="json").json()["registration"] is None
 
 
+def test_delete_stocked_store_is_blocked(admin_user, two_stores):
+    shop = two_stores["masaki"]
+    response = admin_client(admin_user).delete(f"/v1/admin/stores/{shop.pk}")
+    assert response.status_code == 409
+    assert shop.inventory.filter(on_hand__gt=0).exists()
+
+
+def test_delete_unused_store(admin_user):
+    client = admin_client(admin_user)
+    created = client.post("/v1/admin/stores", {"name": "Remote", "address": "Sinza", "location": {"lat": -6.78, "lng": 39.22}}, format="json")
+    assert created.status_code == 201 and created.json()["registration"] is None
+    path = f"/v1/admin/stores/{created.json()['id']}"
+    assert client.delete(path).status_code == 200
+    assert client.delete(path).status_code == 404
+
+
 def test_register_rejects_nonsense(admin_user):
     a = admin_client(admin_user)
     r = a.post("/v1/admin/stores", {"name": "X", "address": "Y", "location": {"lat": -6.78, "lng": 39.22}, "registration": {"accuracyMeters": -3}}, format="json")

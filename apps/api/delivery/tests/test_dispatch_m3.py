@@ -200,7 +200,23 @@ def test_rough_fixes_never_decide_and_leaving_returns_to_en_route(world, admin_u
     assert job.status == "EN_ROUTE" and job.inside_since is None
 
 
-def test_the_rider_can_still_mark_arrived_by_hand(world, admin_user, django_capture_on_commit_callbacks):  # noqa: F811
+def test_manual_confirmation_after_gps_arrival_is_idempotent(world, admin_user, django_capture_on_commit_callbacks):  # noqa: F811
+    _, rc, _, jid = _en_route(world, admin_user, django_capture_on_commit_callbacks)
+    clock = Clock()
+    for _ in range(5):
+        clock.fix(world["rider"].id, north_of(MIKOCHENI, 10))
+    arrived = DeliveryJob.objects.get(pk=jid)
+    assert arrived.status == "ARRIVED" and arrived.inside_since
+    for _ in range(2):
+        response = rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED"}, format="json")
+        assert response.json()["status"] == "ARRIVED"
+    dispatch._arrival_rule(arrived, *north_of(MIKOCHENI, 260), 8, clock.t)  # stale ping
+    confirmed = DeliveryJob.objects.get(pk=jid)
+    assert confirmed.status == "ARRIVED"
+    assert confirmed.arrived_at == arrived.arrived_at and confirmed.inside_since is None
+
+
+def test_manual_arrival_without_gps(world, admin_user, django_capture_on_commit_callbacks):  # noqa: F811
     _, rc, _, jid = _en_route(world, admin_user, django_capture_on_commit_callbacks)
     assert rc.post(f"/v1/rider/jobs/{jid}", {"step": "ARRIVED", "lat": MIKOCHENI[0], "lng": MIKOCHENI[1]}, format="json").json()["status"] == "ARRIVED"
 

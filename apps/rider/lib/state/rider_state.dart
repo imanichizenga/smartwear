@@ -409,14 +409,24 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   /// One step of a job. Returns the updated job (COMPLETED jobs leave the list and show the celebration).
   Future<Json> step(String jobId, String step, {String? pin, bool cashCollected = false, String? photoId}) async {
     final here = state.value?.here;
-    final r = await _api.post<Json>('/rider/jobs/$jobId', {
-      'step': step,
-      'pin': ?pin,
-      if (cashCollected) 'cashCollected': true,
-      'photoMediaId': ?photoId,
-      if (here != null) 'lat': here.lat,
-      if (here != null) 'lng': here.lng,
-    });
+    final path = '/rider/jobs/$jobId';
+    late final Json r;
+    try {
+      r = await _api.post<Json>(path, {
+        'step': step,
+        'pin': ?pin,
+        if (cashCollected) 'cashCollected': true,
+        'photoMediaId': ?photoId,
+        if (here != null) 'lat': here.lat,
+        if (here != null) 'lng': here.lng,
+      });
+    } on ApiException catch (error) {
+      // Older servers reject the tap if GPS arrived first. Verify the assigned job.
+      if (step != 'ARRIVED' || error.code != 'invalid_transition') rethrow;
+      final current = await _api.get<Json>(path);
+      if (current.str('status') != 'ARRIVED') rethrow;
+      r = current;
+    }
     HapticFeedback.mediumImpact();
     if (r.str('status') == 'COMPLETED') {
       if (ref.read(arrivalProvider)?.str('id') == jobId) ref.read(arrivalProvider.notifier).dismiss();

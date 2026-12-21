@@ -232,8 +232,10 @@ def _arrival_rule(job: DeliveryJob, lat: float, lng: float, accuracy: float | No
     effective = dist - min(accuracy if accuracy is not None else ARRIVAL_ACCURACY_CREDIT_M, ARRIVAL_ACCURACY_CREDIT_M)
     if job.status == "ARRIVED":
         if job.inside_since is not None and dist > cfg.arrivalRadiusMeters + LEAVE_MARGIN_M:
-            DeliveryJob.objects.filter(pk=job.pk).update(inside_since=None)
-            advance(job, "EN_ROUTE", actor="system")
+            # A manual confirmation may have cleared the dwell since this ping read the job.
+            with transaction.atomic():
+                if DeliveryJob.objects.filter(pk=job.pk, status="ARRIVED", inside_since=job.inside_since).update(inside_since=None):
+                    advance(job, "EN_ROUTE", actor="system")
             job.refresh_from_db()
         return
     if effective > cfg.arrivalRadiusMeters:
@@ -243,7 +245,7 @@ def _arrival_rule(job: DeliveryJob, lat: float, lng: float, accuracy: float | No
         return
     if job.inside_since is None:
         job.inside_since = at
-        DeliveryJob.objects.filter(pk=job.pk).update(inside_since=at)
+        DeliveryJob.objects.filter(pk=job.pk, status="EN_ROUTE", inside_since=None).update(inside_since=at)
     # The Navigation SDK's own arrival (Maps §5) is an extra signal: inside the radius, it halves the dwell.
     dwell = cfg.arrivalDwellSeconds // 2 if job.nav_arrived_at else cfg.arrivalDwellSeconds
     if (at - job.inside_since).total_seconds() >= dwell:
@@ -683,6 +685,13 @@ def advance(job: DeliveryJob, to: str, *, actor: str, actor_id: str = "", pin: s
     # The assignment may have changed since the request was authorised in RiderJobView.
     if actor == "rider" and (not job.rider_id or str(job.rider.user_id) != actor_id):
         raise ApiError.conflict("offer_taken", "This delivery is no longer assigned to you")
+    # GPS dwell, the rider button and a retry can race. Confirm manual arrival
+    # without repeating order transitions, timestamps or notifications.
+    if job.status == to == "ARRIVED" and actor in ("rider", "system"):
+        if actor == "rider" and job.inside_since is not None:
+            job.inside_since = None
+            job.save(update_fields=["inside_since"])
+        return job
     state.assert_delivery(job.status, to, actor)
     order = job.order
     cfg = _cfg()

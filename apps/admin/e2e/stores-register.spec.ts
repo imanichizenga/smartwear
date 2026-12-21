@@ -106,3 +106,28 @@ test('blocked location permission gives a way forward', async ({ page, context }
   await expect(page.getByText(/Location is blocked for this site/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
+
+test('register a remote store without GPS and delete it', async ({ page, context }) => {
+  await signInWithSession(context);
+  await context.clearPermissions();
+  await page.route('**/api/v1/maps/search?*', (route) => route.fulfill({
+    json: { session: 'remote', items: [{ placeId: 'mall', primary: 'Mlimani City', secondary: 'Dar es Salaam' }] },
+  }));
+  await page.route('**/api/v1/maps/places/mall?session=remote', (route) => route.fulfill({
+    json: { lat: -6.7723, lng: 39.2197, address: 'Sam Nujoma Road' },
+  }));
+  await page.goto('/stores');
+  await page.getByRole('button', { name: 'Add location' }).click();
+  await page.getByLabel('Store name').fill('Remote e2e');
+  await page.getByLabel('Search for a store or address').fill('Mlimani');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: /Mlimani City.*Dar es Salaam/ }).click();
+  await expect(page.getByLabel('Address')).toHaveValue('Sam Nujoma Road');
+  await expect(page.getByText(/-6.77230, 39.21970/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save location' }).click();
+  const row = page.getByRole('listitem').filter({ hasText: 'Remote e2e' });
+  await expect(row.getByText('Pin set by hand')).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(row).toHaveCount(0);
+});
