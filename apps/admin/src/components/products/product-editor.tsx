@@ -1,5 +1,6 @@
 'use client';
 
+import { replaceProductMedia } from './types';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTransitionRouter } from '@/lib/use-pending';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -354,7 +355,8 @@ export function ProductEditor({ productId, currency }: { productId?: string; cur
           {/* MEDIA */}
           <Card id="sec-media" className="scroll-mt-36">
             <Section title="Media" description="Photos, video and a voice note. Uploaded straight to storage, optimised to AVIF/WebP and cropped to 4:5 around the focal point.">
-              <ProductMediaManager media={f.media} onChange={(m) => set('media', m)} optionTypes={f.optionTypes} />
+              <ProductMediaManager media={f.media} onChange={(m) => set('media', m)} optionTypes={f.optionTypes}
+                onReplace={(id, asset) => h.set(prev => replaceProductMedia(prev, id, asset))} />
             </Section>
           </Card>
 

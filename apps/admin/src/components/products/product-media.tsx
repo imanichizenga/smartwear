@@ -5,14 +5,14 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { AnimatePresence, motion } from 'motion/react';
-import { Crosshair, GripVertical, ImagePlus, Library, Mic, Pause, Play, RotateCw, Square, Star, Trash2, Upload, Video, Wand2 } from 'lucide-react';
+import { ArrowLeftRight, Crosshair, GripVertical, ImagePlus, Library, Mic, Pause, Play, RotateCw, Square, Star, Trash2, Upload, Video, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LoaderA } from '@/components/brand/LoaderA';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/field';
 import { MediaImage } from '@/components/ui/media-image';
-import { MediaPicker } from '@/components/ui/pickers';
+import { ProductLibrary } from './product-library';
 import { Chip, Switch, Tooltip } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -46,12 +46,12 @@ export function useMediaProcessing(media: ProductMediaIn[], onUpdate: (m: MediaO
 
 interface Uploading { key: string; name: string; pct: number; kind: string }
 
-export function ProductMediaManager({ media, onChange, optionTypes }: { media: ProductMediaIn[]; onChange: (m: ProductMediaIn[]) => void; optionTypes: OptionTypeIn[] }) {
+export function ProductMediaManager({ media, onChange, onReplace, optionTypes }: { onReplace: (id: string, m: MediaOut) => void; media: ProductMediaIn[]; onChange: (m: ProductMediaIn[]) => void; optionTypes: OptionTypeIn[] }) {
   const visual = media.filter((m) => m.media.type !== 'AUDIO');
   const audio = media.filter((m) => m.media.type === 'AUDIO');
   const [uploads, setUploads] = useState<Uploading[]>([]);
   const [drag, setDrag] = useState(false);
-  const [libOpen, setLibOpen] = useState(false);
+  const [library, setLibrary] = useState<ProductMediaIn | 'add' | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [recorder, setRecorder] = useState<'audio' | 'video' | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -115,7 +115,7 @@ export function ProductMediaManager({ media, onChange, optionTypes }: { media: P
           <SortableContext items={visual.map((m) => m.mediaId)} strategy={rectSortingStrategy}>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-5">
               {visual.map((m, i) => (
-                <MediaTile key={m.mediaId} item={m} cover={i === 0} onEdit={() => setEditing(m.mediaId)} onCover={() => makeCover(m.mediaId)} onRemove={() => remove(m.mediaId)} />
+                <MediaTile key={m.mediaId} item={m} cover={i === 0} onReplace={() => setLibrary(m)} onEdit={() => setEditing(m.mediaId)} onCover={() => makeCover(m.mediaId)} onRemove={() => remove(m.mediaId)} />
               ))}
               {uploads.filter((u) => u.kind !== 'audio').map((u) => (
                 <div key={u.key} className="relative flex aspect-[4/5] flex-col items-center justify-center gap-3 overflow-hidden rounded-sm bg-hairline">
@@ -135,7 +135,7 @@ export function ProductMediaManager({ media, onChange, optionTypes }: { media: P
         <input ref={input} type="file" hidden multiple accept="image/*,video/mp4,video/quicktime,video/webm" onChange={(e) => { void upload(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" icon={<Library strokeWidth={1.5} />} onClick={() => setLibOpen(true)}>From library</Button>
+        <Button size="sm" variant="secondary" icon={<Library strokeWidth={1.5} />} onClick={() => setLibrary('add')}>From library</Button>
         <Button size="sm" variant="secondary" icon={<Video strokeWidth={1.5} />} onClick={() => setRecorder('video')}>Record video</Button>
         <span className="ml-auto self-center text-xs text-muted">Drag to reorder · first image is the cover · 4:5 portrait looks best</span>
       </div>
@@ -158,7 +158,7 @@ export function ProductMediaManager({ media, onChange, optionTypes }: { media: P
           <AnimatePresence initial={false}>
             {audio.map((a) => (
               <motion.div key={a.mediaId} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }}>
-                <AudioRow item={a} onRole={(role) => patch(a.mediaId, { role })} onRemove={() => remove(a.mediaId)} />
+                <AudioRow item={a} onReplace={() => setLibrary(a)} onRole={(role) => patch(a.mediaId, { role })} onRemove={() => remove(a.mediaId)} />
               </motion.div>
             ))}
           </AnimatePresence>
@@ -169,14 +169,22 @@ export function ProductMediaManager({ media, onChange, optionTypes }: { media: P
         </div>
       </div>
 
-      <MediaPicker open={libOpen} onOpenChange={setLibOpen} kinds={['IMAGE', 'VIDEO', 'AUDIO']} multiple purpose="product" onPick={(m) => add(m)} />
+      {library && <ProductLibrary
+        exclude={media.map(m => m.mediaId)}
+        replace={library === 'add' ? undefined : library.media.type === 'AUDIO' ? 'audio' : 'visual'}
+        close={() => setLibrary(null)}
+        onPick={items => {
+          if (library === 'add') add(items);
+          else if (items[0]) onReplace(library.mediaId, items[0]);
+        }}
+      />}
       {edit && <MediaEditDialog item={edit} colourType={colourType} onClose={() => setEditing(null)} onChange={(p) => patch(edit.mediaId, p)} />}
       <Recorder mode={recorder} onClose={() => setRecorder(null)} onDone={(f, role) => void upload([f], role)} />
     </div>
   );
 }
 
-function MediaTile({ item, cover, onEdit, onCover, onRemove }: { item: ProductMediaIn; cover: boolean; onEdit: () => void; onCover: () => void; onRemove: () => void }) {
+function MediaTile({ item, cover, onEdit, onCover, onRemove, onReplace }: { onReplace: () => void; item: ProductMediaIn; cover: boolean; onEdit: () => void; onCover: () => void; onRemove: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.mediaId });
   const m = item.media;
   return (
@@ -197,6 +205,7 @@ function MediaTile({ item, cover, onEdit, onCover, onRemove }: { item: ProductMe
         {cover ? <Chip tone="ink" className="pointer-events-auto">Cover</Chip> : item.role === 'hover' ? <Chip tone="neutral" className="bg-surface/90">Hover</Chip> : <span />}
         {!item.alt && m.type === 'IMAGE' && <span className="size-2 rounded-full bg-warning ring-2 ring-surface" title="Missing alt text" />}
       </div>
+      <button type="button" title="Replace media" aria-label="Replace media" onClick={onReplace} className="absolute top-1.5 left-1.5 flex size-8 items-center justify-center rounded-full bg-surface/95 shadow-sm"><ArrowLeftRight className="size-4" /></button>
       <div className="absolute right-1.5 top-1.5 flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder" className="flex size-7 cursor-grab items-center justify-center rounded-full bg-surface/95 shadow-sm active:cursor-grabbing"><GripVertical className="size-3.5" strokeWidth={1.5} /></button>
         {!cover && m.type === 'IMAGE' && <Tooltip content="Make cover" side="left"><button type="button" onClick={onCover} aria-label="Make cover" className="flex size-7 items-center justify-center rounded-full bg-surface/95 shadow-sm"><Star className="size-3.5" strokeWidth={1.5} /></button></Tooltip>}
@@ -314,7 +323,7 @@ function Waveform({ peaks, progress = 0, className }: { peaks: number[]; progres
   );
 }
 
-function AudioRow({ item, onRole, onRemove }: { item: ProductMediaIn; onRole: (r: string) => void; onRemove: () => void }) {
+function AudioRow({ item, onRole, onRemove, onReplace }: { onReplace: () => void; item: ProductMediaIn; onRole: (r: string) => void; onRemove: () => void }) {
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
@@ -334,6 +343,7 @@ function AudioRow({ item, onRole, onRemove }: { item: ProductMediaIn; onRole: (r
         <option value="designer_note">Designer’s note</option>
         <option value="story">Product story</option>
       </Select>
+      <Button size="icon-sm" variant="ghost" aria-label="Replace audio" onClick={onReplace}><ArrowLeftRight /></Button>
       <Button size="icon-sm" variant="ghost" aria-label="Remove audio" onClick={onRemove}><Trash2 strokeWidth={1.5} /></Button>
       <audio ref={el} src={src} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)} />
     </div>

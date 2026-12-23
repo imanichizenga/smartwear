@@ -98,3 +98,19 @@ export function toApi(f: ProductForm) {
 
 export const skuStem = (title: string) => title.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 10) || 'SKU';
 export const skuPart = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 6);
+
+// Keep the product link and variant assignments together as one undoable edit.
+export function replaceProductMedia(form: ProductForm, id: string, asset: MediaOut): ProductForm {
+  const old = form.media.find(item => item.mediaId === id);
+  if (!old || asset.status !== 'READY' || form.media.some(item => item.mediaId === asset.id)) return form;
+  if ((old.media.type === 'AUDIO') !== (asset.type === 'AUDIO')) return form;
+  const role = asset.type === old.media.type ? old.role : asset.type === 'VIDEO' ? 'video' : 'gallery';
+  return {
+    ...form,
+    media: form.media.map(item => item === old ? { ...item, media: asset, mediaId: asset.id, alt: asset.alt || old.alt, role } : item),
+    variants: form.variants.map(v => ({
+      ...v,
+      mediaIds: [...new Set(v.mediaIds.map(key => key === id ? asset.id : key))],
+    })),
+  };
+}

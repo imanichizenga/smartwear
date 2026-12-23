@@ -35,6 +35,7 @@ export const NAV: NavGroup[] = [
     label: 'Catalog',
     items: [
       { href: '/products', label: 'Products', icon: Package, perm: 'products.view', keywords: 'items media pricing' },
+      { href: '/catalog/library', label: 'Media library', icon: ImageIcon, perm: 'products.manage', keywords: 'photos videos uploads assets' },
       { href: '/catalog/categories', label: 'Categories', icon: FolderTree, perm: 'catalog.manage', keywords: 'taxonomy tree departments' },
       { href: '/catalog/brands', label: 'Brands', icon: Tag, perm: 'catalog.manage' },
       { href: '/catalog/collections', label: 'Collections', icon: LayoutGrid, perm: 'catalog.manage', keywords: 'drops edits' },
