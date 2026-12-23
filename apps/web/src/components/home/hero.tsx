@@ -12,7 +12,7 @@ import { linkHref } from '@/lib/nav';
 
 /** Gap between slides while one is dragged across (the neighbour is fully off-screen at rest). */
 const GAP = 24;
-const SLIDE_MS = 400;
+const SLIDE_MS = 650;
 const PEEK_KEY = 'sw.heroPeeked';
 
 /**
@@ -208,8 +208,11 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
                   {obj(b, 'media')?.type === 'VIDEO' && (
                     <HeroFilm
                       media={obj(b, 'media')!}
+                      photo={obj(b, 'photo')}
+                      selected={active}
+                      reduce={reduce}
                       active={active && visible && !motionOff}
-                      near={visible && (active || (rel === 1 && !motionOff))}
+                      near={visible && !motionOff && rel === 1}
                     />
                   )}
                   <HeroCard
@@ -231,7 +234,7 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
             <button
               type="button"
               aria-label={t(motionOff ? 'rapp.replay.play' : 'rapp.replay.pause')}
-              className="absolute right-4 top-4 z-10 grid size-11 place-items-center rounded-full border border-white/40 bg-black/45 text-white backdrop-blur-md"
+              className="absolute right-4 top-4 z-10 grid size-11 place-items-center rounded-full border border-[#ffffff66] bg-[#00000088] text-[#ffffff] backdrop-blur-md"
               onClick={() => setStopped(!motionOff)}
             >
               <Icon icon={motionOff ? Ic.play : Ic.pause} size={18} />
@@ -283,8 +286,11 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
   );
 }
 
-// Keep the full portrait on wider displays. The poster carries its colours into the copy area.
-function HeroFilm({ media, active, near }: { media: Json; active: boolean; near: boolean }) {
+// One short progressive rendition avoids the manifest round trips on a timed slide.
+function HeroFilm({ media, photo, active, near, selected, reduce }: {
+  media: Json; photo: Json | null; active: boolean; near: boolean; selected: boolean; reduce: boolean;
+}) {
+  const [started, setStarted] = useState(false);
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-xs bg-[#101826]">
       <div className="absolute -inset-10 hidden opacity-60 blur-2xl md:block">
@@ -292,14 +298,24 @@ function HeroFilm({ media, active, near }: { media: Json; active: boolean; near:
       </div>
       <div className="absolute inset-0 md:bg-gradient-to-r md:from-[#080e19] md:to-transparent" />
       <StreamVideo
-        hls={strN(media, 'hlsUrl')}
         mp4={strN(media, 'url')}
         poster={strN(media, 'posterUrl')}
         active={active}
-        near={near}
+        near={near || selected}
         muted
-        className="absolute inset-0 h-full w-full object-cover md:left-[70%] md:w-auto md:aspect-[9/16] md:-translate-x-1/2 md:shadow-2xl"
+        onPlaying={() => setStarted(true)}
+        onEmpty={() => setStarted(false)}
+        className={cn('absolute inset-0 h-full w-full object-cover md:w-auto md:aspect-[9/16] md:shadow-2xl',
+          photo ? 'md:left-[45%]' : 'md:left-[70%] md:-translate-x-1/2')}
       />
+      {photo && (
+        <div className={cn('absolute inset-0 overflow-hidden md:left-[70%] md:border-l-4 md:border-[#101826] md:opacity-100',
+          started && 'max-md:opacity-0', !reduce && 'transition-opacity duration-700 delay-1000')}>
+          <div className={cn('h-full w-full', !reduce && 'transition-transform duration-[1400ms] ease-out', !reduce && !selected && 'scale-110')}>
+            <SwImage media={photo} aspect={null} sizes="(min-width:768px) 32vw, 100vw" priority={selected} alt="" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -319,7 +335,7 @@ function HeroCard({ banner: b, priority, live, zoomKey, zoom, zoomMs, playing, p
       </p>
     ),
     strN(b, 'ctaLabel') && (
-      <p key="c" className={cn('t-label mt-4 flex items-center gap-2 text-ink', film && 'w-fit rounded-full bg-white px-5 py-3 !text-black')}>
+      <p key="c" className={cn('t-label mt-4 flex items-center gap-2 text-ink', film && 'w-fit rounded-full bg-[#faf7f0] px-5 py-3 text-[#101826]!')}>
         {str(b, 'ctaLabel')}
         <Icon icon={Ic.arrowRight} size={16} />
       </p>
@@ -335,8 +351,8 @@ function HeroCard({ banner: b, priority, live, zoomKey, zoom, zoomMs, playing, p
       </div>
       <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,14,16,0) 45%, rgba(14,14,16,.72))' }} />
       </>}
-      {film && <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent md:hidden" />}
-      <div className={cn('absolute inset-x-5 bottom-6', film ? 'md:left-[10%] md:bottom-1/2 md:max-w-[36%] md:translate-y-1/2' : 'md:inset-x-10 md:bottom-10 lg:max-w-[60%]')} data-hero-text data-live={live || undefined}>
+      {film && <div className="absolute inset-0 md:hidden" style={{background: 'linear-gradient(0deg, #060912ec, transparent 56%)'}} />}
+      <div className={cn('absolute inset-x-5 bottom-6', film ? 'md:left-[7%] md:bottom-1/2 md:max-w-[35%] md:translate-y-1/2' : 'md:inset-x-10 md:bottom-10 lg:max-w-[60%]')} data-hero-text data-live={live || undefined}>
         {lines.map((el, i) => (
           <div
             key={i}

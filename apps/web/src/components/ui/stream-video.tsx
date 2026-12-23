@@ -19,13 +19,15 @@ export interface StreamVideoProps {
   muted: boolean;
   className?: string;
   onBuffering?: (b: boolean) => void;
+  onPlaying?: () => void;
+  onEmpty?: () => void;
   onError?: () => void;
 }
 
 let hlsModule: Promise<typeof HlsType> | null = null;
 const loadHls = () => (hlsModule ??= import('hls.js/light').then((m) => m.default));
 
-export const StreamVideo = forwardRef<HTMLVideoElement | null, StreamVideoProps>(function StreamVideo({ hls, mp4, poster, active, near, muted, className, onBuffering, onError }, fwd) {
+export const StreamVideo = forwardRef<HTMLVideoElement | null, StreamVideoProps>(function StreamVideo({ hls, mp4, poster, active, near, muted, className, onBuffering, onPlaying, onEmpty, onError }, fwd) {
   const ref = useRef<HTMLVideoElement>(null);
   const player = useRef<HlsType | null>(null);
   useImperativeHandle(fwd, () => ref.current as HTMLVideoElement, []);
@@ -110,7 +112,11 @@ export const StreamVideo = forwardRef<HTMLVideoElement | null, StreamVideoProps>
       preload={wanted ? 'auto' : 'none'}
       onWaiting={() => onBuffering?.(true)}
       onStalled={() => onBuffering?.(true)}
-      onPlaying={() => onBuffering?.(false)}
+      onEmptied={onEmpty}
+      onPlaying={() => {
+        onBuffering?.(false);
+        onPlaying?.();
+      }}
       onCanPlay={(event) => {
         onBuffering?.(false);
         // A lazy HLS import can finish after the initial play request.

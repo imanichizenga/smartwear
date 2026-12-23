@@ -29,6 +29,14 @@ import { CategoryBarRow } from '@/components/home/category-bar';
 /** Home is whatever the admin's Home Layout builder says, in order. */
 export function HomeScreen({ initial }: { initial?: Json | null }) {
   const home = useHome(initial);
+  // Reuse the matching story photograph without fetching an extra product gallery.
+  const sections = list(home.data, 'sections');
+  const covers = new Map<string, Json>();
+  for (const story of list(sections.find((s) => s.type === 'stories'), 'items')) {
+    const cover = obj(story, 'cover');
+    const video = list(story, 'items').find((item) => item.media?.type === 'VIDEO');
+    if (cover?.type === 'IMAGE' && video?.media.id) covers.set(video.media.id, cover);
+  }
   const t = useT();
   return (
     <main className="pb-tabbar min-h-dvh">
@@ -42,9 +50,11 @@ export function HomeScreen({ initial }: { initial?: Json | null }) {
             <LoadError error={home.error} onRetry={() => void home.refetch()} />
           </div>
         ) : (
-          list(home.data, 'sections').map((s, i) => (
+          sections.map((s, i) => (
             <Reveal key={str(s, 'id') || i} index={Math.min(i, 4)} offset={18}>
-              <HomeSection s={s} t={t} />
+              <HomeSection s={s.type === 'hero' ? {
+                ...s, items: list(s, 'items').map((b) => ({ ...b, photo: covers.get(b.media?.id) })),
+              } : s} t={t} />
             </Reveal>
           ))
         )}
