@@ -8,7 +8,9 @@ import 'package:roj_flutter/core/api.dart';
 import '../../state/providers.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/ui/kit.dart';
+import 'package:roj_flutter/l10n/strings.dart';
 import '../shared/nav.dart';
+import 'hero_film.dart';
 
 /// Prefs key: the one-time swipe hint (the active slide nudges left and back) has played.
 const heroPeekedPref = 'sw.heroPeeked';
@@ -19,7 +21,8 @@ const heroPeekedPref = 'sw.heroPeeked';
 /// in each time it settles. Auto-advance pauses while a finger is down, while the hero is off-screen, while the app is
 /// in the background, and under Reduce Motion (which also drops the zoom and the nudge).
 class HomeHero extends ConsumerStatefulWidget {
-  const HomeHero({super.key, required this.items, required this.autoAdvance});
+  const HomeHero({super.key, required this.items, required this.autoAdvance, this.covers = const {}});
+  final Map<String, Json> covers;
   final List<Json> items;
   final Duration autoAdvance;
   @override
@@ -46,6 +49,12 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   /// The zoom a slide had when it left, so it doesn't snap back while it slides away.
   final Map<int, double> _frozen = {};
 
+  final _playing = ValueNotifier(false);
+  bool? _paused;
+  bool _visibleRoute = true;
+  bool get _stopped => _paused ?? _reduce;
+  bool get _hasFilms => widget.items.any((b) => b.obj('media')?.str('type') == 'VIDEO');
+  Duration get _transition => _hasFilms ? const Duration(milliseconds: 650) : SwMotion.slow;
   bool _held = false;
   bool _onScreen = true;
   bool _foreground = true;
@@ -62,13 +71,17 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   void didChangeDependencies() {
     super.didChangeDependencies();
     _life; // start listening
+    _visibleRoute = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkOnScreen();
+    });
     final s = Scrollable.maybeOf(context)?.position;
     if (s != _scroll) {
       _scroll?.removeListener(_checkOnScreen);
       _scroll = s?..addListener(_checkOnScreen);
     }
     _sync();
-    if (_peekTimer == null && _loops && !_reduce) {
+    if (_peekTimer == null && _loops && !_reduce && !_hasFilms) {
       final prefs = ref.read(prefsProvider);
       if (prefs.getBool(heroPeekedPref) != true) {
         prefs.setBool(heroPeekedPref, true);
@@ -84,6 +97,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
     _peekTimer?.cancel();
     _scroll?.removeListener(_checkOnScreen);
     _life.dispose();
+    _playing.dispose();
     _clock.dispose();
     _peek.dispose();
     _page.dispose();
@@ -107,7 +121,8 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   /// Runs or holds the clock: the zoom (and, with auto-advance, the progress) only moves while nothing pauses it.
   void _sync() {
     if (!mounted) return;
-    final run = !_reduce && !_held && _onScreen && _foreground;
+    final run = !_stopped && !_held && _onScreen && _foreground && _visibleRoute;
+    _playing.value = run;
     if (run && !_clock.isAnimating && !_clock.isCompleted) {
       _clock.forward();
     } else if (!run && _clock.isAnimating) {
@@ -116,7 +131,11 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   }
 
   void _onClock(AnimationStatus s) {
-    if (s == AnimationStatus.completed && _auto && _page.hasClients) _page.animateToPage(_active + 1, duration: SwMotion.slow, curve: SwMotion.atelier);
+    if (s == AnimationStatus.completed && _auto && _page.hasClients && _reduce) {
+      _page.jumpToPage(_active + 1);
+      return;
+    }
+    if (s == AnimationStatus.completed && _auto && _page.hasClients) _page.animateToPage(_active + 1, duration: _transition, curve: SwMotion.atelier);
   }
 
   void _onPage(int p) {
@@ -126,7 +145,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
     _frozen.removeWhere((k, _) => (k - p).abs() > 1);
     setState(() => _active = p);
     // A slide swiped straight back resumes where its zoom stood; anything else starts afresh.
-    _clock.value = back == null ? 0 : ((back - 1) / _zoom).clamp(0.0, 1.0);
+    _clock.value = _hasFilms || back == null ? 0 : ((back - 1) / _zoom).clamp(0.0, 1.0);
     _sync();
   }
 
@@ -139,7 +158,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
     if (_reduce) {
       _page.jumpToPage(_active + d);
     } else {
-      _page.animateToPage(_active + d, duration: SwMotion.slow, curve: SwMotion.atelier);
+      _page.animateToPage(_active + d, duration: _transition, curve: SwMotion.atelier);
     }
   }
 
@@ -152,7 +171,9 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final w = MediaQuery.sizeOf(context).width;
-    final h = (w - SwSpace.s5 * 2) * 5 / 4;
+    if (_n == 0) return const SizedBox.shrink();
+    final width = w - SwSpace.s5 * 2;
+    final h = _hasFilms ? math.min(width * 1.5, MediaQuery.sizeOf(context).height * 0.78) : width * 5 / 4;
     final reduce = _reduce;
     return Padding(
       padding: const EdgeInsets.only(top: SwSpace.s6),
@@ -163,42 +184,69 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
           onPointerCancel: (_) => _hold(false),
           child: SizedBox(
             height: h,
-            child: PageView.builder(
-              key: const ValueKey('home-hero'),
-              controller: _page,
-              onPageChanged: _onPage,
-              itemCount: _loops ? null : 1,
-              itemBuilder: (context, p) {
-                final b = widget.items[p % _n];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
-                  child: PressableLink(
-                    semanticLabel: b.str('title'),
-                    onTap: () => openLink(context, b.obj('link'), title: b.str('title')),
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([_page, _clock, _peek]),
-                      builder: (context, _) {
-                        final at = _page.hasClients && _page.position.haveDimensions ? (_page.page ?? _active.toDouble()) : _active.toDouble();
-                        final offset = at - p;
-                        final active = p == _active;
-                        final zoom = reduce ? 1.0 : (active ? 1 + _zoom * _clock.value : (_frozen[p] ?? 1.0));
-                        final nudge = active && !reduce ? -24 * math.sin(math.pi * _peek.value) : 0.0;
-                        return Transform.translate(
-                          offset: Offset(nudge, 0),
-                          child: HeroCard(
-                            banner: b,
-                            parallax: reduce ? 0 : offset.clamp(-1.0, 1.0),
-                            zoom: zoom,
-                            live: active && offset.abs() < 0.02,
-                            slide: p % _n,
-                          ),
-                        );
-                      },
+            child: Stack(fit: StackFit.expand, children: [
+              PageView.builder(
+                key: const ValueKey('home-hero'),
+                controller: _page,
+                onPageChanged: _onPage,
+                itemCount: _loops ? null : 1,
+                itemBuilder: (context, p) {
+                  final b = widget.items[p % _n];
+                  final media = b.obj('media');
+                  final film = media != null && media.str('type') == 'VIDEO';
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
+                    child: PressableLink(
+                      semanticLabel: b.str('title'),
+                      onTap: () => openLink(context, b.obj('link'), title: b.str('title')),
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([_page, _clock, _peek]),
+                        child: film ? HeroFilm(
+                          key: ValueKey(media.str('url')),
+                          media: media,
+                          photo: widget.covers[media.str('id')],
+                          playing: _playing,
+                          selected: p == _active,
+                        ) : null,
+                        builder: (context, filmLayer) {
+                          final at = _page.hasClients && _page.position.haveDimensions ? (_page.page ?? _active.toDouble()) : _active.toDouble();
+                          final offset = at - p;
+                          final active = p == _active;
+                          final zoom = reduce ? 1.0 : (active ? 1 + _zoom * _clock.value : (_frozen[p] ?? 1.0));
+                          final nudge = active && !reduce ? -24 * math.sin(math.pi * _peek.value) : 0.0;
+                          return Transform.translate(
+                            offset: Offset(nudge, 0),
+                            child: HeroCard(
+                              banner: b,
+                              film: filmLayer,
+                              parallax: reduce ? 0 : offset.clamp(-1.0, 1.0),
+                              zoom: zoom,
+                              live: active && offset.abs() < 0.02,
+                              slide: p % _n,
+                            ),
+                          );
+                        },
+                      ),
                     ),
+                  );
+                },
+              ),
+              if (_hasFilms)
+                Positioned(
+                  right: SwSpace.s5 + SwSpace.s3,
+                  top: SwSpace.s3,
+                  child: IconButton(
+                    key: const ValueKey('hero-playback'),
+                    tooltip: context.s(_stopped ? 'rapp.replay.play' : 'rapp.replay.pause'),
+                    style: IconButton.styleFrom(backgroundColor: const Color(0x88000000), foregroundColor: Colors.white, minimumSize: const Size.square(46)),
+                    icon: Icon(_stopped ? Ic.play : Ic.pause, size: 18),
+                    onPressed: () {
+                      setState(() => _paused = !_stopped);
+                      _sync();
+                    },
                   ),
-                );
-              },
-            ),
+                ),
+            ]),
           ),
         ),
         if (_n > 1)
@@ -209,7 +257,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
                 width: math.min(200, w - SwSpace.s5 * 2),
                 child: AnimatedBuilder(
                   animation: _clock,
-                  builder: (context, _) => _Progress(n: _n, index: _active % _n, fill: _auto && !reduce ? _clock.value : 1, titles: [for (final b in widget.items) b.str('title')], onTap: _goToSlide),
+                  builder: (context, _) => _Progress(n: _n, index: _active % _n, fill: _auto && (!reduce || _paused == false) ? _clock.value : 1, titles: [for (final b in widget.items) b.str('title')], onTap: _goToSlide),
                 ),
               ),
             ),
@@ -268,7 +316,8 @@ class _Progress extends StatelessWidget {
 
 /// Editorial banner: the photograph stays clean; the type sits on a soft scrim at the foot.
 class HeroCard extends StatelessWidget {
-  const HeroCard({super.key, required this.banner, required this.parallax, this.zoom = 1, this.live = true, this.slide = 0});
+  const HeroCard({super.key, required this.banner, required this.parallax, this.zoom = 1, this.live = true, this.slide = 0, this.film});
+  final Widget? film;
   final Json banner;
   final double parallax;
   final double zoom;
@@ -288,20 +337,24 @@ class HeroCard extends StatelessWidget {
       if (b.strN('ctaLabel') != null)
         Padding(
           padding: const EdgeInsets.only(top: SwSpace.s4),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(caps(b.str('ctaLabel')), style: context.type.label.copyWith(color: on.ink)),
-            const SizedBox(width: SwSpace.s2),
-            Icon(Ic.arrowRight, size: 16, color: on.ink),
-          ]),
+          child: Container(
+            padding: film == null ? null : const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: film == null ? null : ShapeDecoration(color: on.ink, shape: const StadiumBorder()),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(caps(b.str('ctaLabel')), style: context.type.label.copyWith(color: film == null ? on.ink : on.canvas)),
+              const SizedBox(width: SwSpace.s2),
+              Icon(Ic.arrowRight, size: 16, color: film == null ? on.ink : on.canvas),
+            ]),
+          ),
         ),
     ];
     return ClipRRect(
       borderRadius: BorderRadius.circular(SwRadius.xs),
       child: Stack(fit: StackFit.expand, children: [
-        Transform.translate(offset: Offset(parallax * -36, 0), child: Transform.scale(scale: 1.12 * zoom, child: SwImage(b.obj('media'), aspectRatio: null, radius: 0))),
+        film ?? Transform.translate(offset: Offset(parallax * -36, 0), child: Transform.scale(scale: 1.12 * zoom, child: SwImage(b.obj('media'), aspectRatio: null, radius: 0))),
         DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.45, 1], colors: [on.canvas.withValues(alpha: 0), on.canvas.withValues(alpha: 0.72)]),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.45, 1], colors: [on.canvas.withValues(alpha: 0), on.canvas.withValues(alpha: film == null ? 0.72 : 0.92)]),
           ),
         ),
         Positioned(

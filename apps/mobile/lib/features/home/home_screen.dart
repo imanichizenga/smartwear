@@ -39,11 +39,20 @@ class HomeScreen extends ConsumerWidget {
             ...home.when(
               // Sections rise in, top to bottom, the first time Home builds (and as later ones scroll into view).
               data: (h) {
-                final bar = h.list('sections').where((s) => s.str('type') == 'category_bar').firstOrNull;
+                final sections = h.list('sections');
+                final bar = sections.where((s) => s.str('type') == 'category_bar').firstOrNull;
                 rememberCategoryBarStyle(ref, bar?.str('style', 'menu') ?? 'none');
+                // The same video can appear in Stories and the banner. Reuse its gallery still.
+                final covers = <String, Json>{};
+                for (final story in sections.where((s) => s.str('type') == 'stories').expand((s) => s.list('items'))) {
+                  final cover = story.obj('cover');
+                  if (cover == null || cover.str('type') != 'IMAGE') continue;
+                  final video = story.list('items').map((i) => i.obj('media')).whereType<Json>().where((m) => m.str('type') == 'VIDEO').firstOrNull;
+                  if (video != null && video.str('id').isNotEmpty) covers[video.str('id')] = cover;
+                }
                 return [
-                for (final (i, s) in h.list('sections').indexed)
-                  SliverToBoxAdapter(child: Reveal(key: ValueKey(s.str('id')), index: i.clamp(0, 4), offset: 18, child: HomeSection(section: s))),
+                for (final (i, s) in sections.indexed)
+                  SliverToBoxAdapter(child: Reveal(key: ValueKey(s.str('id')), index: i.clamp(0, 4), offset: 18, child: HomeSection(section: s, covers: covers))),
                 ];
               },
               loading: () => [const SliverToBoxAdapter(child: _HomeSkeleton())],
@@ -159,8 +168,9 @@ class _WishlistButtonState extends ConsumerState<_WishlistButton> {
 }
 
 class HomeSection extends ConsumerWidget {
-  const HomeSection({super.key, required this.section});
+  const HomeSection({super.key, required this.section, this.covers = const {}});
   final Json section;
+  final Map<String, Json> covers;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -170,7 +180,7 @@ class HomeSection extends ConsumerWidget {
       // Menu (default): the categories live in the header's hanger menu; chips / circles bring the row back.
       'category_bar' => s.str('style', 'menu') == 'menu' ? const SizedBox.shrink() : CategoryBar(section: s),
       'stories' => _Stories(items: s.list('items')),
-      'hero' => HomeHero(items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
+      'hero' => HomeHero(covers: covers, items: s.list('items'), autoAdvance: Duration(milliseconds: s.integer('autoAdvanceMs', 5500))),
       'new_in' || 'product_rail' || 'recently_viewed' => s.list('items').isEmpty
           ? const SizedBox.shrink()
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -185,7 +195,7 @@ class HomeSection extends ConsumerWidget {
       'beauty_corner' => _BeautyCorner(title: title ?? ref.s('home.beautyCorner'), categories: s.list('categories'), items: s.list('items')),
       'looks_teaser' => _LooksTeaser(title: title, items: s.list('items')),
       'posts' => PostsRailSection(section: s),
-      'banner' => s.list('items').isEmpty ? const SizedBox.shrink() : HomeHero(items: s.list('items').take(1).toList(), autoAdvance: Duration.zero),
+      'banner' => s.list('items').isEmpty ? const SizedBox.shrink() : HomeHero(covers: covers, items: s.list('items').take(1).toList(), autoAdvance: Duration.zero),
       _ => const SizedBox.shrink(),
     };
   }

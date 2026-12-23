@@ -2,6 +2,8 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:smartwear/features/home/hero_film.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,11 +31,12 @@ Json _home() => {
     };
 
 class _Api extends Api {
-  _Api(TokenStore t) : super(t, dio: Dio());
+  final Json? home;
+  _Api(TokenStore t, this.home) : super(t, dio: Dio());
   @override
   Future<T> get<T>(String path, {Map<String, dynamic>? query}) async {
     final Object body = switch (path) {
-      '/home' => _home(),
+      '/home' => home ?? _home(),
       '/cart' => {'itemCount': 0, 'items': <Object>[]},
       '/wishlist' => {'boards': <Object>[], 'productIds': <Object>[]},
       _ => <String, dynamic>{'items': <Object>[]},
@@ -52,14 +55,14 @@ class _SignedIn extends SessionNotifier {
   Future<void> restore() async {}
 }
 
-Future<ProviderContainer> _pump(WidgetTester t, {double width = 390}) async {
+Future<ProviderContainer> _pump(WidgetTester t, {double width = 390, Json? home}) async {
   resetCategoriesNudge();
   t.view.physicalSize = Size(width * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   SharedPreferences.setMockInitialValues({'sw.welcomed': true, 'sw.categoriesHintSeen': true, 'sw.categoriesOpened': true, 'sw.heroPeeked': true});
   final prefs = await SharedPreferences.getInstance();
-  final c = ProviderContainer(overrides: [prefsProvider.overrideWithValue(prefs), apiProvider.overrideWithValue(_Api(TokenStore())), sessionProvider.overrideWith(_SignedIn.new)]);
+  final c = ProviderContainer(overrides: [prefsProvider.overrideWithValue(prefs), apiProvider.overrideWithValue(_Api(TokenStore(), home)), sessionProvider.overrideWith(_SignedIn.new)]);
   await t.pumpWidget(UncontrolledProviderScope(container: c, child: const SmartWearApp()));
   await t.pump();
   c.read(routerProvider).go('/');
@@ -98,6 +101,57 @@ double _fill(WidgetTester t, int i) => t.widget<FractionallySizedBox>(find.byKey
 
 void main() {
   swImageProvider = (_) => MemoryImage(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X6N2cAAAAASUVORK5CYII='));
+
+  testWidgets('a muted film reveals after the still, pauses and releases on a photo slide', (t) async {
+    final platform = _FilmPlatform();
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final home = _home();
+    final items = home.list('sections').first.list('items');
+    items.first['media'] = {'type': 'VIDEO', 'id': 'v', 'url': 'https://example.org/denim.mp4'};
+    home['sections'] = [
+      {'id': 'hero', 'type': 'hero', 'items': items, 'autoAdvanceMs': 7500},
+      {
+        'id': 'stories', 'type': 'stories',
+        'items': [
+          {
+            'id': 's', 'cover': {'type': 'IMAGE', 'id': 'photo', 'url': 'https://example.org/photo.jpg'},
+            'items': [{'media': items.first['media']}],
+          },
+        ],
+      },
+    ];
+    final c = await _pump(t, home: home);
+    expect(platform.playing, isTrue);
+    expect(platform.volume, 0);
+    final film = find.byType(HeroFilm);
+    expect(t.widget<HeroFilm>(film).photo?['id'], 'photo');
+    final fade = find.descendant(of: film, matching: find.byType(AnimatedOpacity)).first;
+    expect(t.widget<AnimatedOpacity>(fade).opacity, 1);
+    platform.position = const Duration(seconds: 1);
+    await _advance(t, 850);
+    expect(t.widget<AnimatedOpacity>(fade).opacity, 0);
+    final toggle = find.byKey(const ValueKey('hero-playback'));
+    await t.tap(toggle);
+    await t.pump();
+    expect(platform.playing, isFalse);
+    final paused = _fill(t, 0);
+    await _advance(t, 8000);
+    expect(_fill(t, 0), paused);
+    await t.tap(toggle);
+    await t.pump();
+    expect(platform.playing, isTrue);
+    await _advance(t, 350);
+    await t.drag(find.byKey(const ValueKey('home-hero')), const Offset(-310, 0));
+    await _advance(t, 1000);
+    expect(_visibleTitles(t, 390), ['The linen edit']);
+    // Allow the player to finish cancelling its platform stream outside the fake clock.
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pump();
+    expect(platform.released, isTrue);
+    await _teardown(t, c);
+  });
 
   for (final w in [360.0, 390.0]) {
     testWidgets('at ${w.round()} dp only one slide (and its text) shows at rest, full width inside the margins', (t) async {
@@ -153,4 +207,38 @@ void main() {
     expect(_fill(t, 1), 0);
     await _teardown(t, c);
   });
+}
+
+class _FilmPlatform extends VideoPlayerPlatform {
+  bool playing = false;
+  bool released = false;
+  double volume = 1;
+  Duration position = Duration.zero;
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => Stream.value(
+    VideoEvent(eventType: VideoEventType.initialized, size: const Size(540, 960), duration: const Duration(seconds: 20)),
+  );
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox.expand();
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Future<void> setVolume(int playerId, double volume) async => this.volume = volume;
+  @override
+  Future<void> pause(int playerId) async => playing = false;
+  @override
+  Future<void> play(int playerId) async => playing = true;
+  @override
+  Future<Duration> getPosition(int playerId) async => position;
+  @override
+  Future<void> dispose(int playerId) async => released = true;
 }
