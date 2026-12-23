@@ -14,6 +14,7 @@ import 'package:roj_flutter/ui/kit.dart';
 import '../../ui/social.dart';
 import '../home/home_screen.dart' show ProductRail;
 import '../shared/nav.dart';
+import '../shared/video_sources.dart';
 
 /* ------------------------------------------------------------------ feed */
 
@@ -55,7 +56,7 @@ final ValueNotifier<bool> _muted = ValueNotifier(true);
 
 /* ------------------------------------------------------------------ screen */
 
-/// Full-screen, vertically swiped Looks. Double-tap to like (heart burst); tags open the products.
+/// Full-screen, vertically swiped Looks. Double-tap to like (heart burst); Shop this look opens the products.
 /// Only the visible page plays video; everything pauses when the tab or the app goes to the background.
 class DiscoverScreen extends ConsumerStatefulWidget {
   const DiscoverScreen({super.key});
@@ -68,7 +69,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   late final AppLifecycleListener _life;
   int _index = 0;
   bool _foreground = true;
-  bool _jumped = false;
+  String? _jumpedTo;
+  String? _requestedCursor;
 
   @override
   void initState() {
@@ -110,7 +112,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     final c = context.sw;
     final looks = ref.watch(looksFeedProvider);
     // The tab shell keeps Discover alive offstage with tickers disabled: that's our "tab not visible" signal.
-    final visible = TickerMode.of(context) && _foreground;
+    final visible = TickerMode.valuesOf(context).enabled && _foreground && (ModalRoute.isCurrentOf(context) ?? true);
     return Scaffold(
       backgroundColor: c.canvas,
       body: looks.when(
@@ -127,12 +129,27 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           }
           // Deep link: /discover?look=<id> opens that look.
           final want = GoRouterState.of(context).uri.queryParameters['look'];
-          if (want != null && !_jumped) {
-            _jumped = true;
-            final i = feed.items.indexWhere((l) => l.str('id') == want);
-            if (i > 0) {
+          // A home teaser can be beyond the first page. Fetch only metadata
+          // until the selected look arrives, without starting the first film.
+          if (want == null) {
+            _jumpedTo = null;
+            _requestedCursor = null;
+          } else if (visible && want != _jumpedTo) {
+            final target = feed.items.indexWhere((l) => l.str('id') == want);
+            if (target < 0 && feed.hasMore && (feed.loadingMore || _requestedCursor != feed.nextCursor)) {
+              if (!feed.loadingMore) {
+                _requestedCursor = feed.nextCursor;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) ref.read(looksFeedProvider.notifier).loadMore();
+                });
+              }
+              return const _DiscoverSkeleton();
+            }
+            _jumpedTo = want;
+            if (target >= 0) {
+              _index = target;
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (_pages.hasClients) _pages.jumpToPage(i);
+                if (_pages.hasClients) _pages.jumpToPage(target);
               });
             }
           }
@@ -152,7 +169,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               onPageChanged: (i) => _onPage(i, feed),
               itemBuilder: (context, i) => i == feed.items.length
                   ? _EndOfFeed(loading: feed.loadingMore || feed.hasMore, onTop: () => _pages.animateToPage(0, duration: SwMotion.slow, curve: SwMotion.atelier))
-                  : LookPage(key: ValueKey(feed.items[i].str('id')), look: feed.items[i], active: visible && i == _index),
+                  : LookPage(key: ValueKey(feed.items[i].str('id')), look: feed.items[i], active: visible && i == _index, warm: visible && i == _index + 1),
             ),
           );
         },
@@ -219,7 +236,8 @@ class _EndOfFeed extends ConsumerWidget {
 /* ------------------------------------------------------------------ one look */
 
 class LookPage extends ConsumerStatefulWidget {
-  const LookPage({super.key, required this.look, this.active = true});
+  const LookPage({super.key, required this.look, this.active = true, this.warm = false});
+  final bool warm;
   final Json look;
 
   /// On screen, tab visible, app in the foreground → may play.
@@ -239,64 +257,70 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
   Json get _media => widget.look.obj('media') ?? const {};
   bool get _isVideo => _media.str('type') == 'VIDEO';
 
-  /// Adaptive stream first (360p → 1080p as the network allows, light first frame), progressive MP4 as fallback.
-  String? get _hlsUrl {
-    final h = _media.strN('hlsUrl');
-    return (h != null && h.isNotEmpty) ? h : null;
-  }
-
-  String? get _mp4Url {
-    final u = _media.strN('url');
-    return (u != null && u.isNotEmpty) ? u : null;
-  }
+  Timer? _stall;
+  int _source = 0;
+  bool _ready = false;
+  Duration _position = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    if (_isVideo) _initVideo();
+    if (_isVideo && (widget.active || widget.warm)) _open();
   }
 
-  Future<void> _initVideo() async {
-    final hls = _hlsUrl, mp4 = _mp4Url;
-    if (hls == null && mp4 == null) {
-      setState(() => _videoFailed = true);
+  void _release() {
+    _stall?.cancel();
+    final old = _video;
+    _video = null;
+    _ready = false;
+    old?.removeListener(_onVideo);
+    old?.dispose();
+  }
+
+  Future<void> _open() async {
+    final sources = videoSources(_media);
+    if (_source >= sources.length) {
+      _videoFailed = true;
       return;
     }
-    if (hls != null && await _open(hls, VideoFormat.hls)) return;
-    if (!mounted) return;
-    if (mp4 == null || !await _open(mp4, null)) {
-      if (mounted) setState(() => _videoFailed = true);
+    final c = clipPlayer(sources[_source]);
+    _video = c;
+    try {
+      await c.initialize().timeout(const Duration(seconds: 6));
+      if (_video != c) return;
+      await c.setLooping(true);
+      if (_video != c) return;
+      await c.setVolume(_muted.value ? 0 : 1);
+      if (_video != c) return;
+      if (_position > Duration.zero && _position < c.value.duration) await c.seekTo(_position);
+      if (_video != c) return;
+      c.addListener(_onVideo);
+      setState(() => _ready = true);
+      _sync();
+    } catch (_) {
+      _recover(c);
     }
   }
 
-  /// Opens one source; false when it can't be played (the caller falls back).
-  Future<bool> _open(String url, VideoFormat? hint) async {
-    final old = _video;
-    old?.removeListener(_onVideo);
-    await old?.dispose();
-    final c = VideoPlayerController.networkUrl(Uri.parse(url), formatHint: hint, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
-    _video = c;
-    c.addListener(_onVideo);
-    try {
-      await c.initialize();
-      await c.setLooping(true);
-      await c.setVolume(_muted.value ? 0 : 1);
-      if (!mounted) return true;
-      setState(() {});
-      _sync();
-      return true;
-    } catch (_) {
-      c.removeListener(_onVideo);
-      if (identical(_video, c)) _video = null;
-      await c.dispose();
-      return false;
-    }
+  void _recover(VideoPlayerController c) {
+    if (!mounted || _video != c) return;
+    _release();
+    setState(() => _source++);
+    _open();
   }
 
   void _onVideo() {
-    final v = _video?.value;
-    if (v == null || !mounted) return;
-    if (v.hasError && !_videoFailed) setState(() => _videoFailed = true);
+    final c = _video;
+    if (c == null || !mounted) return;
+    if (c.value.hasError) {
+      scheduleMicrotask(() => _recover(c));
+      return;
+    }
+    if (!widget.active || !_ready) return;
+    if (_position == c.value.position && (_stall?.isActive ?? false)) return;
+    _position = c.value.position;
+    _stall?.cancel();
+    _stall = Timer(const Duration(seconds: 6), () => _recover(c));
   }
 
   void _onMute() {
@@ -307,10 +331,12 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
   /// Play only while active; pause otherwise.
   void _sync() {
     final c = _video;
-    if (c == null || !c.value.isInitialized || _videoFailed) return;
+    if (c == null || !_ready || _videoFailed) return;
     if (widget.active && !c.value.isPlaying) {
-      c.play();
+      _onVideo();
+      c.play().catchError((Object _) => _recover(c));
     } else if (!widget.active && c.value.isPlaying) {
+      _stall?.cancel();
       c.pause();
     }
   }
@@ -318,6 +344,13 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
   @override
   void didUpdateWidget(LookPage old) {
     super.didUpdateWidget(old);
+    if (!widget.active && !widget.warm || old.look['media']?['url'] != _media['url']) {
+      _release();
+      _source = 0;
+      _position = Duration.zero;
+      _videoFailed = false;
+    }
+    if (_isVideo && (widget.active || widget.warm) && _video == null && !_videoFailed) _open();
     if (old.active != widget.active) _sync();
   }
 
@@ -331,8 +364,7 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
   @override
   void dispose() {
     _muted.removeListener(_onMute);
-    _video?.removeListener(_onVideo);
-    _video?.dispose();
+    _release();
     _burst.dispose();
     super.dispose();
   }
@@ -371,8 +403,7 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
     final tags = widget.look.list('tags');
     final products = [for (final t in tags) if (t.obj('product') != null) t.obj('product')!];
     final v = _video;
-    final playing = v != null && v.value.isInitialized && !_videoFailed;
-    final buffering = _isVideo && !_videoFailed && widget.active && (v == null || !v.value.isInitialized || v.value.isBuffering);
+    final playing = v != null && _ready && !_videoFailed;
     final bottom = context.bottomInset + SwSpace.s6;
     final top = context.safe.top + SwSpace.s4;
     return GestureDetector(
@@ -391,34 +422,6 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
             child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v)),
           ),
         DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, 0.25, 0.6, 1], colors: [on.canvas.withValues(alpha: 0.35), on.canvas.withValues(alpha: 0), on.canvas.withValues(alpha: 0), on.canvas.withValues(alpha: 0.75)]))),
-        // Product tag pins at their x/y, clamped so they never sit off-screen or under the bars.
-        LayoutBuilder(builder: (context, box) {
-          // Keep pins clear of the action column (right), the top bar and the caption area (bottom).
-          double clampTo(double v, double lo, double hi) => v < lo ? lo : (v > (hi < lo ? lo : hi) ? (hi < lo ? lo : hi) : v);
-          double clampX(double x) => clampTo(x * box.maxWidth - 22, SwSpace.s2, box.maxWidth - 44 - 72);
-          double clampY(double y) => clampTo(y * box.maxHeight - 22, top + 48, box.maxHeight - bottom - 140);
-          return Stack(children: [
-            for (final t in tags)
-              if (t.obj('product') != null)
-                Positioned(
-                  left: clampX(t.dbl('x', 0.5)),
-                  top: clampY(t.dbl('y', 0.5)),
-                  child: Semantics(
-                    button: true,
-                    label: t.obj('product')!.str('title'),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => openProduct(context, ref, t.obj('product')!),
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Center(child: Container(width: 28, height: 28, decoration: BoxDecoration(shape: BoxShape.circle, color: on.ink.withValues(alpha: 0.9), border: Border.all(color: on.canvas.withValues(alpha: 0.2), width: 6)))),
-                      ),
-                    ),
-                  ),
-                ),
-          ]);
-        }),
         Center(
           child: AnimatedBuilder(
             animation: _burst,
@@ -429,7 +432,6 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
             },
           ),
         ),
-        if (buffering) Positioned(top: top, left: 0, right: 0, child: const Center(child: ALoader(size: ALoaderSize.xs))),
         if (_isVideo && playing)
           Positioned(
             top: top - SwSpace.s2,

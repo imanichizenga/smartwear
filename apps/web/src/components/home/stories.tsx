@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useT } from '@/lib/hooks';
+import { getSession } from '@/lib/session';
 import { int, list, obj, str, strN, type Json } from '@/lib/json';
 import { linkHref } from '@/lib/nav';
 import { ProductRail } from '../product/product-card';
@@ -113,16 +114,19 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
 
   useEffect(() => {
     if (!items.length) return close();
-    void api.post(`/stories/${str(stories[story], 'id')}/seen`).catch(() => undefined);
+    if (getSession().signedIn) void api.post(`/stories/${str(stories[story], 'id')}/seen`).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story]);
 
   useEffect(() => {
-    setProgress(0);
     let raf = 0;
-    let last = performance.now();
+    let last = 0;
     let lastVideo = 0;
     const tick = (now: number) => {
+      if (!last) {
+        setProgress(0);
+        last = now;
+      }
       const dt = now - last;
       last = now;
       if (!paused.current && !document.hidden) {

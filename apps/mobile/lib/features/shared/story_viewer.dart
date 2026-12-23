@@ -8,10 +8,12 @@ import 'package:video_player/video_player.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
 import 'package:roj_flutter/core/api.dart';
+import 'package:roj_flutter/core/app_providers.dart' show sessionProvider;
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import '../../ui/social.dart';
+import 'video_sources.dart';
 import '../home/home_screen.dart' show ProductRail;
 
 /// Stories sound: muted until the shopper unmutes once, then remembered for the session.
@@ -171,7 +173,7 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
 
   void _start() {
     if (_items.isEmpty) return widget.onNextGroup();
-    if (!_seenSent) {
+    if (!_seenSent && ref.read(sessionProvider).signedIn) {
       _seenSent = true;
       ref.read(apiProvider).post<Json>('/stories/${widget.story.str('id')}/seen').ignore();
     }
@@ -212,11 +214,12 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
         _video = c;
         c.addListener(_onVideo);
         await c.setVolume(storyMuted.value ? 0 : 1);
-        await c.seekTo(Duration.zero);
+        if (!mounted || _video != c) return;
         final ms = c.value.duration.inMilliseconds.clamp(1000, 60000);
         _progress.duration = Duration(milliseconds: ms);
         if (widget.active && !_held) {
           await c.play();
+          if (!mounted || _video != c || !widget.active || _held) return;
           _progress.forward(from: 0);
         }
         setState(() {});
@@ -235,12 +238,11 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
 
   Future<VideoPlayerController?> _open(Json it) async {
     final m = it.obj('media') ?? const <String, dynamic>{};
-    final hls = m.strN('hlsUrl');
-    final mp4 = m.strN('url');
-    for (final (url, hint) in [if (hls != null && hls.isNotEmpty) (hls, VideoFormat.hls), if (mp4 != null && mp4.isNotEmpty) (mp4, null)]) {
-      final c = VideoPlayerController.networkUrl(Uri.parse(url), formatHint: hint, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    for (final uri in videoSources(m)) {
+      if (!mounted) return null;
+      final c = clipPlayer(uri);
       try {
-        await c.initialize();
+        await c.initialize().timeout(const Duration(seconds: 6));
         return c;
       } catch (_) {
         await c.dispose();
@@ -281,6 +283,7 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
     if (v == null || !mounted) return;
     if (v.hasError && !_videoFailed) {
       setState(() => _videoFailed = true);
+      _timed(3000);
       return;
     }
     // Progress follows playback: hold while buffering.

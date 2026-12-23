@@ -82,6 +82,8 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   StreamSubscription<RtEvent>? _rt;
   StreamSubscription<bool>? _conn;
   Timer? _flushTimer, _batteryTimer;
+  int _refreshVersion = 0;
+  bool _polling = false;
   LocationSender? _sender;
   double? _battery;
   String _trackingFor = '';
@@ -106,7 +108,10 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
   Future<RiderState> build() async {
     ref.onDispose(_stopTracking);
     // Back from Settings (or any return to the app): pick up a permission the rider just granted.
-    _life = AppLifecycleListener(onResume: () => unawaited(recoverTracking()));
+    _life = AppLifecycleListener(onResume: () {
+      unawaited(recoverTracking());
+      refresh().ignore();
+    });
     ref.onDispose(() => _life?.dispose());
     ref.onDispose(() {
       _rt?.cancel();
@@ -115,6 +120,13 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
     final me = await _api.get<Json>('/rider/me');
     final st = RiderState(me: me, jobs: _jobsOf(me), offer: me.obj('pendingOffer'));
     final rt = _realtime..ensure();
+    // A disconnected socket must not leave an open app with a stale job list.
+    final fallback = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (rt.isConnected || _polling || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      _polling = true;
+      refresh().whenComplete(() => _polling = false).ignore();
+    });
+    ref.onDispose(fallback.cancel);
     _rt = rt.events.listen(_onEvent);
     _conn = rt.connected.listen((up) {
       if (up) {
@@ -136,11 +148,17 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
 
   RiderState get _s => state.requireValue;
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool notifyNew = true}) async {
+    final version = ++_refreshVersion;
     final me = await _api.get<Json>('/rider/me');
+    if (!ref.mounted || version != _refreshVersion) return;
     final s = state.value;
     if (s == null) return;
-    state = AsyncData(s.copy(me: me, jobs: _jobsOf(me), offer: me.obj('pendingOffer')));
+    final jobs = _jobsOf(me);
+    final ids = jobs.map((j) => j.str('id')).where((id) => id.isNotEmpty).toSet();
+    final added = ids.where((id) => s.job(id) == null).toSet();
+    state = AsyncData(s.copy(me: me, jobs: jobs, fresh: {...s.fresh.intersection(ids), ...added}, offer: me.obj('pendingOffer')));
+    if (notifyNew && added.isNotEmpty) ref.read(assignmentAlertProvider).play();
     _syncTracking();
   }
 
@@ -155,7 +173,8 @@ class RiderNotifier extends AsyncNotifier<RiderState> {
           state = AsyncData(s.copy(jobs: [...s.jobs, job], offer: null, fresh: {...s.fresh, job.str('id')}));
           ref.read(assignmentAlertProvider).play();
         }
-        refresh().ignore();
+        // A single alert covers all jobs returned by the assignment refresh.
+        refresh(notifyNew: job == null).ignore();
       case 'job.location_lost':
         // M10 §5: the server hasn't had a fix for a minute — warn even if the OS thinks it's sending.
         ref.read(locationWatchProvider.notifier).serverLost();

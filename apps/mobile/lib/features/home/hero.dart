@@ -8,7 +8,6 @@ import 'package:roj_flutter/core/api.dart';
 import '../../state/providers.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/ui/kit.dart';
-import 'package:roj_flutter/l10n/strings.dart';
 import '../shared/nav.dart';
 import 'hero_film.dart';
 
@@ -50,9 +49,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   final Map<int, double> _frozen = {};
 
   final _playing = ValueNotifier(false);
-  bool? _paused;
   bool _visibleRoute = true;
-  bool get _stopped => _paused ?? _reduce;
   bool get _hasFilms => widget.items.any((b) => b.obj('media')?.str('type') == 'VIDEO');
   Duration get _transition => _hasFilms ? const Duration(milliseconds: 650) : SwMotion.slow;
   bool _held = false;
@@ -121,7 +118,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   /// Runs or holds the clock: the zoom (and, with auto-advance, the progress) only moves while nothing pauses it.
   void _sync() {
     if (!mounted) return;
-    final run = !_stopped && !_held && _onScreen && _foreground && _visibleRoute;
+    final run = !_reduce && !_held && _onScreen && _foreground && _visibleRoute;
     _playing.value = run;
     if (run && !_clock.isAnimating && !_clock.isCompleted) {
       _clock.forward();
@@ -131,10 +128,6 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
   }
 
   void _onClock(AnimationStatus s) {
-    if (s == AnimationStatus.completed && _auto && _page.hasClients && _reduce) {
-      _page.jumpToPage(_active + 1);
-      return;
-    }
     if (s == AnimationStatus.completed && _auto && _page.hasClients) _page.animateToPage(_active + 1, duration: _transition, curve: SwMotion.atelier);
   }
 
@@ -184,69 +177,52 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
           onPointerCancel: (_) => _hold(false),
           child: SizedBox(
             height: h,
-            child: Stack(fit: StackFit.expand, children: [
-              PageView.builder(
-                key: const ValueKey('home-hero'),
-                controller: _page,
-                onPageChanged: _onPage,
-                itemCount: _loops ? null : 1,
-                itemBuilder: (context, p) {
-                  final b = widget.items[p % _n];
-                  final media = b.obj('media');
-                  final film = media != null && media.str('type') == 'VIDEO';
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
-                    child: PressableLink(
-                      semanticLabel: b.str('title'),
-                      onTap: () => openLink(context, b.obj('link'), title: b.str('title')),
-                      child: AnimatedBuilder(
-                        animation: Listenable.merge([_page, _clock, _peek]),
-                        child: film ? HeroFilm(
-                          key: ValueKey(media.str('url')),
-                          media: media,
-                          photo: widget.covers[media.str('id')],
-                          playing: _playing,
-                          selected: p == _active,
-                        ) : null,
-                        builder: (context, filmLayer) {
-                          final at = _page.hasClients && _page.position.haveDimensions ? (_page.page ?? _active.toDouble()) : _active.toDouble();
-                          final offset = at - p;
-                          final active = p == _active;
-                          final zoom = reduce ? 1.0 : (active ? 1 + _zoom * _clock.value : (_frozen[p] ?? 1.0));
-                          final nudge = active && !reduce ? -24 * math.sin(math.pi * _peek.value) : 0.0;
-                          return Transform.translate(
-                            offset: Offset(nudge, 0),
-                            child: HeroCard(
-                              banner: b,
-                              film: filmLayer,
-                              parallax: reduce ? 0 : offset.clamp(-1.0, 1.0),
-                              zoom: zoom,
-                              live: active && offset.abs() < 0.02,
-                              slide: p % _n,
-                            ),
-                          );
-                        },
-                      ),
+            child: PageView.builder(
+              key: const ValueKey('home-hero'),
+              controller: _page,
+              onPageChanged: _onPage,
+              itemCount: _loops ? null : 1,
+              itemBuilder: (context, p) {
+                final b = widget.items[p % _n];
+                final media = b.obj('media');
+                final film = media != null && media.str('type') == 'VIDEO';
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
+                  child: PressableLink(
+                    semanticLabel: b.str('title'),
+                    onTap: () => openLink(context, b.obj('link'), title: b.str('title')),
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([_page, _clock, _peek]),
+                      child: film ? HeroFilm(
+                        key: ValueKey(media.str('url')),
+                        media: media,
+                        photo: widget.covers[media.str('id')],
+                        playing: _playing,
+                        selected: p == _active,
+                      ) : null,
+                      builder: (context, filmLayer) {
+                        final at = _page.hasClients && _page.position.haveDimensions ? (_page.page ?? _active.toDouble()) : _active.toDouble();
+                        final offset = at - p;
+                        final active = p == _active;
+                        final zoom = reduce ? 1.0 : (active ? 1 + _zoom * _clock.value : (_frozen[p] ?? 1.0));
+                        final nudge = active && !reduce ? -24 * math.sin(math.pi * _peek.value) : 0.0;
+                        return Transform.translate(
+                          offset: Offset(nudge, 0),
+                          child: HeroCard(
+                            banner: b,
+                            film: filmLayer,
+                            parallax: reduce ? 0 : offset.clamp(-1.0, 1.0),
+                            zoom: zoom,
+                            live: active && offset.abs() < 0.02,
+                            slide: p % _n,
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
-              if (_hasFilms)
-                Positioned(
-                  right: SwSpace.s5 + SwSpace.s3,
-                  top: SwSpace.s3,
-                  child: IconButton(
-                    key: const ValueKey('hero-playback'),
-                    tooltip: context.s(_stopped ? 'rapp.replay.play' : 'rapp.replay.pause'),
-                    style: IconButton.styleFrom(backgroundColor: const Color(0x88000000), foregroundColor: Colors.white, minimumSize: const Size.square(46)),
-                    icon: Icon(_stopped ? Ic.play : Ic.pause, size: 18),
-                    onPressed: () {
-                      setState(() => _paused = !_stopped);
-                      _sync();
-                    },
                   ),
-                ),
-            ]),
+                );
+              },
+            ),
           ),
         ),
         if (_n > 1)
@@ -257,7 +233,7 @@ class _HomeHeroState extends ConsumerState<HomeHero> with TickerProviderStateMix
                 width: math.min(200, w - SwSpace.s5 * 2),
                 child: AnimatedBuilder(
                   animation: _clock,
-                  builder: (context, _) => _Progress(n: _n, index: _active % _n, fill: _auto && (!reduce || _paused == false) ? _clock.value : 1, titles: [for (final b in widget.items) b.str('title')], onTap: _goToSlide),
+                  builder: (context, _) => _Progress(n: _n, index: _active % _n, fill: _auto && !reduce ? _clock.value : 1, titles: [for (final b in widget.items) b.str('title')], onTap: _goToSlide),
                 ),
               ),
             ),

@@ -12,6 +12,7 @@ import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import '../../ui/social.dart';
+import '../shared/video_sources.dart';
 import '../home/home_screen.dart' show ProductRail;
 
 /// One post (viewer + deep link). Seeded from the card so the viewer paints instantly.
@@ -583,18 +584,30 @@ class _VideoSlideState extends State<_VideoSlide> {
   @override
   void initState() {
     super.initState();
-    final hls = widget.media.strN('hlsUrl');
-    final url = (hls != null && hls.isNotEmpty) ? hls : widget.media.strN('url');
-    if (url == null || url.isEmpty) return;
-    final c = VideoPlayerController.networkUrl(Uri.parse(url), formatHint: url == hls ? VideoFormat.hls : null, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
-    _c = c;
-    c.initialize().then((_) async {
+    _open();
+  }
+
+  Future<void> _open() async {
+    for (final uri in videoSources(widget.media)) {
       if (!mounted) return;
-      await c.setLooping(true);
-      await c.setVolume(0);
-      if (widget.active) await c.play();
-      if (mounted) setState(() {});
-    }).catchError((Object _) {});
+      final c = clipPlayer(uri);
+      _c = c;
+      try {
+        await c.initialize().timeout(const Duration(seconds: 6));
+        if (!mounted) return;
+        await c.setVolume(_muted ? 0 : 1);
+        if (!mounted) return;
+        await c.setLooping(true);
+        if (!mounted) return;
+        if (widget.active) await c.play();
+        if (mounted) setState(() {});
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _c = null;
+        await c.dispose();
+      }
+    }
   }
 
   @override
@@ -624,7 +637,6 @@ class _VideoSlideState extends State<_VideoSlide> {
       child: Stack(fit: StackFit.expand, children: [
         SwImage(widget.media, aspectRatio: null, radius: 0),
         if (ready) FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
-        if (!ready) const Center(child: ALoader(size: ALoaderSize.xs)),
         Positioned(
           right: SwSpace.s3,
           bottom: SwSpace.s3,

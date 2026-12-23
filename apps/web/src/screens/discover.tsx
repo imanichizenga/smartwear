@@ -106,7 +106,9 @@ export function DiscoverScreen() {
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const want = useSearchParams().get('look');
-  const jumped = useRef(false);
+  const jumped = useRef<string | null>(null);
+  const target = want ? items.findIndex((item) => item.id === want) : -1;
+  const locating = !!want && target < 0 && feed.hasNextPage && !feed.isFetchNextPageError;
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
@@ -124,18 +126,27 @@ export function DiscoverScreen() {
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [items.length]);
+  }, [items.length, locating]);
 
   useEffect(() => {
-    if (index >= items.length - 3 && feed.hasNextPage && !feed.isFetchingNextPage) void feed.fetchNextPage();
-  }, [index, items.length, feed]);
+    if ((locating || index >= items.length - 3) && feed.hasNextPage && !feed.isFetchingNextPage && !feed.isFetchNextPageError) void feed.fetchNextPage();
+  }, [index, items.length, feed, locating]);
 
   useEffect(() => {
-    if (!want || jumped.current || !items.length) return;
-    jumped.current = true;
-    const i = items.findIndex((l) => str(l, 'id') === want);
-    if (i > 0) requestAnimationFrame(() => scroller.current?.scrollTo({ top: i * scroller.current.clientHeight }));
-  }, [want, items]);
+    if (!want) {
+      jumped.current = null;
+      return;
+    }
+    if (jumped.current === want || target < 0) return;
+    const frame = requestAnimationFrame(() => {
+      const el = scroller.current;
+      if (!el) return;
+      jumped.current = want;
+      el.scrollTo({ top: target * el.clientHeight });
+      setIndex(target);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [want, target]);
 
   const step = (dir: 1 | -1) => {
     const el = scroller.current;
@@ -177,11 +188,11 @@ export function DiscoverScreen() {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [items.length]);
+  }, [items.length, locating]);
 
   return (
     <main className="sw-theatre fixed inset-0 bg-canvas md:static md:h-[calc(100dvh-65px)] lg:fixed lg:inset-0 lg:z-30 lg:h-auto">
-      {feed.isPending ? (
+      {feed.isPending || locating ? (
         <DiscoverSkeleton />
       ) : feed.isError && !items.length ? (
         <div className="flex h-full items-center justify-center">

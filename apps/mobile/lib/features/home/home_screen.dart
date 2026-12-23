@@ -16,6 +16,7 @@ import 'package:roj_flutter/ui/motion.dart';
 import '../shared/nav.dart';
 import 'categories_menu.dart';
 import 'hero.dart';
+import 'hero_film.dart';
 import 'category_bar.dart';
 import '../social/posts.dart' show PostsRailSection;
 import 'package:roj_flutter/brand/animated_webp.dart';
@@ -211,47 +212,51 @@ class _Stories extends ConsumerWidget {
     final c = context.sw;
     return SizedBox(
       height: 112,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s3, SwSpace.s5, 0),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s4),
-        itemBuilder: (context, i) {
-          final st = items[i];
-          final seen = st.flag('seen');
-          final source = sourceOf(st);
-          final label = storyLabel(ref.s, st);
-          final ring = source == SocialSource.editorial
-              // Editorial bubbles keep today's look exactly.
-              ? Container(
-                  width: 68,
-                  height: 68,
-                  padding: const EdgeInsets.all(2.5),
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: seen ? c.hairline : c.accent, width: 1.5)),
-                  child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)),
-                )
-              : SizedBox.square(
-                  dimension: 68,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned.fill(child: SourceRing(source: source, seen: seen, child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)))),
-                    Positioned(right: -1, bottom: -1, child: SourceBadge(source)),
-                  ]),
-                );
-          return PressableLink(
-            key: ValueKey('story-${st.str('id')}'),
-            semanticLabel: source == SocialSource.editorial ? label : ref.s('social.storyFrom', {'name': label}),
-            loaderOverlay: false,
-            onTap: () => openStory(context, items, i),
-            child: SizedBox(
-              width: 68,
-              child: Column(children: [
-                Bump(value: st.list('items').length, scale: 0.12, child: ring),
-                const SizedBox(height: SwSpace.s2),
-                Text(label, style: context.type.caption.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-          );
-        },
+      child: RailScrollHint(
+        arrowTop: 46,
+        builder: (context, controller) => ListView.separated(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(SwSpace.s5, SwSpace.s3, SwSpace.s5, 0),
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s4),
+          itemBuilder: (context, i) {
+            final st = items[i];
+            final seen = st.flag('seen');
+            final source = sourceOf(st);
+            final label = storyLabel(ref.s, st);
+            final ring = source == SocialSource.editorial
+                // Editorial bubbles keep today's look exactly.
+                ? Container(
+                    width: 68,
+                    height: 68,
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: seen ? c.hairline : c.accent, width: 1.5)),
+                    child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)),
+                  )
+                : SizedBox.square(
+                    dimension: 68,
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      Positioned.fill(child: SourceRing(source: source, seen: seen, child: ClipOval(child: SwImage(st.obj('cover'), aspectRatio: 1, radius: 0)))),
+                      Positioned(right: -1, bottom: -1, child: SourceBadge(source)),
+                    ]),
+                  );
+            return PressableLink(
+              key: ValueKey('story-${st.str('id')}'),
+              semanticLabel: source == SocialSource.editorial ? label : ref.s('social.storyFrom', {'name': label}),
+              loaderOverlay: false,
+              onTap: () => openStory(context, items, i),
+              child: SizedBox(
+                width: 68,
+                child: Column(children: [
+                  Bump(value: st.list('items').length, scale: 0.12, child: ring),
+                  const SizedBox(height: SwSpace.s2),
+                  Text(label, style: context.type.caption.copyWith(color: c.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -563,36 +568,97 @@ class _BeautyCorner extends StatelessWidget {
 }
 
 /* ------------------------------------------------------------------ looks teaser */
-class _LooksTeaser extends ConsumerWidget {
+class _LooksTeaser extends ConsumerStatefulWidget {
   const _LooksTeaser({required this.items, this.title});
   final List<Json> items;
   final String? title;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LooksTeaser> createState() => _LooksTeaserState();
+}
+
+// Only preview the leading visible card. Opening a story or switching tabs
+// stops the preview, even when the tab is retained in the navigation shell.
+class _LooksTeaserState extends ConsumerState<_LooksTeaser> {
+  final _playing = ValueNotifier(false);
+  ScrollPosition? _parent;
+  int _index = 0;
+  late final AppLifecycleListener _life = AppLifecycleListener(onStateChange: (_) => _visibility());
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _life;
+    final parent = Scrollable.maybeOf(context)?.position;
+    if (parent != _parent) {
+      _parent?.removeListener(_visibility);
+      _parent = parent?..addListener(_visibility);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _visibility());
+  }
+
+  void _visibility() {
+    if (!mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return;
+    final y = box.localToGlobal(Offset.zero).dy + box.size.height - 130;
+    _playing.value = y > 60 && y < MediaQuery.sizeOf(context).height - 100 &&
+        TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true) &&
+        !context.reduceMotion && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _parent?.removeListener(_visibility);
+    _playing.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final title = widget.title;
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionHeader(title ?? ref.s('looks.shopThisLook'), onViewAll: () => context.go('/discover')),
       SizedBox(
         height: 260,
-        child: RailScrollHint(
-          builder: (context, controller) => ListView.separated(
-          controller: controller,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s3),
-          itemBuilder: (context, i) => SizedBox(
-            width: 146,
-            child: PressableLink(
-              semanticLabel: items[i].str('caption'),
-              onTap: () => context.go('/discover?look=${items[i].str('id')}'),
-              child: Stack(children: [
-                SwImage(items[i].obj('media'), aspectRatio: 9 / 16),
-                Positioned(left: SwSpace.s3, bottom: SwSpace.s3, child: Icon(Ic.play, size: 16, color: SwColors.dark.ink)),
-              ]),
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (event) {
+            final first = (event.metrics.pixels / (146 + SwSpace.s3)).round().clamp(0, items.length - 1);
+            if (first != _index) setState(() => _index = first);
+            return false;
+          },
+          child: RailScrollHint(
+            builder: (context, controller) => ListView.separated(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: SwSpace.s5),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: SwSpace.s3),
+              itemBuilder: (context, i) {
+                final media = items[i].obj('media');
+                final preview = media?.str('previewUrl') ?? '';
+                return SizedBox(
+                  width: 146,
+                  child: PressableLink(
+                    semanticLabel: items[i].str('caption'),
+                    onTap: () => context.go('/discover?look=${items[i].str('id')}'),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(SwRadius.xs),
+                      child: Stack(fit: StackFit.expand, children: [
+                        if (media != null && preview.isNotEmpty && i == _index)
+                          HeroFilm(media: {...media, 'url': preview}, photo: null, playing: _playing, selected: true)
+                        else
+                          SwImage(media, aspectRatio: 9 / 16),
+                        Positioned(left: SwSpace.s3, bottom: SwSpace.s3, child: Icon(Ic.play, size: 16, color: SwColors.dark.ink)),
+                      ]),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
         ),
       ),
     ]);

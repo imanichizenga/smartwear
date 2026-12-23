@@ -6,6 +6,7 @@ import 'package:roj_flutter/core/api.dart';
 import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/ui/sw_image.dart';
 import 'package:video_player/video_player.dart';
+import '../shared/video_sources.dart';
 
 /// Only the selected page owns a decoder. Its gallery photo stays visible
 /// until playback advances, including on slow connections and player errors.
@@ -26,6 +27,7 @@ class _HeroFilmState extends State<HeroFilm> {
   bool _ready = false;
   bool _revealed = false;
   bool _failed = false;
+  int _source = 0;
 
   @override
   void initState() {
@@ -44,6 +46,7 @@ class _HeroFilmState extends State<HeroFilm> {
     if (!widget.selected || widget.media.str('url') != old.media.str('url')) {
       _release();
       _failed = false;
+      _source = 0;
     }
     _sync();
   }
@@ -68,7 +71,7 @@ class _HeroFilmState extends State<HeroFilm> {
     if (player == null || !mounted) return;
     if (player.value.hasError) {
       _fail(player);
-    } else if (!_revealed && player.value.position >= const Duration(milliseconds: 950)) {
+    } else if (!_revealed && player.value.position >= const Duration(milliseconds: 100)) {
       setState(() => _revealed = true);
     }
   }
@@ -78,7 +81,12 @@ class _HeroFilmState extends State<HeroFilm> {
     setState(() => _failed = true);
     // A player can report an error from inside its own listener.
     scheduleMicrotask(() {
-      if (_player == player) _release();
+      if (_player != player || !mounted) return;
+      _release();
+      if (++_source < videoSources(widget.media).length) {
+        _failed = false;
+        _sync();
+      }
     });
   }
 
@@ -86,13 +94,13 @@ class _HeroFilmState extends State<HeroFilm> {
     if (!widget.selected || _failed) return;
     final current = _player;
     if (current == null && !widget.playing.value) return;
-    final url = Uri.tryParse(widget.media.str('url'));
-    if (url == null || !url.hasAuthority) return;
-    final player = current ?? VideoPlayerController.networkUrl(url, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    final sources = videoSources(widget.media);
+    if (_source >= sources.length) return;
+    final player = current ?? clipPlayer(sources[_source]);
     try {
       if (current == null) {
         _player = player;
-        await player.initialize();
+        await player.initialize().timeout(const Duration(seconds: 4));
         if (_player != player) return;
         await player.setVolume(0);
         if (_player != player) return;
@@ -116,7 +124,7 @@ class _HeroFilmState extends State<HeroFilm> {
   Widget build(BuildContext context) {
     final player = _player;
     final show = _ready && !_failed && player != null;
-    final duration = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 700);
+    final duration = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 300);
     return Stack(
       fit: StackFit.expand,
       children: [

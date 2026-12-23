@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:smartwear/features/home/hero_film.dart';
+import 'package:smartwear/features/discover/discover_screen.dart';
+import 'package:smartwear/features/shared/video_sources.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +39,13 @@ class _Api extends Api {
   Future<T> get<T>(String path, {Map<String, dynamic>? query}) async {
     final Object body = switch (path) {
       '/home' => home ?? _home(),
+      '/looks' => {
+        'items': [
+          for (final id in query?['cursor'] == null ? ['first', 'second'] : ['target'])
+            {'id': id, 'caption': id, 'media': {'type': 'VIDEO', 'url': 'https://example.org/$id.mp4'}},
+        ],
+        if (query?['cursor'] == null) 'nextCursor': 'page-2',
+      },
       '/cart' => {'itemCount': 0, 'items': <Object>[]},
       '/wishlist' => {'boards': <Object>[], 'productIds': <Object>[]},
       _ => <String, dynamic>{'items': <Object>[]},
@@ -102,6 +111,52 @@ double _fill(WidgetTester t, int i) => t.widget<FractionallySizedBox>(find.byKey
 void main() {
   swImageProvider = (_) => MemoryImage(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X6N2cAAAAASUVORK5CYII='));
 
+  test('short clips use progressive video, a unique small rendition, then HLS', () {
+    final urls = videoSources({
+      'url': 'https://example.org/540.mp4',
+      'hlsUrl': 'https://example.org/video.m3u8',
+      'sources': {
+        'mp4': [
+          {'width': 540, 'url': 'https://example.org/540.mp4'},
+          {'width': 360, 'url': 'https://example.org/360.mp4'},
+          {'width': 360, 'url': 'https://example.org/360.mp4'},
+        ],
+      },
+    });
+    expect(urls.map((u) => u.path), ['/540.mp4', '/360.mp4', '/video.m3u8']);
+  });
+
+  testWidgets('the Stories arrow reveals more looks on a narrow phone', (t) async {
+    final c = await _pump(t, width: 360, home: {
+      'sections': [
+        {'type': 'stories', 'id': 'stories', 'items': [
+          for (var i = 0; i < 14; i++) {'id': 's$i', 'title': 'Denim $i', 'items': <Json>[]},
+        ]},
+      ],
+    });
+    final row = find.byKey(const ValueKey('story-s3'));
+    final start = t.getTopLeft(row).dx;
+    await t.tap(find.bySemanticsLabel('More').first);
+    await _advance(t, 600);
+    expect(t.getTopLeft(row).dx, lessThan(start - 100));
+    await _teardown(t, c);
+  });
+
+  testWidgets('a later look opens at its video without playing the first page', (t) async {
+    final platform = _FilmPlatform();
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final c = await _pump(t);
+    c.read(routerProvider).go('/discover?look=target');
+    await _advance(t, 1600);
+    final active = t.widgetList<LookPage>(find.byType(LookPage)).where((page) => page.active);
+    expect(active.single.look.str('id'), 'target');
+    expect(platform.playing, isTrue);
+    expect(platform.volume, 0);
+    await _teardown(t, c);
+  });
+
   testWidgets('a muted film reveals after the still, pauses and releases on a photo slide', (t) async {
     final platform = _FilmPlatform();
     final previous = VideoPlayerPlatform.instance;
@@ -132,14 +187,14 @@ void main() {
     platform.position = const Duration(seconds: 1);
     await _advance(t, 850);
     expect(t.widget<AnimatedOpacity>(fade).opacity, 0);
-    final toggle = find.byKey(const ValueKey('hero-playback'));
-    await t.tap(toggle);
+    expect(find.byKey(const ValueKey('hero-playback')), findsNothing);
+    final hold = await t.startGesture(t.getCenter(film));
     await t.pump();
     expect(platform.playing, isFalse);
     final paused = _fill(t, 0);
     await _advance(t, 8000);
     expect(_fill(t, 0), paused);
-    await t.tap(toggle);
+    await hold.cancel();
     await t.pump();
     expect(platform.playing, isTrue);
     await _advance(t, 350);

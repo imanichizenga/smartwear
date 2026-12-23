@@ -11,10 +11,12 @@ import 'package:roj_flutter/ui/splash.dart';
 import 'package:roj_flutter/ui/sw_map.dart';
 import 'package:roj_rider/app.dart';
 import 'package:roj_rider/features/history.dart';
+import 'package:roj_rider/features/order.dart' show OrderScreen;
 import 'package:roj_rider/features/home.dart';
 import 'package:roj_rider/router.dart';
 import 'package:roj_rider/state/app_state.dart';
 import 'package:roj_rider/state/location_sender.dart';
+import 'package:roj_rider/state/rider_state.dart';
 
 import 'support.dart';
 
@@ -135,6 +137,23 @@ void main() {
     expect(find.text('No deliveries yet'), findsNothing);
     expect(find.text(job['orderNumber'] as String), findsOneWidget);
     expect(h.container.read(assignmentAlertProvider).played, 1);
+    await _close(t, h);
+  });
+
+  testWidgets('refresh finds a missed delivery once and its alert opens the order', (t) async {
+    var me = fx('rider_me_empty');
+    final h = await _open(t, '/', overrides: {'/rider/me': () => me});
+    me = fx('rider_me');
+    final rider = h.container.read(riderProvider.notifier);
+    await rider.refresh();
+    await rider.refresh();
+    await settle(t);
+    expect(h.container.read(assignmentAlertProvider).played, 1);
+    final id = h.container.read(riderProvider).requireValue.jobs.first.str('id');
+    await t.tap(find.byKey(const ValueKey('new-delivery')));
+    await settle(t);
+    expect(h.container.read(riderProvider).requireValue.fresh.contains(id), isFalse);
+    expect(t.widget<OrderScreen>(find.byType(OrderScreen)).jobId, id);
     await _close(t, h);
   });
 
