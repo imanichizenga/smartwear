@@ -111,7 +111,11 @@ export const StreamVideo = forwardRef<HTMLVideoElement | null, StreamVideoProps>
       onWaiting={() => onBuffering?.(true)}
       onStalled={() => onBuffering?.(true)}
       onPlaying={() => onBuffering?.(false)}
-      onCanPlay={() => onBuffering?.(false)}
+      onCanPlay={(event) => {
+        onBuffering?.(false);
+        // A lazy HLS import can finish after the initial play request.
+        if (active && event.currentTarget.paused) void event.currentTarget.play().catch(() => undefined);
+      }}
       onError={() => !player.current && onError?.()}
     />
   );

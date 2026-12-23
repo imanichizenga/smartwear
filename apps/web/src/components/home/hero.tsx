@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
 import { PLink } from '@/components/ui/plink';
+import { StreamVideo } from '../ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
 import { useReducedMotion, useT } from '@/lib/hooks';
 import { obj, str, strN, type Json } from '@/lib/json';
@@ -36,6 +37,7 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
   const [width, setWidth] = useState(1);
   const [dragging, setDragging] = useState(false);
   const [held, setHeld] = useState(false);
+  const [stopped, setStopped] = useState<boolean | null>(null);
   const [hover, setHover] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
   const [hidden, setHidden] = useState(false);
@@ -101,7 +103,10 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
   }, [n, reduce]);
 
   const auto = autoAdvance > 0 && n > 1;
-  const paused = !auto || reduce || held || dragging || hover || !onScreen || hidden;
+  const video = obj(slides[index], 'media')?.type === 'VIDEO';
+  const motionOff = stopped ?? reduce;
+  const visible = onScreen && !hidden;
+  const paused = !auto || motionOff || held || dragging || (!video && hover) || !visible;
 
   const onPointerDown = (e: RPointerEvent) => {
     if (n < 2 || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -166,7 +171,8 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
       <div className="px-5 md:px-0">
         <div
           data-hero-viewport
-          className="relative aspect-[4/5] max-h-[78svh] w-full touch-pan-y select-none lg:aspect-[16/7] lg:max-h-[560px] lg:overflow-hidden lg:rounded-xs"
+          className={cn('relative max-h-[78svh] w-full touch-pan-y select-none lg:aspect-[16/7] lg:max-h-[560px] lg:overflow-hidden lg:rounded-xs',
+            items.every((item) => obj(item, 'media')?.type === 'VIDEO') ? 'aspect-[2/3] md:aspect-[16/10]' : 'aspect-[4/5]')}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -199,6 +205,13 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
                 style={style}
               >
                 <PLink href={href} label={str(b, 'title')} className="block h-full" scale={!dragging}>
+                  {obj(b, 'media')?.type === 'VIDEO' && (
+                    <HeroFilm
+                      media={obj(b, 'media')!}
+                      active={active && visible && !motionOff}
+                      near={visible && (active || (rel === 1 && !motionOff))}
+                    />
+                  )}
                   <HeroCard
                     banner={b}
                     priority={i === 0}
@@ -214,6 +227,16 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
               </div>
             );
           })}
+          {video && (
+            <button
+              type="button"
+              aria-label={t(motionOff ? 'rapp.replay.play' : 'rapp.replay.pause')}
+              className="absolute right-4 top-4 z-10 grid size-11 place-items-center rounded-full border border-white/40 bg-black/45 text-white backdrop-blur-md"
+              onClick={() => setStopped(!motionOff)}
+            >
+              <Icon icon={motionOff ? Ic.play : Ic.pause} size={18} />
+            </button>
+          )}
           {n > 1 &&
             (['prev', 'next'] as const).map((k) => (
               <button
@@ -245,7 +268,7 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
                     data-fill={state}
                     onAnimationEnd={state === 'active' ? () => go(index + 1) : undefined}
                     style={
-                      state === 'active' && auto && !reduce
+                      state === 'active' && auto && (!reduce || stopped === false)
                         ? { animation: `sw-hero-fill ${autoAdvance}ms linear both`, animationPlayState: paused ? 'paused' : 'running' }
                         : { transform: state === 'todo' ? 'scaleX(0)' : 'none' }
                     }
@@ -260,11 +283,33 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
   );
 }
 
+// Keep the full portrait on wider displays. The poster carries its colours into the copy area.
+function HeroFilm({ media, active, near }: { media: Json; active: boolean; near: boolean }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-xs bg-[#101826]">
+      <div className="absolute -inset-10 hidden opacity-60 blur-2xl md:block">
+        <SwImage media={media} aspect={null} alt="" />
+      </div>
+      <div className="absolute inset-0 md:bg-gradient-to-r md:from-[#080e19] md:to-transparent" />
+      <StreamVideo
+        hls={strN(media, 'hlsUrl')}
+        mp4={strN(media, 'url')}
+        poster={strN(media, 'posterUrl')}
+        active={active}
+        near={near}
+        muted
+        className="absolute inset-0 h-full w-full object-cover md:left-[70%] md:w-auto md:aspect-[9/16] md:-translate-x-1/2 md:shadow-2xl"
+      />
+    </div>
+  );
+}
+
 /** Editorial banner: the photograph stays clean; the type sits on a soft scrim at the foot. */
 function HeroCard({ banner: b, priority, live, zoomKey, zoom, zoomMs, playing, parallax, reduce }: { banner: Json; priority?: boolean; live: boolean; zoomKey: number; zoom: boolean; zoomMs: number; playing: boolean; parallax: number; reduce: boolean }) {
   // The zoom restarts each time the slide becomes active and holds its scale while it slides away.
   const [kb, setKb] = useState(zoomKey);
   if (zoomKey >= 0 && zoomKey !== kb) setKb(zoomKey);
+  const film = obj(b, 'media')?.type === 'VIDEO';
   const lines = [
     strN(b, 'eyebrow') && <p key="e" className="t-label text-accent">{str(b, 'eyebrow')}</p>,
     <h2 key="t" className="t-display-l mt-2 text-ink md:text-[44px] md:leading-[50px] lg:text-[52px] lg:leading-[58px]">{str(b, 'title')}</h2>,
@@ -274,7 +319,7 @@ function HeroCard({ banner: b, priority, live, zoomKey, zoom, zoomMs, playing, p
       </p>
     ),
     strN(b, 'ctaLabel') && (
-      <p key="c" className="t-label mt-4 flex items-center gap-2 text-ink">
+      <p key="c" className={cn('t-label mt-4 flex items-center gap-2 text-ink', film && 'w-fit rounded-full bg-white px-5 py-3 !text-black')}>
         {str(b, 'ctaLabel')}
         <Icon icon={Ic.arrowRight} size={16} />
       </p>
@@ -282,13 +327,16 @@ function HeroCard({ banner: b, priority, live, zoomKey, zoom, zoomMs, playing, p
   ].filter(Boolean);
   return (
     <div data-theme="dark" className="relative h-full overflow-hidden rounded-xs">
+      {!film && <>
       <div className="absolute inset-[-6%]" style={{ transform: `translateX(${Math.max(-1, Math.min(1, parallax)) * -36}px)` }}>
         <div className="h-full w-full" key={kb} data-kenburns={zoom || undefined} style={zoom ? { animation: `sw-kenburns ${zoomMs}ms linear both`, animationPlayState: playing ? 'running' : 'paused' } : undefined}>
           <SwImage media={obj(b, 'media')} aspect={null} rounded="" sizes="(min-width:1440px) 1240px, 100vw" priority={priority} alt={str(b, 'title')} />
         </div>
       </div>
       <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,14,16,0) 45%, rgba(14,14,16,.72))' }} />
-      <div className="absolute inset-x-5 bottom-6 md:inset-x-10 md:bottom-10 lg:max-w-[60%]" data-hero-text data-live={live || undefined}>
+      </>}
+      {film && <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent md:hidden" />}
+      <div className={cn('absolute inset-x-5 bottom-6', film ? 'md:left-[10%] md:bottom-1/2 md:max-w-[36%] md:translate-y-1/2' : 'md:inset-x-10 md:bottom-10 lg:max-w-[60%]')} data-hero-text data-live={live || undefined}>
         {lines.map((el, i) => (
           <div
             key={i}
