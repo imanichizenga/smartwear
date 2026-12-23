@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { cn } from '@/components/ui/cn';
 import { Ic, Icon } from '@/components/ui/icons';
 import { PLink } from '@/components/ui/plink';
-import { StreamVideo } from '../ui/stream-video';
+import { useStoriesOpen } from './stories';
+import { smallVideo, StreamVideo } from '../ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
 import { useReducedMotion, useT } from '@/lib/hooks';
 import { obj, str, strN, type Json } from '@/lib/json';
@@ -37,7 +38,7 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
   const [width, setWidth] = useState(1);
   const [dragging, setDragging] = useState(false);
   const [held, setHeld] = useState(false);
-  const [stopped, setStopped] = useState<boolean | null>(null);
+  const storyOpen = useStoriesOpen();
   const [hover, setHover] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
   const [hidden, setHidden] = useState(false);
@@ -104,8 +105,8 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
 
   const auto = autoAdvance > 0 && n > 1;
   const video = obj(slides[index], 'media')?.type === 'VIDEO';
-  const motionOff = stopped ?? reduce;
-  const visible = onScreen && !hidden;
+  const motionOff = reduce;
+  const visible = onScreen && !hidden && !storyOpen;
   const paused = !auto || motionOff || held || dragging || (!video && hover) || !visible;
 
   const onPointerDown = (e: RPointerEvent) => {
@@ -211,8 +212,8 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
                       photo={obj(b, 'photo')}
                       selected={active}
                       reduce={reduce}
-                      active={active && visible && !motionOff}
-                      near={visible && !motionOff && rel === 1}
+                      active={active && visible && !motionOff && !held}
+                      near={visible && !motionOff && (active || rel === 1)}
                     />
                   )}
                   <HeroCard
@@ -230,16 +231,6 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
               </div>
             );
           })}
-          {video && (
-            <button
-              type="button"
-              aria-label={t(motionOff ? 'rapp.replay.play' : 'rapp.replay.pause')}
-              className="absolute right-4 top-4 z-10 grid size-11 place-items-center rounded-full border border-[#ffffff66] bg-[#00000088] text-[#ffffff] backdrop-blur-md"
-              onClick={() => setStopped(!motionOff)}
-            >
-              <Icon icon={motionOff ? Ic.play : Ic.pause} size={18} />
-            </button>
-          )}
           {n > 1 &&
             (['prev', 'next'] as const).map((k) => (
               <button
@@ -271,7 +262,7 @@ export function Hero({ items, autoAdvance }: { items: Json[]; autoAdvance: numbe
                     data-fill={state}
                     onAnimationEnd={state === 'active' ? () => go(index + 1) : undefined}
                     style={
-                      state === 'active' && auto && (!reduce || stopped === false)
+                      state === 'active' && auto && !reduce
                         ? { animation: `sw-hero-fill ${autoAdvance}ms linear both`, animationPlayState: paused ? 'paused' : 'running' }
                         : { transform: state === 'todo' ? 'scaleX(0)' : 'none' }
                     }
@@ -299,9 +290,11 @@ function HeroFilm({ media, photo, active, near, selected, reduce }: {
       <div className="absolute inset-0 md:bg-gradient-to-r md:from-[#080e19] md:to-transparent" />
       <StreamVideo
         mp4={strN(media, 'url')}
+        low={smallVideo(media)}
+        hls={strN(media, 'hlsUrl')}
         poster={strN(media, 'posterUrl')}
         active={active}
-        near={near || selected}
+        near={near}
         muted
         onPlaying={() => setStarted(true)}
         onEmpty={() => setStarted(false)}
@@ -310,7 +303,7 @@ function HeroFilm({ media, photo, active, near, selected, reduce }: {
       />
       {photo && (
         <div className={cn('absolute inset-0 overflow-hidden md:left-[70%] md:border-l-4 md:border-[#101826] md:opacity-100',
-          started && 'max-md:opacity-0', !reduce && 'transition-opacity duration-700 delay-1000')}>
+          started && 'max-md:opacity-0', !reduce && 'transition-opacity duration-300')}>
           <div className={cn('h-full w-full', !reduce && 'transition-transform duration-[1400ms] ease-out', !reduce && !selected && 'scale-110')}>
             <SwImage media={photo} aspect={null} sizes="(min-width:768px) 32vw, 100vw" priority={selected} alt="" />
           </div>

@@ -9,7 +9,7 @@ import { PendingSwap, SwButton } from '@/components/ui/button';
 import { Ic, Icon } from '@/components/ui/icons';
 import { EmptyState, HeartIcon, LoadError, Skeleton, SkeletonAvatar, SkeletonLine, SkeletonLoader } from '@/components/ui/kit';
 import { openSheet, toast } from '@/components/ui/overlay';
-import { StreamVideo } from '@/components/ui/stream-video';
+import { smallVideo, StreamVideo } from '@/components/ui/stream-video';
 import { SwImage } from '@/components/ui/sw-image';
 import { FrostedPill, SourceBadge, socialAgo, sourceOf, viewOnKey } from '@/components/social/social';
 import { api } from '@/lib/api';
@@ -93,7 +93,7 @@ const useDesktop = () =>
 
 const usable = (items: Json[]) => items.filter((l) => obj(l, 'media') && str(obj(l, 'media'), 'type'));
 
-/** Full-screen, vertically swiped Looks. Double-tap to like; tags open the products; only the visible look plays. */
+/** Full-screen, vertically swiped Looks. Double-tap to like; Shop this look opens the products; only the visible look plays. */
 export function DiscoverScreen() {
   const t = useT();
   const feed = useInfiniteQuery({
@@ -207,7 +207,7 @@ export function DiscoverScreen() {
               )}
               {/* Desktop: the up / down buttons sit beside the look. */}
               <div className="contents lg:relative lg:block">
-                {Math.abs(i - index) <= 2 ? <LookPage look={l} active={visible && i === index} near={Math.abs(i - index) === 1} /> : <div className="sw-look-size h-full w-full md:aspect-[9/16] md:w-auto lg:aspect-[var(--ar)] lg:h-auto lg:w-[var(--look-w)]" style={{ '--ar': aspectOf(l) } as React.CSSProperties} />}
+                {Math.abs(i - index) <= 2 ? <LookPage look={l} active={visible && i === index} near={visible && i === index + 1} /> : <div className="sw-look-size h-full w-full md:aspect-[9/16] md:w-auto lg:aspect-[var(--ar)] lg:h-auto lg:w-[var(--look-w)]" style={{ '--ar': aspectOf(l) } as React.CSSProperties} />}
                 {i === index && (
                   <div className="absolute left-full top-1/2 ml-5 hidden -translate-y-1/2 flex-col gap-3 lg:flex">
                     <RoundButton icon={Ic.chevronUp} label={t('discover.prevLook')} disabled={i === 0} onPress={() => step(-1)} />
@@ -345,7 +345,6 @@ function DiscoverSkeleton() {
 function LookPage({ look, active, near }: { look: Json; active: boolean; near: boolean }) {
   const t = useT();
   const brand = useBrand();
-  const nav = useAppNav();
   const isMuted = useMuted();
   const desktop = useDesktop();
   const fullscreen = useFullscreen();
@@ -357,7 +356,6 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
   const { liked, saved, likes, react } = useReactions(look);
   const [burst, setBurst] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
-  const [buffering, setBuffering] = useState(isVideo);
   const [failed, setFailed] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const lastTap = useRef(0);
@@ -391,12 +389,12 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
           ref={video}
           hls={hlsUrl}
           mp4={mp4Url}
+          low={smallVideo(media)}
           poster={strN(media, 'posterUrl')}
           active={active}
           near={near}
           muted={isMuted}
           className="absolute inset-0 h-full w-full object-cover"
-          onBuffering={setBuffering}
           onError={() => setFailed(true)}
         />
       )}
@@ -404,35 +402,9 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
           whatever the shopper's theme; the page around it follows the theme. */}
       <div data-theme="dark" className="contents">
       <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(14,14,16,.35), rgba(14,14,16,0) 25%, rgba(14,14,16,0) 60%, rgba(14,14,16,.75))' }} />
-      {/* product pins at their x/y, clamped clear of the bars and the action column */}
-      {tags.map((tg, i) => {
-        const p = obj(tg, 'product')!;
-        const x = Math.min(Math.max(num(tg, 'x', 0.5), 0.04), 0.72);
-        const y = Math.min(Math.max(num(tg, 'y', 0.5), 0.14), 0.62);
-        return (
-          <button
-            key={i}
-            type="button"
-            aria-label={str(p, 'title')}
-            onClick={(e) => {
-              e.stopPropagation();
-              void nav.openProduct(p);
-            }}
-            className="absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-            style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
-          >
-            <span className="block size-7 rounded-full" style={{ background: 'rgba(245,242,236,.9)', boxShadow: '0 0 0 6px rgba(14,14,16,.2)' }} />
-          </button>
-        );
-      })}
       {burst > 0 && (
         <span key={burst} className="pointer-events-none absolute inset-0 flex items-center justify-center" style={{ animation: 'sw-heart-burst 700ms var(--sw-ease-atelier) both' }}>
           <HeartIcon filled size={96} color="#F5F2EC" />
-        </span>
-      )}
-      {buffering && active && isVideo && !failed && (
-        <span className="absolute inset-x-0 top-[calc(env(safe-area-inset-top)+16px)] flex justify-center">
-          <ALoader size="xs" color="#F5F2EC" />
         </span>
       )}
       {isVideo && !failed && (

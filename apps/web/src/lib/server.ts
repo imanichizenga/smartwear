@@ -36,6 +36,11 @@ export function slim<T>(v: T): T {
     const out: J = { id: o.id, type: o.type, status: o.status, thumbhash: o.thumbhash, dominantColor: o.dominantColor, focalX: o.focalX, focalY: o.focalY, alt: o.alt, width: o.width, height: o.height };
     if (src.webp?.length || fallback) out.sources = { ...(src.webp?.length ? { webp: src.webp } : {}), ...(fallback ? { jpeg: [fallback] } : {}) };
     else if (o.url) out.url = o.url;
+    if (o.type === 'VIDEO') {
+      out.previewUrl = o.previewUrl;
+      const low = src.mp4?.find((r) => r.width <= 360);
+      if (low) out.sources = { mp4: [low] };
+    }
     if (o.type !== 'IMAGE') Object.assign(out, { url: o.url, posterUrl: o.posterUrl, hlsUrl: o.hlsUrl, durationMs: o.durationMs, waveform: o.waveform });
     return out as T;
   }

@@ -14,7 +14,7 @@ import { SwButton } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Ic, Icon } from '../ui/icons';
 import { openSheet } from '../ui/overlay';
-import { StreamVideo } from '../ui/stream-video';
+import { smallVideo, StreamVideo } from '../ui/stream-video';
 import { SwImage } from '../ui/sw-image';
 
 let state: { stories: Json[]; start: number } | null = null;
@@ -28,6 +28,14 @@ const close = () => {
   state = null;
   emit();
 };
+
+export function useStoriesOpen() {
+  return useSyncExternalStore(
+    (f) => { subs.add(f); return () => { subs.delete(f); }; },
+    () => state !== null,
+    () => false,
+  );
+}
 
 export function StoriesHost() {
   const s = useSyncExternalStore(
@@ -225,7 +233,8 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
               key={`v${story}-${item}`}
               ref={video}
               hls={strN(obj(cur, 'media') ?? {}, 'hlsUrl')}
-              mp4={strN(obj(cur, 'media') ?? {}, 'url')}
+              mp4={strN(obj(cur, 'media'), 'url')}
+              low={smallVideo(obj(cur, 'media'))}
               poster={strN(obj(cur, 'media') ?? {}, 'posterUrl')}
               active={!held}
               near

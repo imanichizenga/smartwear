@@ -11,7 +11,8 @@ import { categoryIcon, Ic, Icon } from '@/components/ui/icons';
 import { Bump, ChoiceChip, LoadError, Reveal, RollingText, SectionHeader, Skeleton, SkeletonLoader } from '@/components/ui/kit';
 import { PLink } from '@/components/ui/plink';
 import { RailHint } from '@/components/ui/rail-hint';
-import { openStories } from '@/components/home/stories';
+import { StreamVideo, smallVideo } from '@/components/ui/stream-video';
+import { openStories, useStoriesOpen } from '@/components/home/stories';
 import { PostsSection } from '@/components/social/posts';
 import { SourceBadge, SourceRing, sourceOf, storyLabel } from '@/components/social/social';
 import { SwImage } from '@/components/ui/sw-image';
@@ -184,6 +185,7 @@ function Stories({ items }: { items: Json[] }) {
   const t = useT();
   if (!items.length) return null;
   return (
+    <RailHint className="[--story-center:46px] md:[--story-center:66px]" arrowTop="var(--story-center)">
     <div className="sw-rail gap-4 px-5 pt-3 md:px-0 md:pt-6">
       {items.map((st, i) => {
         const source = sourceOf(st);
@@ -215,6 +217,7 @@ function Stories({ items }: { items: Json[] }) {
         );
       })}
     </div>
+    </RailHint>
   );
 }
 
@@ -380,15 +383,35 @@ function BeautyCorner({ title, categories, items }: { title: string; categories:
 /* ------------------------------------------------------------------ looks teaser */
 
 function LooksTeaser({ title, items }: { title: string; items: Json[] }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState(-1);
+  const storyOpen = useStoriesOpen();
+  useEffect(() => {
+    const el = rail.current;
+    if (!el || !window.IntersectionObserver) return;
+    const ratios = new Map<Element, number>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const e of entries) ratios.set(e.target, e.intersectionRatio);
+      // Play one prominent preview. Other cards keep their cached posters.
+      const best = Array.from(el.children).findIndex((card, i) =>
+        items[i]?.media?.type === 'VIDEO' && (ratios.get(card) ?? 0) >= 0.8);
+      setCurrent(best);
+    }, { threshold: [0, 0.8, 1] });
+    for (const card of el.children) observer.observe(card);
+    return () => observer.disconnect();
+  }, [items]);
   return (
     <section>
       <SectionHeader title={title} viewAllHref="/discover" />
       <RailHint>
-      <div className="sw-rail gap-3 px-5 md:gap-4 md:px-0">
-        {items.map((l) => (
+      <div ref={rail} className="sw-rail gap-3 px-5 md:gap-4 md:px-0">
+        {items.map((l, i) => (
           <PLink key={str(l, 'id')} href={`/discover?look=${encodeURIComponent(str(l, 'id'))}`} label={str(l, 'caption')} className="w-[146px] md:w-[180px] lg:w-[200px]">
             <span className="relative block">
               <SwImage media={obj(l, 'media')} aspect={9 / 16} sizes="200px" />
+              {current === i && !storyOpen && <StreamVideo active near={false} muted
+                mp4={strN(l.media, 'previewUrl') || smallVideo(l.media) || strN(l.media, 'url')}
+                poster={strN(l.media, 'posterUrl')} className="absolute inset-0 h-full w-full rounded-xs object-cover" />}
               <span className="absolute bottom-3 left-3 text-[#F5F2EC]">
                 <Icon icon={Ic.play} size={16} fill="currentColor" />
               </span>
