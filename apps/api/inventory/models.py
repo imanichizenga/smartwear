@@ -7,9 +7,16 @@ from django.db.models import F, Q
 from core.models import UUIDModel
 
 
+class CurrentStores(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Store(UUIDModel):
     """Shop, office or warehouse. Shown as a champagne-gold dot with a storefront glyph on every map."""
 
+    objects = CurrentStores()
+    deleted_at = models.DateTimeField(null=True, blank=True)
     KINDS = [("store", "Store"), ("office", "Office"), ("warehouse", "Warehouse")]
     code = models.SlugField(max_length=24, unique=True)
     name = models.CharField(max_length=80)

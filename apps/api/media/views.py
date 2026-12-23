@@ -4,6 +4,7 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.response import Response
@@ -162,15 +163,31 @@ class MediaListView(APIView):
         return Response({"items": [media_out(m) | {"originalName": m.original_name, "purpose": m.purpose, "bytes": m.bytes, "error": m.error or None, "quality": m.quality, "createdAt": m.created_at.isoformat()} for m in rows], "nextCursor": nxt})
 
 
+def _editable(request, media_id):
+    m = _owned(request, media_id)
+    if m.purpose == "product" and (request.user.kind != "admin" or not request.user.admin.has_perm_key("products.manage")):
+        raise ApiError.forbidden()
+    locked = Media.objects.select_for_update().filter(pk=media_id, deleted_at=None).first()
+    if locked is None:
+        raise ApiError.not_found("Media")
+    return locked
+
+
 class MediaDetailView(APIView):
     def get(self, request, media_id):
         m = _owned(request, media_id)
         return Response(media_out(m) | {"originalName": m.original_name, "purpose": m.purpose, "bytes": m.bytes, "error": m.error or None, "quality": m.quality, "options": m.options, "renditions": [{"label": v.get("label"), "format": v["format"], "width": v["width"], "height": v["height"], "bytes": v["bytes"]} for v in m.variants]})
 
+    @transaction.atomic
     def patch(self, request, media_id):
-        m = _owned(request, media_id)
+        m = _editable(request, media_id)
         d = request.data or {}
         reprocess = bool(d.get("reprocess"))
+        if "originalName" in d:
+            name = str(d["originalName"] or "").strip()
+            if not name or len(name) > 200 or "\x00" in name:
+                raise ApiError.bad_request("Enter a filename up to 200 characters.")
+            m.original_name = name
         if "alt" in d:
             m.alt = (d["alt"] or "")[:200]
         for k in ("focalX", "focalY"):
@@ -195,16 +212,19 @@ class MediaDetailView(APIView):
             m.status = "PROCESSING"
         return Response(media_out(m))
 
+    @transaction.atomic
     def delete(self, request, media_id):
-        m = _owned(request, media_id)
-        if m.product_links.exists():
-            raise ApiError.conflict("in_use", "This file is used by a product. Remove it from the product first.")
+        m = _editable(request, media_id)
+        if m.status not in ("READY", "FAILED"):
+            raise ApiError.conflict("processing", "Wait for processing to finish.")
+        if m.in_use():
+            raise ApiError.conflict("in_use", "This file is in use. Replace or unlink it first.")
         m.deleted_at = timezone.now()
         m.save(update_fields=["deleted_at"])
         audit("media.delete", "media", m.id, request=request)
         from .tasks import purge_media
 
-        purge_media.delay(str(m.id))
+        transaction.on_commit(lambda: purge_media.delay(str(m.id)))
         return Response({"ok": True})
 
 
@@ -301,3 +321,37 @@ class HlsVariantView(APIView):
         base = key.rsplit("/", 1)[0]
         out = [storage.public_url(f"{base}/{ln.strip()}") if ln.strip() and not ln.startswith("#") else ln for ln in text.splitlines()]
         return _m3u8("\n".join(out) + "\n", 600)
+
+
+class DriveImportView(APIView):
+    def _admin(self, request):
+        p = _principal(request)
+        if p.kind != "admin" or not p.admin.has_perm_key("products.manage"):
+            raise ApiError.forbidden()
+        return p
+
+    def get(self, request):
+        self._admin(request)
+        auth = settings_service.get("auth")
+        storage_cfg = settings_service.get("storage.s3")
+        return Response({"clientId": auth.googleWebClientId, "key": auth.googlePickerKey,
+                         "imageLimit": storage_cfg.maxImageBytes, "videoLimit": storage_cfg.maxVideoBytes})
+
+    @transaction.atomic
+    def post(self, request):
+        from .drive import drive_id
+        from .tasks import import_shared_drive
+
+        p = self._admin(request)
+        links = (request.data or {}).get("links")
+        if not isinstance(links, list) or not 1 <= len(links) <= 20:
+            raise ApiError.bad_request("Enter 1 to 20 Drive file links")
+        ids = list(dict.fromkeys(drive_id(link) for link in links))
+        for file_id in ids:
+            ratelimit.enforce("upload", p.id, 600, 3600)
+            mid = uuid.uuid4()
+            media = Media.objects.create(id=mid, owner_admin=p.admin, purpose="product", status="PROCESSING",
+                                         type="IMAGE", original_name=f"Drive import {str(mid)[:8]}",
+                                         original_key=f"{storage.key_prefix()}/uploads/product/{mid}/drive")
+            transaction.on_commit(lambda pk=str(media.pk), fid=file_id: import_shared_drive.delay(pk, fid))
+        return Response({"count": len(ids)}, status=202)

@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 
 from celery import shared_task
+from django.db import transaction
 from django.utils import timezone
 
 logger = logging.getLogger("smartwear.media")
@@ -25,20 +26,24 @@ def purge_media(media_id: str) -> int:
     from . import storage
     from .models import Media
 
-    m = Media.objects.filter(id=media_id).first()
-    if m is None:
-        return 0
-    keys = [m.original_key] + [v["key"] for v in m.variants or []]
-    try:
-        storage.delete(keys)
-        for v in m.variants or []:
-            if v.get("format") == "m3u8":  # HLS segments live next to their playlist
-                storage.delete_prefix(v["key"].rsplit("/", 1)[0])
-    except Exception as e:  # noqa: BLE001
-        logger.warning("purge %s failed: %s", media_id, e)
-        return 0
-    m.delete()
-    return len(keys)
+    with transaction.atomic():
+        m = Media.objects.select_for_update().filter(id=media_id, deleted_at__isnull=False).first()
+        if m is None:
+            return 0
+        if m.in_use():
+            Media.objects.filter(pk=m.pk).update(deleted_at=None)
+            return 0
+        keys = [m.original_key] + [v["key"] for v in m.variants or []]
+        try:
+            storage.delete(keys)
+            for v in m.variants or []:
+                if v.get("format") == "m3u8":
+                    storage.delete_prefix(v["key"].rsplit("/", 1)[0])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("purge %s failed: %s", media_id, e)
+            return 0
+        m.delete()
+        return len(keys)
 
 
 @shared_task
@@ -64,3 +69,19 @@ def cleanup_orphans() -> dict:
     for m in Media.objects.filter(deleted_at__lt=cutoff)[:500]:
         deleted += purge_media(str(m.id))
     return {"abandoned": len(stale), "purgedKeys": deleted}
+
+
+@shared_task
+def import_shared_drive(media_id, file_id):
+    from .drive import download_shared
+    from .models import Media
+
+    media = Media.objects.filter(pk=media_id, deleted_at=None, status="PROCESSING").first()
+    if not media:
+        return
+    try:
+        download_shared(media, file_id)
+    except Exception:  # noqa: BLE001
+        Media.objects.filter(pk=media_id).update(status="FAILED", error="Check Drive sharing, file type and size.")
+        return
+    process_media(str(media.id))

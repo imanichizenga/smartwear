@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("delivery", "0010_location_lost"),
-        ("inventory", "__latest__"),
+        ("inventory", "0003_store_on_site_registration"),
     ]
 
     operations = [

@@ -159,7 +159,9 @@ def test_delete_unused_store(admin_user):
     created = client.post("/v1/admin/stores", {"name": "Remote", "address": "Sinza", "location": {"lat": -6.78, "lng": 39.22}}, format="json")
     assert created.status_code == 201 and created.json()["registration"] is None
     path = f"/v1/admin/stores/{created.json()['id']}"
-    assert client.delete(path).status_code == 200
+    impact = client.get(path).json()
+    assert client.delete(path, {"confirmation": "wrong", "impact": impact}, format="json").status_code == 409
+    assert client.delete(path, {"confirmation": impact["confirmation"], "impact": impact}, format="json").status_code == 200
     assert client.delete(path).status_code == 404
 
 
@@ -169,3 +171,56 @@ def test_register_rejects_nonsense(admin_user):
     assert r.status_code == 400 and "accuracy" in r.json()["message"]
     r = a.post("/v1/admin/stores", {"name": "X", "address": "Y", "location": {"lat": -6.78, "lng": 39.22}, "serviceableRadiusMeters": 50}, format="json")
     assert r.status_code == 400 and r.json()["details"]["field"] == "serviceableRadiusMeters"
+
+
+def test_confirm_deletes_only_store_data(admin_user, two_stores):
+    from catalog.models import Product, ProductMedia
+    from media.models import Media
+
+    client = admin_client(admin_user)
+    store = two_stores["masaki"]
+    path = f"/v1/admin/stores/{store.pk}"
+    impact = client.get(path).json()
+    assert impact["units"] > 0
+    data = {"confirmation": impact["confirmation"], "impact": impact}
+    set_stock(store, two_stores["zuri"], 123)
+    assert client.delete(path, data, format="json").status_code == 409
+    data["impact"] = client.get(path).json()
+    counts = [model.objects.count() for model in (Product, ProductVariant, ProductMedia, Media)]
+    assert client.delete(path, data, format="json").status_code == 200
+    assert not Store.objects.filter(pk=store.pk).exists()
+    assert not InventoryLevel.objects.filter(store_id=store.id).exists()
+    assert counts == [model.objects.count() for model in (Product, ProductVariant, ProductMedia, Media)]
+
+
+def test_reserved_store_is_blocked(admin_user, two_stores):
+    client = admin_client(admin_user)
+    store = two_stores["masaki"]
+    store.inventory.filter(on_hand__gt=0).update(reserved=1)
+    path = f"/v1/admin/stores/{store.pk}"
+    impact = client.get(path).json()
+    assert impact["blocked"]
+    assert client.delete(path, {"confirmation": impact["confirmation"], "impact": impact}, format="json").status_code == 409
+
+
+def test_completed_orders_retain_store_history(admin_user, two_stores):
+    from commerce.models import Order
+
+    client = admin_client(admin_user)
+    shop = two_stores["masaki"]
+    order = Order.objects.create(store=shop, number="shop-history", user=two_stores["customer"], total=100, subtotal=100, payment_method="CASH_ON_DELIVERY")
+    path = f"/v1/admin/stores/{shop.pk}"
+    assert client.get(path).json()["blocked"]
+    order.status = "DELIVERED"
+    order.save()
+    impact = client.get(path).json()
+    assert not impact["blocked"]
+    assert client.delete(path, {"confirmation": impact["confirmation"], "impact": impact}, format="json").status_code == 200
+    assert not Store.objects.filter(pk=shop.pk).exists()
+    assert Order.objects.get(pk=order.pk).store.name == shop.name
+
+
+def test_media_used_by_variant_cannot_be_deleted(admin_user, two_stores):
+    m = ready_image()
+    two_stores["zuri"].media.add(m)
+    assert admin_client(admin_user).delete(f"/v1/media/{m.pk}").status_code == 409

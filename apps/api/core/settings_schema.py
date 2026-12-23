@@ -47,6 +47,7 @@ class SmsBeem(BaseModel):
 
 class Auth(BaseModel):
     googleWebClientId: str = ""
+    googlePickerKey: str = ""
     googleIosClientId: str = ""
     googleAndroidClientId: str = ""
     otpLength: int = Field(6, ge=4, le=8)

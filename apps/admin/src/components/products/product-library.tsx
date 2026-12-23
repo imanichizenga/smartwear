@@ -11,6 +11,7 @@ import { MediaImage } from '@/components/ui/media-image';
 import { useDebounced } from '@/components/ui/pickers';
 import { api } from '@/lib/api';
 import type { MediaOut, Page } from '@/lib/types';
+import { DriveImport } from './drive-import';
 import { uploadFile } from '@/lib/upload';
 
 type Asset = MediaOut & { originalName: string };
@@ -129,6 +130,7 @@ export function ProductLibrary({ onPick, close, exclude = [], replace }: Props) 
             e.target.value = '';
           }}
         />
+        {!onPick && <DriveImport />}
         <Button pending={!!progress} icon={<Upload />} onClick={() => file.current?.click()}>
           Upload files
         </Button>
@@ -165,7 +167,8 @@ export function ProductLibrary({ onPick, close, exclude = [], replace }: Props) 
         {items.map((m) => {
           const number = selected.findIndex((x) => x.id === m.id) + 1;
           const used = exclude.includes(m.id);
-          const blocked = used || m.status !== 'READY';
+          const blocked =
+            used || (m.status !== 'READY' && (onPick !== undefined || m.status !== 'FAILED'));
           return (
             <button
               key={m.id}
@@ -209,7 +212,7 @@ export function ProductLibrary({ onPick, close, exclude = [], replace }: Props) 
                   : pending(m)
                     ? 'Processing…'
                     : m.status === 'FAILED'
-                      ? 'Failed · upload again'
+                      ? 'Failed · check file or sharing'
                       : m.durationMs
                         ? Math.ceil(m.durationMs / 1000) + ' s'
                         : m.width
@@ -278,12 +281,12 @@ export function ProductLibrary({ onPick, close, exclude = [], replace }: Props) 
       </header>
       {body}
       {preview && (
-        <Dialog
-          open
-          title={preview.originalName || 'Preview'}
-          onOpenChange={() => setPreview(null)}
-        >
-          {preview.type === 'IMAGE' ? (
+        <Dialog open title="Manage media" onOpenChange={() => setPreview(null)}>
+          {preview.status === 'FAILED' ? (
+            <p>
+              Processing failed. Check the file format, size and Drive permissions before retrying.
+            </p>
+          ) : preview.type === 'IMAGE' ? (
             <img className="mx-auto max-h-[65vh]" src={preview.url} alt={preview.alt ?? ''} />
           ) : preview.type === 'VIDEO' ? (
             <video
@@ -296,8 +299,72 @@ export function ProductLibrary({ onPick, close, exclude = [], replace }: Props) 
           ) : (
             <audio controls src={preview.url} />
           )}
+          <ManageAsset
+            asset={preview}
+            done={() => {
+              setPreview(null);
+              void client.invalidateQueries({ queryKey: ['product-library'] });
+            }}
+          />
         </Dialog>
       )}
+    </div>
+  );
+}
+
+function ManageAsset({ asset, done }: { asset: Asset; done: () => void }) {
+  const [name, setName] = useState(asset.originalName ?? '');
+  const [alt, setAlt] = useState(asset.alt ?? '');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await api(
+        '/media/' + asset.id,
+        confirm
+          ? { method: 'DELETE' }
+          : { method: 'PATCH', body: { originalName: name.trim(), alt: alt.trim() } },
+      );
+      toast.success(confirm ? 'Media deleted' : 'Media updated');
+      done();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update media');
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-4 grid gap-3 text-sm">
+      {confirm ? (
+        <p role="alert">
+          Permanently delete “{asset.originalName}” from the library? Files in use cannot be
+          deleted. Your original Drive file stays unchanged.
+        </p>
+      ) : (
+        <>
+          <label>
+            Filename
+            <Input maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label>
+            Default alt text
+            <Input maxLength={200} value={alt} onChange={(e) => setAlt(e.target.value)} />
+          </label>
+        </>
+      )}
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => setConfirm(!confirm)}>
+          {confirm ? 'Cancel' : 'Delete…'}
+        </Button>
+        <Button
+          pending={busy}
+          variant={confirm ? 'danger' : 'primary'}
+          disabled={!confirm && !name.trim()}
+          onClick={submit}
+        >
+          {confirm ? 'Delete permanently' : 'Save changes'}
+        </Button>
+      </div>
     </div>
   );
 }

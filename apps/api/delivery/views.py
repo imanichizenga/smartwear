@@ -6,7 +6,6 @@ from django.contrib.gis.geos import Point, Polygon
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
-from django.db.models.deletion import ProtectedError
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -776,26 +775,69 @@ class AdminStoresView(APIView):
         return Response(store_out(s), status=201)
 
 
+def _store_impact(store):
+    jobs = DeliveryJob.objects.filter(store=store)
+    transfers = StockTransfer.objects.filter(Q(from_store=store) | Q(to_store=store))
+    stock = store.inventory.aggregate(units=Sum("on_hand"), held=Sum("reserved"), levels=Count("id"))
+    return {
+        "confirmation": f"DELETE {store.code}",
+        "levels": stock["levels"], "units": stock["units"] or 0, "movements": store.movements.count(),
+        "riders": Rider.objects.filter(Q(home_store=store) | Q(stores=store)).distinct().count(),
+        "orders": store.orders.count(), "deliveries": jobs.count(), "transfers": transfers.count(),
+        "blocked": bool(stock["held"] or store.orders.exclude(status__in=["DELIVERED", "CANCELLED", "REFUNDED", "FAILED"]).exists()
+                        or jobs.exclude(status__in=["COMPLETED", "CANCELLED"]).exists()
+                        or transfers.filter(status__in=["DRAFT", "IN_TRANSIT"]).exists()),
+    }
+
+
 class AdminStoreView(APIView):
     permission_classes = [AdminPerm("stores.manage")]
+
+    def get(self, request, sid):
+        store = Store.objects.filter(pk=sid).first()
+        if store is None:
+            raise ApiError.not_found("Store")
+        return Response(_store_impact(store))
 
     @transaction.atomic
     def delete(self, request, sid):
         store = Store.objects.select_for_update().filter(pk=sid).first()
         if store is None:
             raise ApiError.not_found("Store")
+        list(store.inventory.select_for_update().values_list("pk", flat=True))
+        impact = _store_impact(store)
+        if impact["blocked"]:
+            raise ApiError.conflict("store_busy", "Resolve open orders, deliveries, transfers and reservations first.")
+        data = request.data or {}
+        if data.get("confirmation") != impact["confirmation"] or data.get("impact") != impact:
+            raise ApiError.conflict("confirm_store", "Review the current deletion details and type the confirmation exactly.")
         before = store_out(store)
-        if store.inventory.exclude(on_hand=0, reserved=0).exists() or store.movements.exists() or store.riders.exists() or store.assigned_riders.exists():
-            raise ApiError.conflict("store_in_use", "This store has stock, stock history or assigned riders. Deactivate it instead.")
-        try:
+        store.assigned_riders.clear()
+        store.riders.update(home_store=None)
+        from django.db.models import Exists, F, OuterRef
+
+        from catalog.models import Product
+
+        affected = list(store.inventory.values_list("variant__product_id", flat=True).distinct())
+        store.inventory.all().delete()
+        available = InventoryLevel.objects.filter(
+            variant__product_id=OuterRef("pk"), variant__is_active=True, store__is_active=True, on_hand__gt=F("reserved"),
+        )
+        Product.objects.filter(pk__in=affected).update(in_stock=Exists(available))
+        store.movements.all().delete()
+        if impact["orders"] or impact["deliveries"] or impact["transfers"]:
+            # Preserve protected foreign keys for historical reports and receipts.
+            store.deleted_at = timezone.now()
+            store.is_active = store.allows_pickup = store.fulfils_delivery = False
+            store.save(update_fields=["deleted_at", "is_active", "allows_pickup", "fulfils_delivery"])
+        else:
             store.delete()
-        except ProtectedError as exc:
-            raise ApiError.conflict("store_in_use", "This store has orders, deliveries or transfers. Deactivate it instead.") from exc
-        audit("store.delete", "store", sid, request=request, before=before)
+        audit("store.delete", "store", sid, request=request, before=before, meta=impact)
         return Response({"ok": True})
 
+    @transaction.atomic
     def patch(self, request, sid):
-        s = Store.objects.filter(id=sid).first()
+        s = Store.objects.select_for_update().filter(id=sid).first()
         if s is None:
             raise ApiError.not_found("Store")
         before = store_out(s)
@@ -816,7 +858,7 @@ def _apply_store(s: Store, d: dict, *, admin=None) -> None:
     if not s.code:
         base = slugify(d.get("code") or s.name)[:20]
         code, i = base, 2
-        while Store.objects.filter(code=code).exists():
+        while Store._base_manager.filter(code=code).exists():
             code, i = f"{base}-{i}", i + 1
         s.code = code
     if "location" in d or s.location is None:

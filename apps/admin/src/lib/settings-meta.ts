@@ -156,12 +156,13 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     section: 'Integrations',
     description: 'Google Sign-In client IDs, phone code rules and session lifetimes.',
     layout: [
-      { title: 'Google Sign-In', description: 'From Google Cloud → APIs & Services → Credentials. The app fetches the web client ID at launch.', fields: ['googleWebClientId', 'googleIosClientId', 'googleAndroidClientId'] },
+      { title: 'Google Sign-In', description: 'From Google Cloud → APIs & Services → Credentials. The app fetches the web client ID at launch.', fields: ['googleWebClientId', 'googlePickerKey', 'googleIosClientId', 'googleAndroidClientId'] },
       { title: 'Phone codes', fields: ['otpLength', 'otpExpiryMinutes', 'otpMaxAttempts', 'otpResendCooldownSeconds', 'otpMaxPerPhonePerHour', 'otpMaxPerDevicePerHour', 'otpMaxPerIpPerHour'] },
       { title: 'Phone numbers', fields: ['defaultCountry', 'defaultDialCode', 'requirePhoneForCheckout'] },
       { title: 'Sessions', fields: ['accessTokenTtlMinutes', 'refreshTokenTtlDays', 'adminSessionHours'] },
     ],
     fields: {
+      googlePickerKey: { label: 'Google Picker browser API key (restrict to the admin website)' },
       googleWebClientId: { label: 'Web client ID', placeholder: '…apps.googleusercontent.com' },
       googleIosClientId: { label: 'iOS client ID' },
       googleAndroidClientId: { label: 'Android client ID' },

@@ -44,3 +44,11 @@ class Media(UUIDModel):
 
     def __str__(self) -> str:
         return f"{self.type} {self.original_name or self.id}"
+
+    def in_use(self):
+        # Include hidden relations and through tables, including variant and swatch references.
+        return any(
+            rel.related_model._base_manager.filter(**{rel.field.attname: self.pk}).exists()
+            for rel in self._meta.get_fields(include_hidden=True)
+            if rel.auto_created and (rel.one_to_many or (rel.one_to_one and not rel.concrete))
+        )

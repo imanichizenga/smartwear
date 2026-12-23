@@ -21,6 +21,8 @@ def _level(store: Store, variant, lock: bool = True) -> InventoryLevel:
     qs = InventoryLevel.objects.select_for_update() if lock else InventoryLevel.objects
     lvl = qs.filter(store=store, variant=variant).first()
     if lvl is None:
+        if not Store.objects.select_for_update().filter(pk=store.pk).exists():
+            raise ApiError.conflict("store_deleted", "The store has been deleted. Refresh and try again.")
         lvl, _ = InventoryLevel.objects.get_or_create(store=store, variant=variant)
         if lock:
             lvl = InventoryLevel.objects.select_for_update().get(pk=lvl.pk)

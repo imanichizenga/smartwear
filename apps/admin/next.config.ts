@@ -10,14 +10,14 @@ const API = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? '
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://accounts.google.com https://maps.googleapis.com https://maps.gstatic.com https://*.gstatic.com https://www.gstatic.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+  "script-src 'self' https://apis.google.com 'unsafe-inline' https://accounts.google.com https://maps.googleapis.com https://maps.gstatic.com https://*.gstatic.com https://www.gstatic.com",
+  "style-src 'self' https://accounts.google.com 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "connect-src 'self' https: wss:",
   "worker-src 'self' blob:",
-  "frame-src 'self' https://accounts.google.com https://www.google.com https://*.google.com",
+  "frame-src 'self' https://docs.google.com https://drive.google.com https://accounts.google.com https://www.google.com https://*.google.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -51,17 +51,7 @@ export function StoresWorkspace() {
   const markers: MapMarker[] = items.map((s) => ({ id: s.id, kind: 'store', position: s.location, label: sel === s.id ? s.name : undefined, selected: sel === s.id, dimmed: !s.isActive, onClick: () => setSel(s.id) }));
   // Every delivering store's radius, so gaps in coverage are visible at a glance.
   const radii: MapZone[] = items.filter((s) => s.isActive && s.fulfilsDelivery && s.kind === 'store').map((s) => ({ id: `r-${s.id}`, name: '', polygon: circlePolygon(s.location, s.serviceableRadiusMeters), color: GOLD }));
-  const remove = async (store: StoreRow) => {
-    if (!window.confirm(`Delete “${store.name}” permanently? This cannot be undone.`)) return;
-    try {
-      await api(`/admin/stores/${store.id}`, { method: 'DELETE' });
-      setSel((current) => current === store.id ? null : current);
-      await qc.invalidateQueries();
-      toast.success(`${store.name} deleted`);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Could not delete this store');
-    }
-  };
+  const [deleting, setDeleting] = useState<StoreRow | null>(null);
 
   const save = async () => {
     if (!draft) return;
@@ -117,7 +107,7 @@ export function StoresWorkspace() {
                   {canManage && (
                     <div className="flex flex-col gap-2 pr-4 text-xs font-semibold">
                       <button type="button" onClick={() => setDraft({ ...s, registration: undefined })}>Edit</button>
-                      <button type="button" className="text-red-600" onClick={() => void remove(s)}>Delete</button>
+                      <button type="button" className="text-red-600" onClick={() => setDeleting(s)}>Delete</button>
                     </div>
                   )}
                 </li>
@@ -126,6 +116,12 @@ export function StoresWorkspace() {
           )}
         </Card>
       </div>
+      {deleting && <DeleteStore store={deleting} close={() => setDeleting(null)} done={() => {
+        if (sel === deleting.id) setSel(null);
+        setDeleting(null);
+        void qc.invalidateQueries();
+        toast.success(deleting.name + ' deleted');
+      }} />}
       {draft && <StoreDialog draft={draft} setDraft={setDraft} onSave={save} />}
     </>
   );
@@ -296,4 +292,45 @@ function HoursEditor({ hours, onChange }: { hours: Hours; onChange: (h: Hours) =
       })}
     </fieldset>
   );
+}
+
+
+type Impact = {
+  confirmation: string; units: number; levels: number; movements: number; riders: number;
+  orders: number; deliveries: number; transfers: number; blocked: boolean;
+};
+
+function DeleteStore({ store, close, done }: { store: StoreRow; close: () => void; done: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = '/admin/stores/' + store.id;
+  const preview = useQuery({ queryKey: ['store-delete', store.id], queryFn: () => api<Impact>(path), gcTime: 0 });
+  const impact = preview.data;
+  const remove = async () => {
+    if (!impact || text !== impact.confirmation || busy || impact.blocked) return;
+    setBusy(true);
+    try {
+      await api(path, { method: 'DELETE', body: { confirmation: text, impact } });
+      done();
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Could not delete store');
+      setBusy(false);
+      setText('');
+      void preview.refetch();
+    }
+  };
+  return <Dialog open onOpenChange={v => { if (!v && !busy) close(); }} title={'Delete ' + store.name + '?'}
+    description="This permanently removes the store from operations. You cannot undo this."
+    footer={<><Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
+      <Button variant="danger" pending={busy} disabled={!impact || impact.blocked || text !== impact.confirmation || preview.isFetching || preview.isError} onClick={remove}>Delete store and related data</Button></>}>
+    {!impact ? <p>{preview.isError ? 'Could not check related records. Close and try again.' : 'Checking related records…'}</p> :
+      <div className="grid gap-4 text-sm">
+        <p className="rounded-md bg-danger-soft p-3 text-danger">Deletes {impact.levels} inventory records ({impact.units} units) and {impact.movements} stock movements. Unassigns {impact.riders} riders.</p>
+        <p>Products, variants, media and rider accounts are kept. Historical records stay available ({impact.orders} orders, {impact.deliveries} deliveries, {impact.transfers} transfers).</p>
+        {impact.blocked ? <p role="alert" className="text-danger">Resolve open orders, deliveries, transfers or stock reservations before deleting this store.</p> :
+          <label>Type <strong className="select-all font-mono">{impact.confirmation}</strong> to confirm
+            <Input autoComplete="off" spellCheck={false} value={text} onChange={e => setText(e.target.value)} />
+          </label>}
+      </div>}
+  </Dialog>;
 }
