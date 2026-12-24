@@ -49,3 +49,23 @@ test('a look beyond page one opens the selected clip and its shopping sheet', as
   await expect(page).toHaveURL(href!);
   await expect(sheet).toHaveCount(0);
 });
+
+for (const type of ['look', 'product']) {
+  test(`Stories opens the product page for a linked ${type}`, async ({ page, request }) => {
+    const { sections } = await (await request.get('/api/v1/home')).json();
+    const stories = sections.find((section: { type: string }) => section.type === 'stories').items;
+    const story = stories.find((s: { items: { link?: { type: string } }[] }) => s.items[0]?.link?.type === type);
+    const { products, link } = story.items[0];
+    await page.goto('/?nosplash=1', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: story.title, exact: true }).tap();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Shop this look', exact: true }).tap();
+    if (products.length > 1) await dialog.locator('a[href^="/p/"]').first().tap();
+    await expect(page).toHaveURL('/p/' + (products[0]?.slug ?? link.slug));
+    await expect(dialog).toHaveCount(0);
+    const size = page.locator('button[aria-pressed][aria-label]:not([aria-label*="sold out"])').filter({ hasText: /^\d+$/ }).first();
+    await size.tap();
+    await expect(size).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Add to bag' }).first()).toBeVisible();
+  });
+}

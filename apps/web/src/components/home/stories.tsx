@@ -190,14 +190,19 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
   const caption = strN(cur, 'caption');
   const avatar = obj(obj(st, 'account') ?? {}, 'avatar') ?? obj(st, 'cover');
   const ago = socialAgo(t, strN(cur, 'postedAt'));
-  const shop = () => {
-    hold(true);
-    // openSheet resolves when the sheet closes → resume.
-    void openSheet(() => (
+  const shop = async () => {
+    // Remove the full-screen viewer before showing a product picker above Home.
+    close();
+    if (!products.length) {
+      if (href) router.push(href);
+      return;
+    }
+    const selected = products.length === 1 ? products[0] : await openSheet<Json>((select) => (
       <div className="pb-6">
-        <ProductRail items={products} className="md:!px-5" />
+        <ProductRail items={products} onSelect={select} className="md:!px-5" />
       </div>
-    ), { title: t('looks.shopThisLook'), wide: true }).then(() => hold(false));
+    ), { title: t('looks.shopThisLook'), wide: true });
+    if (selected) router.push(`/p/${encodeURIComponent(str(selected, 'slug'))}`);
   };
   return (
     <div data-theme="dark" className="fixed inset-0 z-[85] flex items-center justify-center bg-canvas [perspective:1200px]" style={{ animation: 'sw-fade-in 240ms both' }} role="dialog" aria-modal="true" aria-label={storyLabel(t, st)}>
@@ -301,31 +306,16 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
           </div>
           <div className={cn('absolute inset-x-0 bottom-0 p-4 pb-[calc(env(safe-area-inset-bottom)+24px)] transition-opacity duration-150', held && 'pointer-events-none opacity-0')}>
             {caption && (source === 'editorial' ? <p className="t-display-m text-ink">{caption}</p> : <SocialCaption text={caption} t={t} className="t-body-m text-ink" />)}
-            {(products.length > 0 || permalink) && (
-              <div className="mt-4 flex items-center" onPointerDown={(e) => e.stopPropagation()}>
-                {products.length > 0 && (
-                  <button type="button" onClick={shop} className="press">
-                    <FrostedPill className="px-4 py-2"><Icon icon={Ic.shoppingBag} size={16} />{t('social.shopCount', { count: products.length })}</FrostedPill>
-                  </button>
-                )}
-                {permalink && (
-                  <a href={permalink} target="_blank" rel="noreferrer" className="press ml-auto">
-                    <FrostedPill className="px-3 py-2">{t(viewOnKey(source))}<Icon icon={Ic.externalLink} size={14} /></FrostedPill>
-                  </a>
-                )}
+            {permalink && (
+              <div className="mt-4 flex justify-end" onPointerDown={(e) => e.stopPropagation()}>
+                <a href={permalink} target="_blank" rel="noreferrer" className="press">
+                  <FrostedPill className="px-3 py-2">{t(viewOnKey(source))}<Icon icon={Ic.externalLink} size={14} /></FrostedPill>
+                </a>
               </div>
             )}
-            {href && (
-              <div className="mt-5">
-                <SwButton
-                  label={t('looks.shopThisLook')}
-                  icon={Ic.arrowRight}
-                  variant="premium"
-                  onPress={() => {
-                    close();
-                    router.push(href);
-                  }}
-                />
+            {(href || products.length > 0) && (
+              <div className="mt-5" onPointerDown={(e) => e.stopPropagation()}>
+                <SwButton label={t('looks.shopThisLook')} icon={Ic.arrowRight} variant="premium" onPress={shop} />
               </div>
             )}
           </div>

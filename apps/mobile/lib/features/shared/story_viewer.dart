@@ -337,11 +337,29 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
     }
   }
 
-  Future<void> _shop(List<Json> products) async {
-    _hold(true);
-    final s = ref.s;
-    await showSwSheet<void>(context, title: s('looks.shopThisLook'), builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: SwSpace.s6 + MediaQuery.paddingOf(ctx).bottom), child: ProductRail(items: products)));
-    if (mounted) _hold(false);
+  Future<void> _shop(List<Json> products, Json? link) async {
+    _progress.stop();
+    if (products.length > 1) {
+      _hold(true);
+      final selected = await showSwSheet<Json>(
+        context,
+        title: ref.s('looks.shopThisLook'),
+        builder: (ctx) => Padding(
+          padding: EdgeInsets.only(bottom: SwSpace.s6 + MediaQuery.paddingOf(ctx).bottom),
+          child: ProductRail(items: products, onSelect: (product) => Navigator.of(ctx).pop(product)),
+        ),
+      );
+      if (!mounted) return;
+      if (selected == null) {
+        _hold(false);
+        return;
+      }
+      link = {'type': 'product', 'slug': selected.str('slug')};
+    } else if (products.length == 1) {
+      link = {'type': 'product', 'slug': products.single.str('slug')};
+    }
+    Navigator.of(context).pop();
+    await openLink(context, link);
   }
 
   @override
@@ -450,25 +468,9 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
                   source == SocialSource.editorial
                       ? Text(caption, style: context.type.displayM.copyWith(color: on.ink))
                       : SocialCaption(caption, style: context.type.bodyM.copyWith(color: on.ink), dim: on.muted),
-                if (products.isNotEmpty || permalink != null) ...[
+                if (permalink != null) ...[
                   const SizedBox(height: SwSpace.s4),
-                  Row(children: [
-                    if (products.isNotEmpty)
-                      PressableLink(
-                        semanticLabel: s('social.shopCount', {'count': products.length}),
-                        loaderOverlay: false,
-                        onTap: () => _shop(products),
-                        child: FrostedPill(
-                          padding: const EdgeInsets.symmetric(horizontal: SwSpace.s4, vertical: SwSpace.s2),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(Ic.shoppingBag, size: 16, color: on.ink),
-                            const SizedBox(width: SwSpace.s2),
-                            Text(s('social.shopCount', {'count': products.length})),
-                          ]),
-                        ),
-                      ),
-                    const Spacer(),
-                    if (permalink != null)
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       PressableLink(
                         semanticLabel: s(source.viewOnKey()),
                         loaderOverlay: false,
@@ -488,18 +490,13 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
                       ),
                   ]),
                 ],
-                if (item.obj('link') != null) ...[
+                if (products.isNotEmpty || item.obj('link') != null) ...[
                   const SizedBox(height: SwSpace.s5),
                   SwButton(
                     label: s('looks.shopThisLook'),
                     icon: Ic.arrowRight,
                     variant: SwButtonVariant.premium,
-                    onPressed: () async {
-                      _progress.stop();
-                      final link = item.obj('link');
-                      Navigator.of(context).pop();
-                      await openLink(context, link);
-                    },
+                    onPressed: () => _shop(products, item.obj('link')),
                   ),
                 ],
                 const SizedBox(height: SwSpace.s4),

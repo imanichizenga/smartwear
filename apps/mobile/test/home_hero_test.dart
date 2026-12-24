@@ -172,6 +172,38 @@ void main() {
     await _teardown(t, c);
   });
 
+  for (final count in [1, 2]) {
+    testWidgets('Shop this look reaches product sizes from a story with $count tagged products', (t) async {
+      final c = await _pump(t, width: 360, home: {
+        'sections': [
+          {'type': 'stories', 'id': 'stories', 'items': [
+            {'id': 's1', 'title': 'Denim', 'items': [
+              {
+                'media': {'type': 'IMAGE', 'url': 'https://example.org/photo.jpg'},
+                'link': {'type': 'look', 'id': 'target'},
+                'products': [
+                  {'id': 'zuri', 'slug': 'zuri-linen-maxi-dress', 'title': 'Zuri dress'},
+                  if (count > 1) {'id': 'second', 'slug': 'second', 'title': 'Second product'},
+                ],
+              },
+            ]},
+          ]},
+        ],
+      });
+      await t.tap(find.byKey(const ValueKey('story-s1')));
+      await _advance(t, 500);
+      await t.tap(find.text('Shop this look'));
+      await _advance(t, 500);
+      if (count > 1) {
+        await t.tap(find.descendant(of: find.byType(BottomSheet), matching: find.byType(SwImage)).first);
+        await _advance(t, 1000);
+      }
+      expect(t.widget<ProductScreen>(find.byType(ProductScreen)).slug, 'zuri-linen-maxi-dress');
+      expect(find.byType(BottomSheet, skipOffstage: false), findsNothing);
+      await _teardown(t, c);
+    });
+  }
+
   testWidgets('selecting a product dismisses Shop this look before navigating and on return', (t) async {
     final previous = VideoPlayerPlatform.instance;
     VideoPlayerPlatform.instance = _FilmPlatform();

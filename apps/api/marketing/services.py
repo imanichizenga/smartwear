@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 from django.db.models import Q
 from django.utils import timezone
@@ -13,7 +14,7 @@ from catalog.services.search import collection_rule_q, published
 from catalog.services.viewer import context_for_user
 from core.media_urls import media_out
 
-from .models import Banner, HomeSection, Look, Story, StoryView
+from .models import Banner, HomeSection, Look, LookProductTag, Story, StoryView
 
 
 def _live(qs):
@@ -301,6 +302,36 @@ def story_out(s: Story, seen: bool = False, *, products: dict | None = None) -> 
             "source": s.source, "account": account_out(s.account) if s.account_id else None, "items": items}
 
 
+def _attach_look_products(stories: list[dict], user, locale: str) -> None:
+    """Resolve look links in batches, preserving tag order and any explicit social products."""
+    items = []
+    for story in stories:
+        for item in story["items"]:
+            link = item.get("link") or {}
+            if item["products"] or link.get("type") != "look":
+                continue
+            try:
+                look_id = UUID(str(link.get("id")))
+            except ValueError:
+                continue
+            items.append((item, look_id))
+    if not items:
+        return
+    tags = list(LookProductTag.objects.filter(
+        look_id__in={lid for _, lid in items}, look__published=True, look__media__status="READY", look__media__deleted_at__isnull=True,
+    ).values_list("look_id", "product_id"))
+    ids = {pid for _, pid in tags}
+    if not ids:
+        return
+    by_id = {p["id"]: p for p in _cards(published().filter(id__in=ids), user, locale, len(ids))}
+    by_look = {}
+    for lid, pid in tags:
+        if str(pid) in by_id:
+            by_look.setdefault(lid, []).append(by_id[str(pid)])
+    for item, lid in items:
+        item["products"] = by_look.get(lid, [])
+
+
 def stories_payload(user, locale: str = "en", *, show_social: bool = True, order: str = "social_first") -> list[dict]:
     """Unseen first. Default order: unseen social → unseen editorial → seen social → seen editorial."""
     from social.services import _product_cards
@@ -314,6 +345,7 @@ def stories_payload(user, locale: str = "en", *, show_social: bool = True, order
     products = _product_cards(social_items, user, locale) if social_items else {}
     out = [story_out(st, seen=st.id in seen, products=products) for st in stories]
     out = [o for o in out if o["items"] or o["source"] == "editorial"]
+    _attach_look_products(out, user, locale)
     social_rank = 0 if order == "social_first" else 1
     out.sort(key=lambda x: (x["seen"], (social_rank if x["source"] != "editorial" else 1 - social_rank)))
     return out

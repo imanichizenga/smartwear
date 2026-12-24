@@ -34,3 +34,22 @@ def test_story_admin_out_includes_brand_id(admin_user):
     Story.objects.create(title="Glow", cover=ready_image(), brand=brand)
     items = admin_client(admin_user).get("/v1/admin/stories").json()["items"]
     assert items[0]["brandId"] == str(brand.id)
+
+
+def test_story_look_includes_only_published_shopping_choices(admin_user):
+    from catalog.services.products import upsert_product
+    from catalog.tests.test_products import dress_payload, ready_image, store
+    from marketing.models import Look, LookProductTag, StoryItem
+    from marketing.services import stories_payload
+
+    store()
+    product = upsert_product(dress_payload(), admin=admin_user)
+    media = ready_image()
+    story = Story.objects.create(title="Shop", cover=media)
+    look = Look.objects.create(media=media, published=True)
+    LookProductTag.objects.create(look=look, product=product, x=0.5, y=0.5)
+    StoryItem.objects.create(story=story, media=media, link={"type": "look", "id": str(look.id)})
+    assert [p["slug"] for p in stories_payload(None)[0]["items"][0]["products"]] == [product.slug]
+    product.status = "DRAFT"
+    product.save()
+    assert stories_payload(None)[0]["items"][0]["products"] == []
