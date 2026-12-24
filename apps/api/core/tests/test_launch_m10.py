@@ -64,19 +64,16 @@ def test_clean_demo_data_removes_demo_people_and_their_orders_once(world, admin_
 
 
 # ------------------------------------------------------------------ service area + waitlist
-def test_outside_the_launch_zones_checkout_offers_the_waitlist(world):  # noqa: F811
+def test_legacy_launch_zones_do_not_restrict_delivery(world):  # noqa: F811
     settings_service.update("launch", {"serviceAreaZoneIds": ["00000000-0000-0000-0000-000000000000"]})
     c = user_client(world["customer"])
     c.post("/v1/cart/items", {"variantId": str(world["variant"].id), "qty": 1}, format="json")
     q = c.post("/v1/checkout/quote", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "deliveryOptionId": "standard"}, format="json").json()
-    assert any(x["reason"] == "outside_service_area" for x in q["problems"])
-    assert q["store"] is None and q["route"] is None  # no "Delivering from…" card
-    deliveries = [o for o in q["options"] if o["kind"] != "pickup"]
-    assert deliveries and all(not o["available"] and o["reason"] == "outside_service_area" for o in deliveries)
-    assert q["selectedOptionId"] in (None, *[o["id"] for o in q["options"] if o["kind"] == "pickup"])
+    assert q["store"] and q["route"] and q["canPlace"]
+    assert q["selectedOptionId"] == "standard"
     r = c.post("/v1/orders", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "deliveryOptionId": "standard", "paymentMethod": "CASH_ON_DELIVERY"}, format="json")
-    assert r.status_code in (400, 409)
-    assert not Order.objects.exists()
+    assert r.status_code == 201, r.json()
+    assert Order.objects.exists()
     # "Tell me when you deliver here": signed in, the account's phone is used.
     assert c.post("/v1/launch/notify", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "area": "Mikocheni"}, format="json").status_code == 200
     assert c.post("/v1/launch/notify", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "area": "Mikocheni"}, format="json").status_code == 200

@@ -3,7 +3,7 @@
 // and the order carries a location-quality report.
 // Milestone 2 — map-mode checkout: the location is detected (coarse → refined to ≤ 30 m or 8 s), auto-confirmed when
 // accurate (still editable), otherwise the confirm-pin sheet opens with an accuracy ring; a nearby saved place is
-// offered first; the nearest store is named with distance and ETA; out of range offers pickup.
+// offered first; the nearest store is named with distance and ETA; legacy quotes avoid area warnings.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -211,14 +211,10 @@ void main() {
     await _close(t);
   });
 
-  testWidgets('out of range: says which store and offers pickup', (t) async {
-    final api = await _open(t, outOfRange: true);
-    expect(find.textContaining("You're outside our delivery area. The nearest store, Room Of Jeans · Mbezi Beach, delivers within 15 km."), findsOneWidget);
-    final pickup = find.text('Pick up instead');
-    expect(pickup, findsOneWidget);
-    await t.tap(pickup);
-    await _settle(t);
-    expect(api.quotes.last['deliveryOptionId'], 'pickup');
+  testWidgets('legacy quotes do not tell shoppers to change address', (t) async {
+    await _open(t, outOfRange: true);
+    expect(find.textContaining('We couldn’t confirm delivery'), findsOneWidget);
+    expect(find.textContaining('outside our delivery area'), findsNothing);
     await _close(t);
   });
 
@@ -302,15 +298,11 @@ void main() {
   });
 
   // M10 §6 — soft launch.
-  testWidgets('outside the launch zones: pickup, change address, or leave your number', (t) async {
+  testWidgets('legacy launch restrictions do not advertise a waitlist', (t) async {
     final api = await _open(t, outsideArea: true);
-    expect(find.textContaining("We're not in your area yet."), findsOneWidget);
-    expect(find.text('Pick up instead'), findsOneWidget);
-    await t.ensureVisible(find.byKey(const ValueKey('notify-me')));
-    await t.tap(find.byKey(const ValueKey('notify-me')));
-    await _settle(t);
-    expect(api.notifies.single['lat'], isNotNull);
-    expect(find.textContaining("we'll text you when we deliver"), findsWidgets);
+    expect(find.textContaining('We couldn’t confirm delivery'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notify-me')), findsNothing);
+    expect(api.notifies, isEmpty);
     await _close(t);
   });
 

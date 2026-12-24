@@ -41,7 +41,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByText('Waiting for delivery').first()).toBeVisible();
     await expect(panel.getByText('Bagamoyo')).toBeVisible();
-    await expect(page.locator('[data-service-area] [role="checkbox"]').first()).toBeVisible();
+    await expect(panel.getByText(/We deliver everywhere/)).toBeVisible();
     await expect(panel.locator('[data-demo-summary]')).toContainText('orders');
     await page.getByRole('button', { name: 'Clean demo data' }).click();
     const dialog = page.getByRole('dialog');

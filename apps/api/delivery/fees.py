@@ -33,10 +33,6 @@ def compute_fee(settings, *, distance_m: int, zone: dict | None, option, subtota
 
     if option.kind == "pickup":
         return empty(True)
-    if zone and not zone["serviceable"]:
-        return empty(False, "zone_not_serviceable")
-    if not zone and distance_m > settings.maxDistanceMeters:
-        return empty(False, "out_of_range")
     billable = max(0, distance_m - settings.includedMeters)
     distance_fee = _round(billable / 1000 * settings.perKm)
     formula = max(settings.minimumFee, settings.baseFee + distance_fee)

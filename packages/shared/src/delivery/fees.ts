@@ -125,8 +125,6 @@ export function computeDeliveryFee(input: {
   });
 
   if (option.kind === 'pickup') return { ...empty(true), fee: 0 };
-  if (zone && !zone.serviceable) return empty(false, 'zone_not_serviceable');
-  if (!zone && distanceMeters > settings.maxDistanceMeters) return empty(false, 'out_of_range');
 
   const billableMeters = Math.max(0, distanceMeters - settings.includedMeters);
   const baseFee = settings.baseFee;

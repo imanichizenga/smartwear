@@ -230,7 +230,7 @@ function StoreDialog({ draft, setDraft, onSave }: { draft: Draft; setDraft: Disp
             <Field label="Area" optional>{(id) => <Input id={id} value={draft.area ?? ''} onChange={(e) => set({ area: e.target.value })} placeholder="Masaki" />}</Field>
             <Field label="Phone" optional>{(id) => <Input id={id} value={draft.phone ?? ''} onChange={(e) => set({ phone: e.target.value })} placeholder="+255 7…" />}</Field>
           </div>
-          <Field label="Delivers within" help="kilometres from the store">{(id) => <Input id={id} inputMode="decimal" value={String((draft.serviceableRadiusMeters ?? 15000) / 1000)} onChange={(e) => set({ serviceableRadiusMeters: Math.round((parseFloat(e.target.value) || 0) * 1000) })} />}</Field>
+          <Field label="Marketing radius" help="kilometres from the store for nearby promotions">{(id) => <Input id={id} inputMode="decimal" value={String((draft.serviceableRadiusMeters ?? 15000) / 1000)} onChange={(e) => set({ serviceableRadiusMeters: Math.round((parseFloat(e.target.value) || 0) * 1000) })} />}</Field>
           <div className="flex flex-col gap-3 rounded-md border border-hairline p-3 text-[13px]">
             {([['fulfilsDelivery', 'Delivers to customers'], ['allowsPickup', 'Customers can collect here'], ['isActive', 'Active']] as const).map(([k, l]) => (
               <label key={k} className="flex items-center justify-between gap-3 font-semibold">{l}<Switch checked={!!draft[k]} onCheckedChange={(v) => set({ [k]: v })} label={l} /></label>

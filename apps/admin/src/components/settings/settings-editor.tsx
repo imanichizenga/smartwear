@@ -121,7 +121,7 @@ export function SettingsEditor({ group, initial, integration, currency }: { grou
           {(group === 'meta' || group === 'social.instagram' || group === 'social.whatsapp') && <MetaPanel group={group} value={saved.value} dirty={dirty} />}
           {group === 'maps.google' && <MapsPanel value={saved.value} />}
           {group === 'push' && <PushPanel value={saved.value} />}
-          {group === 'launch' && <LaunchPanel value={value as Obj} onChange={setValue} />}
+          {group === 'launch' && <LaunchPanel />}
           {group === 'legal' ? (
             <LegalPanel value={value as Obj} onChange={setValue} />
           ) : (

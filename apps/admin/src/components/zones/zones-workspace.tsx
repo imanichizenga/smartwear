@@ -70,7 +70,7 @@ export function ZonesWorkspace() {
   const items = data?.items ?? [];
 
   const storeMarkers: MapMarker[] = (stores?.items ?? []).filter((s) => s.isActive).map((s) => ({ id: `s-${s.id}`, kind: 'store', position: s.location, label: s.name }));
-  const zones: MapZone[] = items.filter((z) => z.isActive).map((z) => ({ id: z.id, name: z.name, polygon: z.polygon, color: sel === z.id ? '#0B0B0C' : z.serviceable ? z.color : '#A86F5C' }));
+  const zones: MapZone[] = items.filter((z) => z.isActive).map((z) => ({ id: z.id, name: z.name, polygon: z.polygon, color: sel === z.id ? '#0B0B0C' : z.color }));
 
   const save = async () => {
     if (!draft) return;
@@ -98,7 +98,7 @@ export function ZonesWorkspace() {
       <PageHeader
         eyebrow="Delivery"
         title="Delivery zones"
-        description="Neighbourhood outlines on the map. A zone can fix the delivery fee, add a surcharge, or mark an area as not serviced; anywhere else is priced by distance from the nearest store. Zones also name dropped pins when Google Maps isn't configured."
+        description="Set a flat fee or surcharge for a neighbourhood. Outside these zones, delivery is priced by distance."
         actions={canManage && <Button icon={<Plus strokeWidth={1.5} />} onClick={() => setDraft(fresh())}>Draw a zone</Button>}
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -107,7 +107,7 @@ export function ZonesWorkspace() {
         </Card>
         <Card className="max-h-[560px] overflow-y-auto">
           {items.length === 0 ? (
-            <EmptyState icon={<Hexagon />} title="No zones yet" body="Every delivery is priced by distance. Draw a zone to fix fees for a neighbourhood or block an area." />
+            <EmptyState icon={<Hexagon />} title="No zones yet" body="Every delivery is priced by distance. Draw a zone to fix fees for a neighbourhood." />
           ) : (
             <ul className="divide-y divide-hairline">
               {items.map((z) => (
@@ -119,7 +119,6 @@ export function ZonesWorkspace() {
                         <span className="flex items-center gap-2 text-sm font-semibold">
                           {z.name}
                           {!z.isActive && <Chip>Off</Chip>}
-                          {!z.serviceable && <Chip tone="danger">No delivery</Chip>}
                         </span>
                         <span className="mt-1 flex flex-wrap gap-1.5">
                           {z.flatFee != null ? <Chip tone="ink">Flat {fmtMoney(z.flatFee)}</Chip> : <Chip>Distance fee</Chip>}
@@ -228,7 +227,6 @@ function ZoneDialog({ draft, setDraft, others, storeMarkers, onSave }: { draft: 
             </div>
           </div>
           <div className="flex flex-col gap-3 rounded-md border border-hairline p-3 text-[13px]">
-            <label className="flex items-center justify-between gap-3 font-semibold">We deliver here<Switch checked={draft.serviceable} onCheckedChange={(v) => setDraft({ ...draft, serviceable: v })} label="We deliver here" /></label>
             <label className="flex items-center justify-between gap-3 font-semibold">Active<Switch checked={draft.isActive} onCheckedChange={(v) => setDraft({ ...draft, isActive: v })} label="Active" /></label>
           </div>
         </div>

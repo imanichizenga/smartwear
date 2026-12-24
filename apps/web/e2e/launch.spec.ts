@@ -4,8 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 /**
- * M10 §6 — soft launch on the web shop: outside the launch zones checkout offers pickup or "tell me when you
- * deliver here"; maintenance shows a calm page (with the Swahili message in Swahili) while tracking stays open;
+ * Legacy area restrictions, maintenance messages and anonymous analytics.
  * a 503 `maintenance` from any request brings the page up at once; funnel events carry nothing personal.
  */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -72,14 +71,12 @@ async function stub(page: Page, o: Opts = {}) {
   return seen;
 }
 
-test('outside the launch zones: pickup, or leave your number', async ({ page }) => {
+test('legacy quotes do not advertise a waitlist', async ({ page }) => {
   const seen = await stub(page, { outsideArea: true });
   await page.goto('/checkout?nosplash=1');
-  await expect(page.getByText("We're not in your area yet.", { exact: false })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Pick up instead' })).toBeVisible();
-  await page.getByRole('button', { name: 'Tell me when you deliver here' }).click();
-  await expect(page.locator('[data-notify-done]')).toBeVisible();
-  expect(seen.notify[0]).toMatchObject({ lat: -6.7712, lng: 39.2399, locale: 'en' });
+  await expect(page.getByText('We couldn’t confirm delivery. Please try again.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Tell me when you deliver here' })).toHaveCount(0);
+  expect(seen.notify).toHaveLength(0);
   // The checkout_opened count carries no token and nothing about the shopper.
   await expect.poll(() => seen.events.map((e) => e.body.events)).toContainEqual([{ name: 'checkout_opened', platform: 'web' }]);
   expect(seen.events.every((e) => !e.auth)).toBe(true);

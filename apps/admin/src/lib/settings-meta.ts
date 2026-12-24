@@ -327,7 +327,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
     section: 'Delivery',
     description: 'How the delivery fee is calculated from the distance to the nearest store that has the items. Zone overrides are drawn on the map under Delivery zones.',
     layout: [
-      { title: 'Formula', fields: ['baseFee', 'perKm', 'includedMeters', 'minimumFee', 'roundTo', 'freeDeliveryThreshold', 'maxDistanceMeters'] },
+      { title: 'Formula', fields: ['baseFee', 'perKm', 'includedMeters', 'minimumFee', 'roundTo', 'freeDeliveryThreshold'] },
       { title: 'Delivery options', description: 'Shown as cards at checkout.', fields: ['options'] },
       { title: 'Peak hours', fields: ['peakWindows'] },
       { title: 'Rider earnings', fields: ['riderEarning'] },
@@ -339,7 +339,7 @@ export const SETTINGS_META: Record<string, GroupMeta> = {
       minimumFee: { label: 'Minimum fee', money: true },
       roundTo: { label: 'Round to nearest', money: true },
       freeDeliveryThreshold: { label: 'Free delivery over', money: true, help: 'Leave empty to always charge.' },
-      maxDistanceMeters: { label: 'Furthest delivery', suffix: 'metres' },
+      maxDistanceMeters: { hidden: true },
       currency: { hidden: true },
       feeMultiplier: { label: 'Fee multiplier', suffix: '×' },
       surcharge: { label: 'Surcharge', money: true },

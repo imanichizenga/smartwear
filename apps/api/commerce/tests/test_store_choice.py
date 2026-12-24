@@ -1,4 +1,4 @@
-"""Milestone 2: the nearest delivering store is chosen and named (in range, out of range, partial stock), the
+"""Milestone 2: the nearest delivering store is chosen and named, the
 address is auto-confirmed only from a good GPS fix, and stores can be registered on site from the admin."""
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ from django.contrib.gis.geos import Point
 from catalog.models import ProductVariant
 from catalog.services.products import upsert_product
 from catalog.tests.test_products import dress_payload, ready_image, store
+from commerce.models import Order
 from commerce.services.checkout import location_confirmation
 from conftest import admin_client, user_client
 from core import settings_service
 from inventory.models import InventoryLevel, Store
-from inventory.services import set_stock, store_choice
+from inventory.services import commit_sale, release_for_order, reserve_for_order, set_stock, store_choice
 
 pytestmark = pytest.mark.django_db
 
@@ -43,22 +44,13 @@ def test_full_stock_in_range_picks_the_nearest_store_that_has_everything(two_sto
     assert c["store"] == w["masaki"] and 4000 < c["distanceMeters"] < 5500
 
 
-def test_radius_excludes_a_store_that_does_not_cover_the_customer(two_stores):
+def test_one_delivery_store_serves_distant_addresses(two_stores):
     w = two_stores
     Store.objects.filter(pk=w["masaki"].pk).update(serviceable_radius_m=2000)
-    c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
-    assert c["store"] is None and c["reason"] == "out_of_stock"  # Mlimani is in range but has none
-    c = store_choice(*BAGAMOYO, [(w["zuri"], 1)])
-    assert c["reason"] == "out_of_range" and c["nearest"] in (w["masaki"], w["mlimani"])
-
-
-def test_partial_stock_chooses_the_store_with_most_lines_and_names_what_is_missing(two_stores):
-    w = two_stores
-    set_stock(w["mlimani"], w["kit"], 2)
-    set_stock(w["masaki"], w["kit"], 0)
-    c = store_choice(*MIKOCHENI, [(w["zuri"], 1), (w["kit"], 1)])
-    # Neither store has both; each has one line → the nearer one (Mlimani) is chosen, missing the dress.
-    assert c["coverage"] == "partial" and c["store"] == w["mlimani"] and c["missing"] == [str(w["zuri"].id)]
+    Store.objects.filter(pk=w["mlimani"].pk).update(fulfils_delivery=False)
+    for point in (MIKOCHENI, BAGAMOYO):
+        assert store_choice(*point, [(w["zuri"], 1)])["store"] == w["masaki"]
+    assert store_choice(*BAGAMOYO, [(w["zuri"], 99)])["reason"] == "out_of_stock"
 
 
 def _quote(client, at):
@@ -80,35 +72,57 @@ def test_same_cart_follows_the_delivery_point(two_stores):
     set_stock(w["mlimani"], w["zuri"], 1)
     c = user_client(w["customer"])
     c.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 1}, format="json")
-    for store in (w["mlimani"], w["masaki"], w["mlimani"]):
-        q = _quote(c, (store.location.y + 0.0002, store.location.x))
+    for branch in (w["mlimani"], w["masaki"], w["mlimani"]):
+        q = _quote(c, (branch.location.y + 0.0002, branch.location.x))
         assert q["canPlace"], q["problems"]
-        assert q["store"]["name"] == store.name
+        assert q["store"]["name"] == branch.name
 
 
-def test_quote_out_of_range_explains_and_offers_pickup_without_blocking_it(two_stores):
+def test_long_distance_delivery_with_pickup_still_optional(two_stores):
     c = user_client(two_stores["customer"])
     c.post("/v1/cart/items", {"variantId": str(two_stores["zuri"].id), "qty": 1}, format="json")
     q = _quote(c, BAGAMOYO)
-    p = next(x for x in q["problems"] if x["reason"] == "out_of_range")
-    assert "outside our delivery area" in p["message"] and p["nearestStore"]["name"].startswith("Room Of Jeans") and p["pickupAvailable"]
-    assert all(not o["available"] for o in q["options"] if o["kind"] != "pickup")
-    assert q["selectedOptionId"] and next(o for o in q["options"] if o["id"] == q["selectedOptionId"])["kind"] == "pickup"
-    assert p["blocking"] is False and q["canPlace"]  # pickup is still possible
+    assert q["canPlace"] and not q["problems"]
+    assert q["selectedOptionId"] in ("express", "standard")
+    assert all(o["available"] for o in q["options"])
+    assert q["store"]["distanceMeters"] > 35000
 
 
-def test_quote_partial_stock_blocks_delivery_and_says_which_item(two_stores):
+@pytest.mark.parametrize("sold", [False, True])
+def test_delivery_combines_stock_and_settles_each_branch(two_stores, sold):
     w = two_stores
-    set_stock(w["masaki"], w["kit"], 0)
     set_stock(w["mlimani"], w["kit"], 2)
+    set_stock(w["mlimani"], w["zuri"], 1)
     c = user_client(w["customer"])
-    c.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 1}, format="json")
-    c.post("/v1/cart/items", {"variantId": str(w["kit"].id), "qty": 1}, format="json")
-    settings_service.update("delivery.pricing", {"options": [o for o in settings_service.get("delivery.pricing").model_dump()["options"] if o["kind"] != "pickup"]})
+    for key, qty in (("zuri", 2), ("kit", 1)):
+        c.post("/v1/cart/items", {"variantId": str(w[key].id), "qty": qty}, format="json")
     q = _quote(c, MIKOCHENI)
-    p = next(x for x in q["problems"] if x["reason"] == "partial_stock")
-    assert p["missingTitles"] == ["Zuri linen maxi dress"] and p["blocking"] and not q["canPlace"]
-    assert q["store"]["name"] == "Room Of Jeans · Mlimani City" and q["store"]["coverage"] == "partial"
+    assert q["canPlace"] and not q["problems"]
+    assert q["store"]["id"] == str(w["mlimani"].id)
+    assert not next(o for o in q["options"] if o["kind"] == "pickup")["available"]
+    r = c.post("/v1/orders", {"lat": MIKOCHENI[0], "lng": MIKOCHENI[1], "deliveryOptionId": "standard"}, format="json")
+    assert r.status_code == 201, r.json()
+    order = Order.objects.get(id=r.json()["id"])
+    levels = list(InventoryLevel.objects.filter(reserved__gt=0))
+    assert {(level.store_id, level.variant_id, level.reserved) for level in levels} == {
+        (w["mlimani"].id, w["kit"].id, 1), (w["mlimani"].id, w["zuri"].id, 1), (w["masaki"].id, w["zuri"].id, 1),
+    }
+    (commit_sale if sold else release_for_order)(order)
+    for level in levels:
+        before = level.on_hand
+        level.refresh_from_db()
+        assert level.reserved == 0 and level.on_hand == before - int(sold)
+
+
+def test_shortage_rolls_back_other_reservations(two_stores):
+    from core.exceptions import ApiError
+
+    w = two_stores
+    order = Order.objects.create(store=w["masaki"], number="stock-race", user=w["customer"], total=100,
+                                 subtotal=100, payment_method="CASH_ON_DELIVERY", fulfilment="delivery")
+    with pytest.raises(ApiError, match="sold out"):
+        reserve_for_order(order, [(w["zuri"], 1), (w["kit"], 1)])
+    assert not InventoryLevel.objects.filter(reserved__gt=0).exists()
 
 
 # ------------------------------------------------------------------ auto-confirm thresholds
@@ -215,8 +229,6 @@ def test_reserved_store_is_blocked(admin_user, two_stores):
 
 
 def test_completed_orders_retain_store_history(admin_user, two_stores):
-    from commerce.models import Order
-
     client = admin_client(admin_user)
     shop = two_stores["masaki"]
     order = Order.objects.create(store=shop, number="shop-history", user=two_stores["customer"], total=100, subtotal=100, payment_method="CASH_ON_DELIVERY")

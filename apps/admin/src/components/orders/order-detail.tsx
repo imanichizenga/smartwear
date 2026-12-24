@@ -126,6 +126,14 @@ export function OrderDetail({ initial }: { initial: Order }) {
           )}
           <Card>
             <CardHeader title={`Items · ${o.items.reduce((a, i) => a + i.qty, 0)}`} />
+            {o.events.map((event) => event.type === "placed" && Array.isArray(event.data?.sourcing) && event.data.sourcing.length > 0 ? (
+              <div key={event.at} className="px-5 pb-3 text-sm">
+                <strong>Stock from other branches</strong>
+                {event.data.sourcing.map(({ storeCode, sku, qty }) => (
+                  <div key={storeCode + ":" + sku}>{storeCode} · {qty} × {sku}</div>
+                ))}
+              </div>
+            ) : null)}
             <ul className="divide-y divide-hairline">
               {o.items.map((i) => (
                 <li key={i.id} className="flex gap-4 px-5 py-4">

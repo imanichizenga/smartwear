@@ -115,10 +115,10 @@ The API already sends `mutable-content: 1` and `fcm_options.image` on every push
   *Register this location*. The panel watches GPS and turns green at ±25 m or better; *Use this location* stores the
   point, its accuracy, when and who registered it, and pre-fills address/area by reverse geocoding. The gold pin can still
   be dragged; moving it by hand more than 1 m drops the "registered on site" badge.
-- **Delivers within** (`serviceableRadiusMeters`, 0.2–100 km) is each store's delivery radius, drawn as a gold ring on the
-  stores map. Checkout delivers from the nearest store that has *every* item **and** covers the customer; pickup ignores the
-  radius. Outside every radius the quote reports `out_of_range` (with the nearest store); when the covering store lacks some
-  items it reports `partial_stock`. Both offer pickup and stop blocking once pickup is chosen.
+- **Marketing radius** (`serviceableRadiusMeters`) controls nearby promotions. Delivery is available at any distance.
+  Checkout picks the nearest active delivery branch with the full order. When stock is split, the nearest contributing
+  branch dispatches the order. Check **Stock from other branches** on the order and gather those units before handoff.
+  Reservations and sales are recorded at the source branches. Pickup requires the full order at one branch.
 
 ## Checkout location (Settings → Checkout → Detecting the location)
 

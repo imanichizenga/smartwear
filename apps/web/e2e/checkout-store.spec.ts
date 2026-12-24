@@ -4,8 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 /**
- * Milestone 2 — checkout names the store it delivers from (distance + ETA), and when the shopper is outside every
- * store's delivery radius it says which store is nearest and offers pickup. The signed-in calls and the quote are
+ * Checkout names the dispatch store and handles legacy delivery restrictions. Signed-in calls and quotes are
  * served from the app's fixtures; everything else reads the live API.
  */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -84,14 +83,11 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('out of range: names the nearest store and offers pickup', async ({ page }) => {
-  const { quotes } = await stub(page, { outOfRange: true });
+test('legacy quotes do not ask shoppers to change address', async ({ page }) => {
+  await stub(page, { outOfRange: true });
   await page.goto('/checkout?nosplash=1');
-  await expect(page.getByText("You're outside our delivery area. The nearest store, Room Of Jeans · Mbezi Beach, delivers within 15 km.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('We couldn’t confirm delivery. Please try again.')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('store-card')).toHaveCount(0);
-  await page.screenshot({ path: `${shots}/checkout-out-of-range-390-light.png` });
-  await page.getByRole('button', { name: 'Pick up instead' }).click();
-  await expect.poll(() => quotes.at(-1)?.deliveryOptionId).toBe('pickup');
   await expect(page.getByRole('button', { name: 'Pick up instead' })).toHaveCount(0);
 });
 

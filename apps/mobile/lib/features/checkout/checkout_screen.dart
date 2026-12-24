@@ -159,7 +159,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (approximate) _PreciseAsk(onPin: () => _promptPin(ref.read(deliveryPointProvider))),
       if (nearSaved != null) _NearSaved(place: nearSaved),
       if (q.obj('store') != null && q.obj('store')!.strN('coverage') == 'full' && _selectedKind(q) != 'pickup') _StoreCard(store: q.obj('store')!),
-      for (final p in q.list('problems')) _Problem(p: p, q: q, currency: q.obj('cart')?.str('currency', 'TZS') ?? 'TZS'),
+      for (final p in q.list('problems')) _Problem(p: p, currency: q.obj('cart')?.str('currency', 'TZS') ?? 'TZS'),
       _Section(s('checkout.deliveryOption')),
       _OptionCards(q: q),
       const SizedBox(height: SwSpace.s6),
@@ -694,8 +694,8 @@ class _DeliverToCard extends ConsumerWidget {
 }
 
 class _Problem extends ConsumerWidget {
-  const _Problem({required this.p, required this.q, this.currency = 'TZS'});
-  final Json p, q;
+  const _Problem({required this.p, this.currency = 'TZS'});
+  final Json p;
   final String currency;
 
   /// Known reasons get a clear, translated sentence; anything else shows the server's message.
@@ -703,29 +703,16 @@ class _Problem extends ConsumerWidget {
     final s = context.s;
     return switch (p.str('reason')) {
       'min_order' => s('checkout.problem.minOrder', {'amount': formatMoney(p.integer('minOrderAmount'), currency)}),
-      'no_delivery_option' => s('checkout.problem.notServed'),
-      'outside_service_area' => s('checkout.problem.outsideArea'),
+      'no_delivery_option' || 'outside_service_area' || 'out_of_range' || 'partial_stock' => s('checkout.problem.unavailable'),
       'busy' => s('checkout.problem.busy'),
-      'out_of_range' => s('checkout.problem.outOfRange', {'store': p.obj('nearestStore')?.str('name') ?? '', 'km': _km(p.obj('nearestStore')?.integer('radiusMeters') ?? 0)}),
-      'partial_stock' => s('checkout.problem.partialStock', {'store': p.obj('store')?.str('name') ?? '', 'items': p.list('missingTitles').map((e) => '$e').join(', ')}),
       _ => p.str('message', s('common.error.body')),
     };
   }
 
-  static String _km(int m) => (m / 1000).toStringAsFixed(m % 1000 == 0 ? 0 : 1);
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.sw;
-    final s = ref.s;
-    final reason = p.str('reason');
-    final delivery = reason == 'out_of_range' || reason == 'partial_stock' || reason == 'outside_service_area';
-    // Not blocking = the shopper already moved to pickup; the note stays, quietly.
     final blocking = p['blocking'] != false;
-    String? pickupId;
-    for (final o in q.list('options')) {
-      if (o.str('kind') == 'pickup' && o.flag('available')) pickupId = o.str('id');
-    }
     return Container(
       margin: const EdgeInsets.only(bottom: SwSpace.s4),
       padding: const EdgeInsets.all(SwSpace.s4),
@@ -739,52 +726,8 @@ class _Problem extends ConsumerWidget {
             Expanded(child: Text(_text(context), style: context.type.bodyS)),
           ],
         ),
-        if (delivery && blocking) ...[
-          const SizedBox(height: SwSpace.s3),
-          Wrap(spacing: SwSpace.s2, runSpacing: SwSpace.s2, children: [
-            if (pickupId != null) SwButton(label: s('checkout.choosePickup'), icon: Ic.store, variant: SwButtonVariant.secondary, onPressed: () => ref.read(checkoutChoiceProvider.notifier).option(pickupId!)),
-            if (reason == 'out_of_range' || reason == 'outside_service_area') SwButton(label: s('checkout.changeAddress'), variant: SwButtonVariant.ghost, onPressed: () => showPlacePicker(context)),
-            if (reason == 'outside_service_area' && q.obj('deliverTo') != null) _NotifyMe(to: q.obj('deliverTo')!),
-          ]),
-        ],
-        // Pickup already chosen: the waitlist offer stays.
-        if (reason == 'outside_service_area' && !blocking && q.obj('deliverTo') != null) ...[const SizedBox(height: SwSpace.s2), _NotifyMe(to: q.obj('deliverTo')!)],
       ]),
     );
-  }
-}
-
-/// M10 §6 — outside the soft-launch zones: one tap leaves the account's number on the area waitlist.
-class _NotifyMe extends ConsumerStatefulWidget {
-  const _NotifyMe({required this.to});
-  final Json to;
-  @override
-  ConsumerState<_NotifyMe> createState() => _NotifyMeState();
-}
-
-class _NotifyMeState extends ConsumerState<_NotifyMe> {
-  bool _done = false;
-
-  Future<void> _send() async {
-    try {
-      await ref.read(apiProvider).post<Json>('/launch/notify', {'lat': widget.to['lat'], 'lng': widget.to['lng'], 'locale': ref.read(localeProvider)});
-      if (!mounted) return;
-      setState(() => _done = true);
-    } on ApiException catch (e) {
-      if (mounted) showSwToast(context, e.message, error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = ref.s;
-    if (_done) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: SwSpace.s2),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Ic.circleCheck, size: 16, color: context.sw.success), const SizedBox(width: SwSpace.s2), Flexible(child: Text(s('checkout.notify.done'), style: context.type.caption))]),
-      );
-    }
-    return SwButton(key: const ValueKey('notify-me'), label: s('checkout.notify.cta'), icon: Ic.bell, variant: SwButtonVariant.ghost, onPressed: _send);
   }
 }
 

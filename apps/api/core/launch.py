@@ -98,11 +98,6 @@ def clean_demo_data(admin=None) -> dict[str, Any]:
 ACTIVE_ORDER_STATUSES = ("CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "ASSIGNED", "PICKED_UP", "ON_THE_WAY", "ARRIVED")
 
 
-def outside_service_area(zone: dict | None) -> bool:
-    ids = settings_service.get("launch").serviceAreaZoneIds
-    return bool(ids) and (zone is None or str(zone.get("id")) not in {str(i) for i in ids})
-
-
 def busy() -> bool:
     cap = settings_service.get("launch").maxActiveOrders
     if not cap:

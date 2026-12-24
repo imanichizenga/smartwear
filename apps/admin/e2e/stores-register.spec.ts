@@ -79,7 +79,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect.poll(() => pin.getAttribute('data-lng')).not.toBe(before);
 
     await page.getByLabel('Store name').fill(name);
-    await page.getByLabel('Delivers within').fill('8');
+    await page.getByLabel('Marketing radius').fill('8');
     await page.screenshot({ path: join(SHOTS, `stores-register-form-1440-${theme}.png`) });
     await page.getByRole('button', { name: 'Save location' }).click();
     await expect(page.getByText(`${name} saved`)).toBeVisible();

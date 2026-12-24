@@ -6,7 +6,7 @@ import logging
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Sum
 from django.utils import timezone
 
 from core.audit import audit
@@ -64,46 +64,71 @@ def adjust(store: Store, variant, delta: int, *, reason: str, note: str = "", ad
     return lvl
 
 
-def reserve_for_order(order, lines: list[tuple]) -> None:
-    """lines: [(variant, qty)]. Locks rows and fails atomically if any line is short."""
-    short = []
-    for variant, qty in sorted(lines, key=lambda x: str(x[0].id)):  # stable lock order avoids deadlocks
-        lvl = _level(order.store, variant)
-        if lvl.on_hand - lvl.reserved < qty:
-            short.append({"variantId": str(variant.id), "sku": variant.sku, "available": max(0, lvl.on_hand - lvl.reserved), "requested": qty})
-            continue
-        lvl.reserved += qty
-        lvl.save(update_fields=["reserved", "updated_at"])
-        StockMovement.objects.create(store=order.store, variant=variant, delta_reserved=qty, reason="reserve", order=order)
-    if short:
-        raise ApiError.conflict("out_of_stock", "Some items just sold out", details={"lines": short})
+@transaction.atomic
+def reserve_for_order(order, lines: list[tuple]) -> list[dict]:
+    """Reserve locally first, then source any delivery shortfall from nearby branches."""
+    stores = [order.store]
+    if order.fulfilment == "delivery":
+        point = order.destination
+        others = _candidates(point.y if point else None, point.x if point else None, pickup=False)
+        stores.extend(s for s in others if s.pk != order.store_id)
+    # Lock in the same order regardless of which branch dispatches the order.
+    locked = (
+        InventoryLevel.objects.select_for_update()
+        .filter(store__in=stores, variant__in=[v for v, _ in lines])
+        .order_by("variant_id", "store_id")
+    )
+    levels = {(level.store_id, level.variant_id): level for level in locked}
+    sourcing = []
+    for variant, qty in lines:
+        remaining = qty
+        for store in stores:
+            lvl = levels.get((store.id, variant.id))
+            if not lvl or lvl.on_hand <= lvl.reserved:
+                continue
+            take = min(remaining, lvl.on_hand - lvl.reserved)
+            lvl.reserved += take
+            lvl.save(update_fields=["reserved", "updated_at"])
+            StockMovement.objects.create(store=store, variant=variant, delta_reserved=take, reason="reserve", order=order)
+            if store.id != order.store_id:
+                sourcing.append({"storeCode": store.code, "sku": variant.sku, "qty": take})
+            remaining -= take
+            if not remaining:
+                break
+        if remaining:
+            short = {"variantId": str(variant.id), "sku": variant.sku, "available": qty - remaining, "requested": qty}
+            raise ApiError.conflict("out_of_stock", "Some items just sold out", details={"lines": [short]})
+    return sourcing
+
+
+@transaction.atomic
+def _settle_reservations(order, *, sold: bool) -> None:
+    """Apply only this order's outstanding reservations at their original branches."""
+    balances = (
+        StockMovement.objects.filter(order=order)
+        .values("variant_id", "store_id")
+        .annotate(qty=Sum("delta_reserved"))
+        .filter(qty__gt=0)
+        .order_by("variant_id", "store_id")
+    )
+    for row in balances:
+        lvl = InventoryLevel.objects.select_for_update().get(store_id=row["store_id"], variant_id=row["variant_id"])
+        qty = row["qty"]
+        lvl.reserved -= qty
+        if sold:
+            lvl.on_hand -= qty
+        lvl.save(update_fields=["reserved", "on_hand", "updated_at"])
+        StockMovement.objects.create(store_id=lvl.store_id, variant_id=lvl.variant_id, delta_on_hand=-qty if sold else 0,
+                                     delta_reserved=-qty, reason="sale" if sold else "release", order=order)
+        _touch_product(lvl.variant)
 
 
 def release_for_order(order) -> None:
-    for item in order.items.select_related("variant"):
-        if item.variant is None:
-            continue
-        lvl = _level(order.store, item.variant)
-        give = min(item.qty, lvl.reserved)
-        if give:
-            lvl.reserved -= give
-            lvl.save(update_fields=["reserved", "updated_at"])
-            StockMovement.objects.create(store=order.store, variant=item.variant, delta_reserved=-give, reason="release", order=order)
-        _touch_product(item.variant)
+    _settle_reservations(order, sold=False)
 
 
 def commit_sale(order) -> None:
-    """At pickup: reserved units leave the shelf."""
-    for item in order.items.select_related("variant"):
-        if item.variant is None:
-            continue
-        lvl = _level(order.store, item.variant)
-        qty = min(item.qty, lvl.reserved)
-        lvl.reserved -= qty
-        lvl.on_hand -= qty
-        lvl.save(update_fields=["reserved", "on_hand", "updated_at"])
-        StockMovement.objects.create(store=order.store, variant=item.variant, delta_on_hand=-qty, delta_reserved=-qty, reason="sale", order=order)
-        _touch_product(item.variant)
+    _settle_reservations(order, sold=True)
 
 
 def _touch_product(variant) -> None:
@@ -123,10 +148,6 @@ def _candidates(lat: float | None, lng: float | None, *, pickup: bool) -> list[S
             s.dist = None
         return stores
     return list(qs.annotate(dist=Distance("location", Point(lng, lat, srid=4326))).order_by("dist", "sort_order", "name", "pk"))
-
-
-def _in_range(s: Store) -> bool:
-    return s.dist is None or s.dist.m <= (s.serviceable_radius_m or 0)
 
 
 def _availability(stores: list[Store], lines: list[tuple]) -> dict:
@@ -160,47 +181,28 @@ def by_travel_time(stores: list[Store], lat: float | None, lng: float | None) ->
 
 
 def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[tuple], *, pickup: bool = False) -> tuple[Store | None, float | None, list[Store]]:
-    """Closest active store (geodesic distance) that can fulfil every line. For delivery the customer must also be
-    inside the store's `serviceable_radius_m`; pickup ignores the radius (the customer travels).
-    Without a location (manual delivery details, no GPS) stores are taken in their admin sort order."""
+    """Pickup needs a single branch. Delivery can consolidate stock from several."""
     stores = _candidates(lat, lng, pickup=pickup)
-    eligible = stores if pickup else [s for s in stores if _in_range(s)]
-    if not lines:
-        return (eligible[0], eligible[0].dist.m if eligible[0].dist is not None else None, stores) if eligible else (None, None, stores)
-    avail = _availability(eligible, lines)
-    full = [s for s in eligible if all(avail.get((s.id, v.id), 0) >= q for v, q in lines)]
-    if not full:
-        return None, None, stores
-    s = full[0]
-    return s, (s.dist.m if s.dist is not None else None), stores
+    avail = _availability(stores, lines) if lines else {}
+    for store in stores:
+        if all(avail.get((store.id, v.id), 0) >= q for v, q in lines):
+            return store, store.dist.m if store.dist is not None else None, stores
+    if not pickup and stores and all(sum(avail.get((s.id, v.id), 0) for s in stores) >= q for v, q in lines):
+        # Dispatch from the nearest contributor when no single branch has the entire order.
+        for store in stores:
+            if any(avail.get((store.id, v.id), 0) > 0 for v, _ in lines):
+                return store, store.dist.m if store.dist is not None else None, stores
+    return None, None, stores
 
 
 def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
-    """Which store delivers, and why — for checkout's "Delivering from …" line and its problems.
-
-    * `full`: nearest in-range store with every line in stock. Road traffic affects ETA only.
-    * `partial`: most lines covered, breaking ties by distance. Report missing variant ids.
-    * `out_of_range`: the customer is outside every delivering store's radius (`nearest` names the closest one);
-    * `out_of_stock`: in range, but no store has any of the lines."""
-    stores = _candidates(lat, lng, pickup=False)
-    nearest = stores[0] if stores else None
-    base = {"store": None, "distanceMeters": None, "coverage": None, "missing": [], "reason": None, "nearest": nearest, "nearestMeters": nearest.dist.m if nearest is not None and nearest.dist is not None else None}
-    eligible = [s for s in stores if _in_range(s)]
-    if not eligible:
-        return base | {"reason": "out_of_range" if stores else "no_store"}
-    avail = _availability(eligible, lines) if lines else {}
-    covered = {s.id: sum(1 for v, q in lines if avail.get((s.id, v.id), 0) >= q) for s in eligible}
-    full = [s for s in eligible if covered[s.id] == len(lines)]
-    if full:
-        s = full[0]
-        return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full"}
-    best_n = max(covered.values(), default=0)
-    tied = [s for s in eligible if covered[s.id] == best_n] if best_n else []
-    best = tied[0] if tied else None
-    if best is None:
-        return base | {"reason": "out_of_stock"}
-    missing = [str(v.id) for v, q in lines if avail.get((best.id, v.id), 0) < q]
-    return base | {"store": best, "distanceMeters": best.dist.m if best.dist is not None else None, "coverage": "partial", "missing": missing}
+    store, distance, stores = nearest_store_with_stock(lat, lng, lines)
+    return {
+        "store": store,
+        "distanceMeters": distance,
+        "coverage": "full" if store else None,
+        "reason": None if store else ("out_of_stock" if stores else "no_store"),
+    }
 
 
 @transaction.atomic

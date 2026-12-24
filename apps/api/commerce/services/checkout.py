@@ -180,13 +180,8 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     pickup_store, _, _ = nearest_store_with_stock(lat, lng, lines, pickup=True)
     priced0 = cart_svc.price_for_user(user, promo_code=promo_code, locale=locale)
     zone = match_zone(lat, lng) if point else None
-    # M10 §6 soft launch: outside the launch zones there is no delivery (pickup still works).
     from core import launch
 
-    outside = bool(point) and launch.outside_service_area(zone)
-    if outside:
-        deliverable = False
-        choice = {**choice, "reason": "outside_service_area"}
     route = maps.get().route((store.location.y, store.location.x), (lat, lng)) if store and point and deliverable else None
     options = []
     for opt in sorted([o for o in pricing_cfg.options if o.enabled], key=lambda o: o.sortOrder):
@@ -198,7 +193,7 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
             options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "description": opt.description, "available": True, "fee": 0, "etaMinMinutes": mn, "etaMaxMinutes": mx, "store": {"id": str(pickup_store.id), "name": pickup_store.name, "address": pickup_store.address}})
             continue
         if not deliverable:
-            options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "available": False, "reason": choice["reason"] or ("partial_stock" if choice["coverage"] == "partial" else "out_of_stock")})
+            options.append({"id": opt.id, "name": opt.nameSw if locale == "sw" and opt.nameSw else opt.name, "kind": opt.kind, "available": False, "reason": choice["reason"]})
             continue
         sub = priced0["subtotal"] - priced0["discount"]
         if route is None:
@@ -214,27 +209,14 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
     totals = cart_svc.price_for_user(user, delivery_fee=fee, promo_code=promo_code, locale=locale)
     pm = payment_methods(user)
     problems = list(totals["problems"])
-    near = choice["nearest"]
-    if choice["reason"] == "out_of_range" and near is not None:
-        problems.append({"reason": "out_of_range", "message": f"You're outside our delivery area — the nearest store, {near.name}, delivers within {near.serviceable_radius_m / 1000:g} km.",
-                         "nearestStore": {"id": str(near.id), "name": near.name, "distanceMeters": int(choice["nearestMeters"] or 0), "radiusMeters": near.serviceable_radius_m}, "pickupAvailable": pickup_store is not None})
-    elif choice["coverage"] == "partial":
-        from catalog.models import ProductVariant
-
-        names = [f"{v.product.title}" for v in ProductVariant.objects.filter(id__in=choice["missing"]).select_related("product")]
-        problems.append({"reason": "partial_stock", "message": f"{store.name} doesn't have {', '.join(names)} right now. Remove {'it' if len(names) == 1 else 'them'} to get delivery, or choose pickup.",
-                         "store": {"id": str(store.id), "name": store.name}, "missingVariantIds": choice["missing"], "missingTitles": names, "pickupAvailable": pickup_store is not None})
-    if outside:
-        problems.append({"reason": "outside_service_area", "message": "We're not delivering to your area yet. Leave your number and we'll tell you when we do.", "pickupAvailable": pickup_store is not None})
     if launch.busy():
         problems.append({"reason": "busy", "message": "We're very busy right now. Please try again in a little while."})
-    if not avail and not outside:
-        problems.append({"reason": "no_delivery_option", "message": "We can't deliver these items to this location right now"})
+    if not avail and not problems:
+        problems.append({"reason": "no_delivery_option", "message": "No fulfilment option is currently available"})
     if totals["total"] < checkout_cfg.minOrderAmount:
         problems.append({"reason": "min_order", "minOrderAmount": checkout_cfg.minOrderAmount})
-    # Delivery problems (out of range, partial stock) don't block a pickup order; everything else does.
     for x in problems:
-        x["blocking"] = not (x.get("reason") in ("out_of_range", "partial_stock", "outside_service_area") and selected is not None and selected["kind"] == "pickup")
+        x["blocking"] = True
     cod_max = settings_service.get("payments").cashOnDeliveryMaxAmount
     requires_phone = settings_service.get("auth").requirePhoneForCheckout and not user.phone_verified_at
     eta_by = None
@@ -244,9 +226,9 @@ def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code:
         "locationMode": checkout_cfg.locationMode,
         "manualDetailFields": checkout_cfg.manualDetailFields.model_dump() if manual else None,
         "deliverTo": {"lat": lat, "lng": lng} if point else None,
-        # "Delivering from {name}" + distance and ETA. `coverage`: full | partial (see problems).
+        # "Delivering from {name}" + distance and ETA.
         "store": {"id": str(store.id), "name": store.name, "address": store.address, "area": store.area or None, "location": {"lat": store.location.y, "lng": store.location.x}, "distanceMeters": route["distanceMeters"] if route else None, "straightMeters": int(straight_m) if straight_m else None,
-                  "coverage": choice["coverage"], "etaMinMinutes": selected["etaMinMinutes"] if selected and selected["kind"] != "pickup" else None, "etaMaxMinutes": selected["etaMaxMinutes"] if selected and selected["kind"] != "pickup" else None} if store and not outside else None,
+                  "coverage": choice["coverage"], "etaMinMinutes": selected["etaMinMinutes"] if selected and selected["kind"] != "pickup" else None, "etaMaxMinutes": selected["etaMaxMinutes"] if selected and selected["kind"] != "pickup" else None} if store else None,
         "route": {"polyline": route["polyline"] or None, "durationSeconds": route["durationSeconds"], "source": route["source"]} if route else None,
         "zone": zone and {"id": zone["id"], "name": zone["name"]},
         "options": options, "selectedOptionId": selected["id"] if selected else None, "arrivesBy": eta_by,
@@ -328,8 +310,8 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
                 options_label=options_label(it.variant), image=_image_for(it.variant), qty=it.qty, retail_unit_price=r["retailUnitPrice"], unit_price=r["unitPrice"],
                 price_basis=r["basis"], tier=r["tier"], line_total=r["lineTotal"], savings=r["savings"],
             )
-        reserve_for_order(order, [(it.variant, it.qty) for it in items])
-        add_event(order, "placed", actor="customer", actor_id=str(user.id), to="PENDING_PAYMENT", data={"option": selected["id"], "payment": method, "storeCode": store.code})
+        sourcing = reserve_for_order(order, [(it.variant, it.qty) for it in items])
+        add_event(order, "placed", actor="customer", actor_id=str(user.id), to="PENDING_PAYMENT", data={"option": selected["id"], "payment": method, "storeCode": store.code, "sourcing": sourcing})
         if order.promo_code:
             from ..models import PromoCode
 

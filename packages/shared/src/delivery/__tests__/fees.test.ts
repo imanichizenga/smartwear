@@ -37,10 +37,10 @@ describe('computeDeliveryFee', () => {
     expect(r.freeDelivery).toBe(true);
     expect(r.subtotalBeforeFree).toBe(4500);
   });
-  it('out of range without zone', () => {
+  it('long trips use distance pricing', () => {
     const r = computeDeliveryFee({ settings, distanceMeters: 50000, destination: dest, zones: [], option: standard, subtotal: 0, at: quiet });
-    expect(r.serviceable).toBe(false);
-    expect(r.reason).toBe('out_of_range');
+    expect(r.serviceable).toBe(true);
+    expect(r.fee).toBe(36300);
   });
   const zone: ZoneRule = { id: 'z1', name: 'Masaki', ring: [[39.2, -6.8], [39.3, -6.8], [39.3, -6.7], [39.2, -6.7], [39.2, -6.8]], flatFee: 3000, surcharge: 500, serviceable: true, priority: 1 };
   it('zone flat fee + surcharge override', () => {
@@ -48,10 +48,10 @@ describe('computeDeliveryFee', () => {
     expect(r.zone?.id).toBe('z1');
     expect(r.fee).toBe(3500);
   });
-  it('non-serviceable zone blocks delivery', () => {
+  it('zone pricing applies regardless of the legacy service flag', () => {
     const r = computeDeliveryFee({ settings, distanceMeters: 4500, destination: dest, zones: [{ ...zone, serviceable: false }], option: standard, subtotal: 0, at: quiet });
-    expect(r.serviceable).toBe(false);
-    expect(r.reason).toBe('zone_not_serviceable');
+    expect(r.serviceable).toBe(true);
+    expect(r.fee).toBe(3500);
   });
 });
 

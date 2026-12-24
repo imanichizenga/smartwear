@@ -7,12 +7,11 @@ import { toast } from 'sonner';
 import { ActionButton, Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input } from '@/components/ui/field';
-import { Card, CardHeader, Checkbox, Chip, Skeleton } from '@/components/ui/primitives';
+import { Card, CardHeader, Chip, Skeleton } from '@/components/ui/primitives';
 import { api, ApiError } from '@/lib/api';
 import { downloadApiFile } from '@/lib/upload';
 import { fmtAgo } from '@/lib/format';
 
-type Obj = Record<string, unknown>;
 interface LaunchState {
   appEnv: 'development' | 'staging' | 'production';
   demo: { customers: number; riders: number; orders: number; socialItems: number; socialAccounts: number };
@@ -23,20 +22,12 @@ interface LaunchState {
 }
 const PHRASE = 'CLEAN DEMO DATA';
 
-/** M10 §6 — Settings → Launch: environment, the soft-launch service area, demo data clean-up and the waitlist. */
-export function LaunchPanel({ value, onChange }: { value: Obj; onChange: (v: Obj) => void }) {
+/** M10 §6 — Settings → Launch: environment, the delivery coverage, demo data clean-up and the waitlist. */
+export function LaunchPanel() {
   const qc = useQueryClient();
   const st = useQuery({ queryKey: ['launch'], queryFn: () => api<LaunchState>('/admin/launch') });
-  const zones = useQuery({ queryKey: ['zones'], queryFn: () => api<{ items: { id: string; name: string; isActive?: boolean }[] }>('/admin/zones') });
   const [open, setOpen] = useState(false);
   const [phrase, setPhrase] = useState('');
-  const chosen = new Set(((value.serviceAreaZoneIds as string[]) ?? []).map(String));
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(chosen);
-    if (on) next.add(id);
-    else next.delete(id);
-    onChange({ ...value, serviceAreaZoneIds: [...next] });
-  };
   const d = st.data;
   const demoLeft = d ? d.demo.orders + d.demo.riders + d.demo.customers + d.demo.socialItems : 0;
 
@@ -72,17 +63,7 @@ export function LaunchPanel({ value, onChange }: { value: Obj; onChange: (v: Obj
       </Card>
 
       <Card>
-        <CardHeader title="Service area" description="Deliveries only inside the zones you tick. Shoppers elsewhere can still pick up in store, or leave their number to hear when you arrive. None ticked = every active zone." />
-        <div className="flex flex-wrap gap-x-6 gap-y-3 px-5 pb-5" data-service-area>
-          {zones.isLoading && <Skeleton className="h-6 w-64" />}
-          {zones.data?.items.length === 0 && <p className="text-[13px] text-muted">No delivery zones yet — draw them under Delivery zones.</p>}
-          {zones.data?.items.map((z) => (
-            <label key={z.id} htmlFor={`zone-${z.id}`} className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
-              <Checkbox id={`zone-${z.id}`} label={z.name} checked={chosen.has(String(z.id))} onCheckedChange={(on) => toggle(String(z.id), on)} />
-              <span className={z.isActive === false ? 'text-subtle' : ''}>{z.name}{z.isActive === false ? ' (off)' : ''}</span>
-            </label>
-          ))}
-        </div>
+        <CardHeader title="Service area" description="We deliver everywhere. Active zones set prices. Checkout selects the closest store that can supply the order and combines stock across branches when needed." />
       </Card>
 
       <Card>
