@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:roj_flutter/brand/a_loader.dart';
@@ -13,6 +12,7 @@ import 'package:roj_flutter/design/theme.dart';
 import 'package:roj_flutter/l10n/strings.dart';
 import 'package:roj_flutter/ui/kit.dart';
 import '../../ui/social.dart';
+import 'nav.dart' show openLink;
 import 'video_sources.dart';
 import '../home/home_screen.dart' show ProductRail;
 
@@ -491,15 +491,14 @@ class _StoryGroupState extends ConsumerState<_StoryGroup> with SingleTickerProvi
                 if (item.obj('link') != null) ...[
                   const SizedBox(height: SwSpace.s5),
                   SwButton(
-                    label: s('common.seeMore'),
+                    label: s('looks.shopThisLook'),
                     icon: Ic.arrowRight,
                     variant: SwButtonVariant.premium,
                     onPressed: () async {
                       _progress.stop();
                       final link = item.obj('link');
-                      final root = GoRouter.of(context);
-                      widget.onClose();
-                      if (link?.str('type') == 'collection') await root.push('/collection/${link!.str('slug', link.str('id'))}');
+                      Navigator.of(context).pop();
+                      await openLink(context, link);
                     },
                   ),
                 ],

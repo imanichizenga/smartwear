@@ -142,6 +142,28 @@ void main() {
     await _teardown(t, c);
   });
 
+  testWidgets('Shop this look opens the exact look linked by a story', (t) async {
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = _FilmPlatform();
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final c = await _pump(t, width: 360, home: {
+      'sections': [
+        {'type': 'stories', 'id': 'stories', 'items': [
+          {'id': 's1', 'title': 'Denim', 'items': [
+            {'media': {'type': 'IMAGE', 'url': 'https://example.org/photo.jpg'}, 'link': {'type': 'look', 'id': 'target'}},
+          ]},
+        ]},
+      ],
+    });
+    await t.tap(find.byKey(const ValueKey('story-s1')));
+    await _advance(t, 500);
+    await t.tap(find.text('Shop this look'));
+    await _advance(t, 1600);
+    final active = t.widgetList<LookPage>(find.byType(LookPage)).where((page) => page.active);
+    expect(active.single.look.str('id'), 'target');
+    await _teardown(t, c);
+  });
+
   testWidgets('a later look opens at its video without playing the first page', (t) async {
     final platform = _FilmPlatform();
     final previous = VideoPlayerPlatform.instance;

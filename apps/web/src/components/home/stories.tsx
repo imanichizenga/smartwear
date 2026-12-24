@@ -318,7 +318,7 @@ function Viewer({ stories, start }: { stories: Json[]; start: number }) {
             {href && (
               <div className="mt-5">
                 <SwButton
-                  label={t('common.seeMore')}
+                  label={t('looks.shopThisLook')}
                   icon={Ic.arrowRight}
                   variant="premium"
                   onPress={() => {
