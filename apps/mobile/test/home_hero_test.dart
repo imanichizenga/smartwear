@@ -1,5 +1,6 @@
 // Home hero: one full-width slide at a time (no peeking neighbour text), story-style progress, pause on touch, loop.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartwear/app.dart';
+import 'package:smartwear/features/product/product_screen.dart';
 import 'package:roj_flutter/core/api.dart';
 import 'package:smartwear/state/providers.dart';
 import 'package:smartwear/features/home/categories_menu.dart' show resetCategoriesNudge;
@@ -42,10 +44,16 @@ class _Api extends Api {
       '/looks' => {
         'items': [
           for (final id in query?['cursor'] == null ? ['first', 'second'] : ['target'])
-            {'id': id, 'caption': id, 'media': {'type': 'VIDEO', 'url': 'https://example.org/$id.mp4'}},
+            {
+              'id': id, 'caption': id, 'media': {'type': 'VIDEO', 'url': 'https://example.org/$id.mp4'},
+              if (id == 'target') 'tags': [
+                {'product': {'id': 'zuri', 'slug': 'zuri-linen-maxi-dress', 'title': 'Zuri dress'}},
+              ],
+            },
         ],
         if (query?['cursor'] == null) 'nextCursor': 'page-2',
       },
+      '/products/zuri-linen-maxi-dress' => jsonDecode(File('test/fixtures/product_zuri.json').readAsStringSync()),
       '/cart' => {'itemCount': 0, 'items': <Object>[]},
       '/wishlist' => {'boards': <Object>[], 'productIds': <Object>[]},
       _ => <String, dynamic>{'items': <Object>[]},
@@ -161,6 +169,28 @@ void main() {
     await _advance(t, 1600);
     final active = t.widgetList<LookPage>(find.byType(LookPage)).where((page) => page.active);
     expect(active.single.look.str('id'), 'target');
+    await _teardown(t, c);
+  });
+
+  testWidgets('selecting a product dismisses Shop this look before navigating and on return', (t) async {
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = _FilmPlatform();
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final c = await _pump(t);
+    final router = c.read(routerProvider);
+    router.go('/discover?look=target');
+    await _advance(t, 1600);
+    await t.tap(find.text('Shop this look · 1'));
+    await _advance(t, 500);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(BottomSheet), matching: find.byType(SwImage)).first);
+    await _advance(t, 1200);
+    expect(t.widget<ProductScreen>(find.byType(ProductScreen)).slug, 'zuri-linen-maxi-dress');
+    expect(find.byType(BottomSheet, skipOffstage: false), findsNothing);
+    router.pop();
+    await _advance(t, 800);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Shop this look · 1'), findsOneWidget);
     await _teardown(t, c);
   });
 

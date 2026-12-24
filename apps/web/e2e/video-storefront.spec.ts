@@ -38,5 +38,14 @@ test('a look beyond page one opens the selected clip and its shopping sheet', as
     return v && v.currentTime > 0.35 && !v.paused;
   });
   await frame.getByRole('button', { name: /Shop this look/i }).tap();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  const product = sheet.locator('a[href^="/p/"]').first();
+  const destination = await product.getAttribute('href');
+  await product.tap();
+  await expect(page).toHaveURL(destination!);
+  await expect(sheet).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(href!);
+  await expect(sheet).toHaveCount(0);
 });

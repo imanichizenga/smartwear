@@ -264,9 +264,10 @@ class _Stories extends ConsumerWidget {
 
 /* ------------------------------------------------------------------ rails & grids */
 class ProductRail extends ConsumerWidget {
-  const ProductRail({super.key, required this.items, this.cardWidth = 156});
+  const ProductRail({super.key, required this.items, this.cardWidth = 156, this.onSelect});
   final List<Json> items;
   final double cardWidth;
+  final ValueChanged<Json>? onSelect;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final wish = ref.watch(wishlistProvider).value ?? const <String>{};
@@ -285,7 +286,7 @@ class ProductRail extends ConsumerWidget {
             product: items[i],
             width: cardWidth,
             wishlisted: wish.contains(items[i].str('id')),
-            onTap: () => openProduct(context, ref, items[i]),
+            onTap: onSelect == null ? () => openProduct(context, ref, items[i]) : () => onSelect!(items[i]),
             onWishlist: () => toggleWishlist(context, ref, items[i].str('id')),
           ),
         ),

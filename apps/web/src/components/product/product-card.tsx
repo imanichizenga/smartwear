@@ -38,7 +38,7 @@ export function WishButton({ active, onPress, label }: { active: boolean; onPres
 }
 
 /** The product card: 4:5 photo, quiet chrome, serif price, swatch dots, wishlist heart. */
-export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20vw, (min-width:1024px) 25vw, (min-width:640px) 33vw, 50vw', priority }: { product: Json; width?: number; sizes?: string; priority?: boolean }) {
+export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20vw, (min-width:1024px) 25vw, (min-width:640px) 33vw, 50vw', priority, onSelect }: { product: Json; onSelect?: (product: Json) => void; width?: number; sizes?: string; priority?: boolean }) {
   const t = useT();
   const { locale } = usePrefs();
   const wish = useWishlist().data;
@@ -52,7 +52,7 @@ export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20v
   const [morph, setMorph] = useState(false);
   return (
     <div className="relative min-w-0" style={width ? { width } : undefined} onPointerDownCapture={() => setMorph(true)} onKeyDownCapture={(e) => e.key === 'Enter' && setMorph(true)}>
-      <PLink href={`/p/${encodeURIComponent(slug)}`} onNavigate={() => nav.openProduct(p)} label={str(p, 'title')} className="group">
+      <PLink href={`/p/${encodeURIComponent(slug)}`} onNavigate={() => onSelect ? onSelect(p) : nav.openProduct(p)} label={str(p, 'title')} className="group">
         <span className="relative block">
           <ViewTransition name={morph ? `p-${slug}` : undefined} share="auto" default="none">
             <SwImage media={obj(p, 'cover')} sizes={width ? `${width}px` : sizes} alt={str(p, 'title')} priority={priority} className="transition-transform duration-500 ease-[var(--sw-ease-atelier)] md:group-hover:scale-[1.015]" />
@@ -84,13 +84,13 @@ export function ProductCard({ product: p, width, sizes = '(min-width:1280px) 20v
 }
 
 /** Horizontal rail of cards (156 px on phones, wider on large screens), with chevrons + a fading edge while there is more. */
-export function ProductRail({ items, cardWidth = 156, className }: { items: Json[]; cardWidth?: number; className?: string }) {
+export function ProductRail({ items, cardWidth = 156, className, onSelect }: { items: Json[]; onSelect?: (product: Json) => void; cardWidth?: number; className?: string }) {
   return (
     <RailHint arrowTop="calc((100% - 136px) / 2)">
       <div className={cn('sw-rail gap-4 px-5 md:px-0', className)}>
         {items.map((p) => (
           <div key={str(p, 'id')} className="w-[var(--cw)] md:w-[calc(var(--cw)*1.25)] xl:w-[calc(var(--cw)*1.4)]" style={{ ['--cw' as string]: `${cardWidth}px` }}>
-            <ProductCard product={p} sizes={`${Math.round(cardWidth * 1.4)}px`} />
+            <ProductCard product={p} onSelect={onSelect} sizes={`${Math.round(cardWidth * 1.4)}px`} />
           </div>
         ))}
       </div>

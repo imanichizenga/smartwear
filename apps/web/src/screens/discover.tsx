@@ -354,6 +354,7 @@ function DiscoverSkeleton() {
 }
 
 function LookPage({ look, active, near }: { look: Json; active: boolean; near: boolean }) {
+  const { openProduct } = useAppNav();
   const t = useT();
   const brand = useBrand();
   const isMuted = useMuted();
@@ -452,13 +453,14 @@ function LookPage({ look, active, near }: { look: Json; active: boolean; near: b
               label={`${t('looks.shopThisLook')} · ${products.length}`}
               icon={Ic.shoppingBag}
               variant="premium"
-              onPress={() =>
-                openSheet(() => (
+              onPress={async () => {
+                const selected = await openSheet<Json>((close) => (
                   <div className="pb-6">
-                    <ProductRail items={products} className="md:!px-5" />
+                    <ProductRail items={products} onSelect={close} className="md:!px-5" />
                   </div>
-                ), { title: t('looks.shopThisLook'), wide: true })
-              }
+                ), { title: t('looks.shopThisLook'), wide: true });
+                if (selected) await openProduct(selected);
+              }}
             />
           </div>
         )}

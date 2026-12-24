@@ -472,7 +472,17 @@ class _LookPageState extends ConsumerState<LookPage> with SingleTickerProviderSt
                 label: '${s('looks.shopThisLook')} · ${products.length}',
                 icon: Ic.shoppingBag,
                 variant: SwButtonVariant.premium,
-                onPressed: () => showSwSheet<void>(context, title: s('looks.shopThisLook'), builder: (ctx) => Padding(padding: EdgeInsets.only(bottom: SwSpace.s6 + MediaQuery.paddingOf(ctx).bottom), child: ProductRail(items: products))),
+                onPressed: () async {
+                  final selected = await showSwSheet<Json>(
+                    context,
+                    title: s('looks.shopThisLook'),
+                    builder: (ctx) => Padding(
+                      padding: EdgeInsets.only(bottom: SwSpace.s6 + MediaQuery.paddingOf(ctx).bottom),
+                      child: ProductRail(items: products, onSelect: (product) => Navigator.of(ctx).pop(product)),
+                    ),
+                  );
+                  if (selected != null && context.mounted) await openProduct(context, ref, selected);
+                },
               ),
             ],
           ]),
