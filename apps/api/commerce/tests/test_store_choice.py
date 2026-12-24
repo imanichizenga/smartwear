@@ -75,6 +75,17 @@ def test_quote_names_the_store_with_distance_and_eta(two_stores):
     assert st["distanceMeters"] > 4000 and st["etaMinMinutes"] and st["etaMaxMinutes"] >= st["etaMinMinutes"]
 
 
+def test_same_cart_follows_the_delivery_point(two_stores):
+    w = two_stores
+    set_stock(w["mlimani"], w["zuri"], 1)
+    c = user_client(w["customer"])
+    c.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 1}, format="json")
+    for store in (w["mlimani"], w["masaki"], w["mlimani"]):
+        q = _quote(c, (store.location.y + 0.0002, store.location.x))
+        assert q["canPlace"], q["problems"]
+        assert q["store"]["name"] == store.name
+
+
 def test_quote_out_of_range_explains_and_offers_pickup_without_blocking_it(two_stores):
     c = user_client(two_stores["customer"])
     c.post("/v1/cart/items", {"variantId": str(two_stores["zuri"].id), "qty": 1}, format="json")

@@ -108,13 +108,19 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
   @override
   DeliveryPointState build() => const DeliveryPointState();
 
+  // Ignore late GPS and Wi-Fi results after a new request or an explicit pin.
+  int _revision = 0;
+  bool _superseded(int attempt) => !ref.mounted || attempt != _revision;
+
   LocationService get _loc => ref.read(locationServiceProvider);
 
   /// Silent start: if permission is already granted, take a fix straight away. Without location access,
   /// start from the shopper's default saved place (if any).
   Future<void> init() async {
-    if (state.point != null) return;
+    if (state.point != null || state.locating) return;
+    final attempt = _revision;
     final p = await _loc.permission();
+    if (_superseded(attempt)) return;
     state = DeliveryPointState(permission: p, point: state.point);
     if (p == LocPermission.granted) {
       await locate();
@@ -122,6 +128,7 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
     }
     try {
       final places = await ref.read(apiProvider).get<Json>('/me/places');
+      if (_superseded(attempt)) return;
       Json? d;
       for (final x in places.list('saved')) {
         if (x.flag('isDefault')) {
@@ -139,7 +146,9 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
   }
 
   Future<void> requestAndLocate() async {
+    final attempt = ++_revision;
     final p = await _loc.request();
+    if (_superseded(attempt)) return;
     state = DeliveryPointState(permission: p, point: state.point);
     if (p == LocPermission.granted) await locate();
   }
@@ -164,12 +173,15 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
   /// nearby saved place and a landmark hint. Indoors on Android with a weak fix, nearby Wi-Fi centres the map
   /// instead (approximate: the pin is always checked).
   Future<void> locate() async {
+    final attempt = ++_revision;
     final ck = ref.read(configProvider).value?.obj('checkout');
     final config = RefinerConfig.fromCheckout(ck);
     final approximate = await _loc.isApproximate();
+    if (_superseded(attempt)) return;
     state = DeliveryPointState(permission: LocPermission.granted, point: state.point, locating: true, approximate: approximate);
     LocFix? last;
     await for (final f in _loc.fixes(config: config)) {
+      if (_superseded(attempt)) return;
       last = f;
       final keep = state.point?.source == PointSource.gps;
       state = DeliveryPointState(
@@ -180,20 +192,22 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
       );
       if (f.precise) break;
     }
+    if (_superseded(attempt)) return;
     state = DeliveryPointState(permission: LocPermission.granted, point: state.point, approximate: approximate, lastFix: last);
     if ((last == null || (last.accuracy ?? 999) > config.mediumAccuracy) && ck?['geolocationFallback'] != false) {
-      if (await _wifiFallback(last)) return;
+      if (await _wifiFallback(last, attempt) || _superseded(attempt)) return;
     }
     final pt = state.point;
     if (pt != null) await _label(pt, judge: true);
   }
 
   /// Wi-Fi positioning when GPS stays weak (indoors). Used only when it beats the GPS reading.
-  Future<bool> _wifiFallback(LocFix? gps) async {
+  Future<bool> _wifiFallback(LocFix? gps, int attempt) async {
     final aps = await _loc.nearbyAccessPoints();
-    if (aps.length < 2) return false;
+    if (_superseded(attempt) || aps.length < 2) return false;
     try {
       final r = await ref.read(apiProvider).post<Json>('/maps/geolocate', {'wifiAccessPoints': [for (final a in aps) a.toJson()]});
+      if (_superseded(attempt)) return false;
       final at = LatLngD.fromJson(r);
       final acc = r.dbl('accuracy', 999);
       if (!r.flag('found') || at == null || (gps != null && acc >= (gps.accuracy ?? 999))) return false;
@@ -209,6 +223,7 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
   Future<void> _label(DeliveryPoint pt, {bool judge = false}) async {
     final f = pt.fix ?? state.lastFix;
     final fromWifi = state.fromWifi;
+    final attempt = _revision;
     try {
       final r = await ref.read(apiProvider).get<Json>('/maps/reverse', query: {
         'lat': pt.point.lat,
@@ -219,7 +234,7 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
         if (judge && (state.approximate || fromWifi)) 'approximate': 'true',
         if (judge && fromWifi) 'source': 'geolocation',
       });
-      if (state.point?.point != pt.point) return;
+      if (_superseded(attempt) || state.point?.point != pt.point) return;
       final confirm = !judge ? state.confirm : (r.str('confirm') == 'auto' ? LocConfirm.auto : LocConfirm.pin);
       state = state.copyWith(
         point: pt.copyWith(label: r.strN('address'), area: r.strN('area')),
@@ -231,7 +246,7 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
     } on ApiException {
       // Maps not configured / offline: the map pin is still exact; the label stays generic. Without the server's
       // judgement only a confident fix confirms on its own.
-      if (judge && state.point?.point == pt.point) {
+      if (!_superseded(attempt) && judge && state.point?.point == pt.point) {
         final ok = !fromWifi && !state.approximate && f != null && f.confidence != FixConfidence.low;
         state = state.copyWith(confirm: ok ? LocConfirm.auto : LocConfirm.pin);
       }
@@ -242,6 +257,7 @@ class DeliveryPointNotifier extends Notifier<DeliveryPointState> {
   void confirmed() => state = state.copyWith(confirm: LocConfirm.auto, clearNearSaved: true);
 
   void set(DeliveryPoint p) {
+    _revision++;
     // A place chosen by the shopper (search, saved place, pin) is confirmed by definition.
     // The GPS reading and the hints stay for the quality report (how far the pin moved from the fix).
     state = DeliveryPointState(permission: state.permission, point: p, confirm: p.source == PointSource.gps ? state.confirm : LocConfirm.auto, approximate: state.approximate, landmarkHint: state.landmarkHint, fromWifi: p.source == PointSource.gps && state.fromWifi, lastFix: state.lastFix, sawStreetView: state.sawStreetView);
@@ -317,10 +333,11 @@ class ManualDetailsNotifier extends Notifier<ManualDetails> {
 /// Server quote for the current point + option. All prices, fees and ETAs come from here.
 /// Manual mode quotes with or without coordinates (the server prices it without GPS).
 final quoteProvider = FutureProvider.autoDispose<Json?>((ref) async {
-  final cfg = await ref.watch(checkoutConfigProvider.future);
+  if (ref.watch(deliveryPointProvider.select((s) => s.locating))) return null;
   final p = ref.watch(deliveryPointProvider.select((s) => s.point?.point));
   final option = ref.watch(checkoutChoiceProvider.select((c) => c.optionId));
-  if (p == null && !cfg.manualLocation) return null;
+  final cfg = await ref.watch(checkoutConfigProvider.future);
+  if (!ref.mounted || (p == null && !cfg.manualLocation)) return null;
   return ref.read(apiProvider).post<Json>('/checkout/quote', {if (p != null) 'lat': p.lat, if (p != null) 'lng': p.lng, 'deliveryOptionId': ?option});
 });
 

@@ -22,6 +22,8 @@ export interface DeliveryState {
   locating: boolean;
 }
 
+// A newer GPS request or an explicit selection supersedes outstanding fixes.
+let revision = 0;
 let state: DeliveryState = { point: null, permission: 'unknown', locating: false };
 const subs = new Set<() => void>();
 const set = (s: Partial<DeliveryState>) => {
@@ -63,24 +65,27 @@ export async function locate(): Promise<boolean> {
     set({ permission: 'unsupported' });
     return false;
   }
+  const attempt = ++revision;
   set({ locating: true });
   let got = false;
   try {
     const coarse = await fix(false, 4000, 5 * 60_000).catch(() => null);
+    if (attempt !== revision) return false;
     if (coarse) {
       got = true;
       set({ permission: 'granted', point: { point: { lat: coarse.coords.latitude, lng: coarse.coords.longitude }, accuracy: coarse.coords.accuracy, source: 'gps' } });
     }
     const precise = await fix(true, 12_000, 0).catch((e: GeolocationPositionError) => {
-      if (e?.code === 1) set({ permission: 'denied' });
+      if (attempt === revision && e?.code === 1) set({ permission: 'denied' });
       return null;
     });
+    if (attempt !== revision) return false;
     if (precise) {
       got = true;
       set({ permission: 'granted', point: { point: { lat: precise.coords.latitude, lng: precise.coords.longitude }, accuracy: precise.coords.accuracy, source: 'gps' } });
     }
   } finally {
-    set({ locating: false });
+    if (attempt === revision) set({ locating: false });
   }
   if (state.point && state.point.source === 'gps') void label(state.point);
   return got;
@@ -88,8 +93,10 @@ export async function locate(): Promise<boolean> {
 
 /** Silent start: with permission already granted take a fix; otherwise start from the default saved place. */
 export async function initDelivery(signedIn: boolean) {
-  if (state.point) return;
+  if (state.point || state.locating) return;
+  const attempt = revision;
   const perm = await permissionState();
+  if (attempt !== revision) return;
   set({ permission: perm });
   if (perm === 'granted') {
     void locate();
@@ -100,13 +107,14 @@ export async function initDelivery(signedIn: boolean) {
     const places = await api.get<Json>('/me/places');
     const d = list(places, 'saved').find((x) => flag(x, 'isDefault'));
     const at = d ? toLatLng(d.location) : null;
-    if (d && at && !state.point) set({ point: { point: at, label: str(d, 'address'), area: strN(d, 'area') ?? strN(d, 'label'), landmark: strN(d, 'landmarkNote'), source: 'saved' } });
+    if (attempt === revision && d && at && !state.point) set({ point: { point: at, label: str(d, 'address'), area: strN(d, 'area') ?? strN(d, 'label'), landmark: strN(d, 'landmarkNote'), source: 'saved' } });
   } catch {
     /* offline / signed out: the shopper picks a place */
   }
 }
 
 export function setPoint(p: DeliveryPoint) {
-  set({ point: p });
+  revision++;
+  set({ point: p, locating: false });
   if (!p.label) void label(p);
 }

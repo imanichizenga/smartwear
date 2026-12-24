@@ -16,7 +16,9 @@ test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' })
 
 type Q = Record<string, unknown> & { options: { id: string; kind: string; available: boolean }[] };
 
-async function stub(page: Page, { outOfRange = false } = {}) {
+async function stub(page: Page, { outOfRange = false, switching = false } = {}) {
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => { resume = resolve; });
   const quotes: Record<string, unknown>[] = [];
   await page.addInitScript((user) => {
     localStorage.setItem('sw.refresh', 'e2e');
@@ -29,6 +31,10 @@ async function stub(page: Page, { outOfRange = false } = {}) {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
     if (path === '/cart') return json(route, fx('cart'));
+    if (switching && path === '/me/places') return json(route, { saved: [
+      { id: '1', label: 'Home', address: 'Mori Road', area: 'Sinza', isDefault: true, location: { lat: -6.7733875, lng: 39.2251187 } },
+      { id: '2', label: 'Work', address: '16 Kijichi St', area: 'Makumbusho', location: { lat: -6.7829378, lng: 39.2492308 } },
+    ], recent: [] });
     if (path === '/me') return json(route, fx('me'));
     if (path.startsWith('/me/') || path.startsWith('/notifications')) return json(route, path.endsWith('unread-count') ? { unread: 0 } : { items: [], saved: [], recent: [] });
     if (path === '/wishlist') return json(route, { boards: [], productIds: [] });
@@ -37,6 +43,11 @@ async function stub(page: Page, { outOfRange = false } = {}) {
       const body = (req.postDataJSON() ?? {}) as Record<string, unknown>;
       quotes.push(body);
       const q = fx('checkout_quote') as Q;
+      if (switching) {
+        const moved = body.lng === 39.2492308;
+        if (moved) await pending;
+        q.store = { ...(q.store as object), name: moved ? 'Room of Jeans Makumbusho' : 'Room Of Jeans Sinza' };
+      }
       if (body.deliveryOptionId) q.selectedOptionId = body.deliveryOptionId;
       if (outOfRange) {
         q.options = q.options.map((o) => (o.kind === 'pickup' ? o : { ...o, available: false, reason: 'out_of_range' }));
@@ -52,11 +63,11 @@ async function stub(page: Page, { outOfRange = false } = {}) {
     delete headers.authorization;
     if (path === '/config/public') {
       const c = await (await route.fetch({ headers })).json();
-      return json(route, { ...c, checkout: { ...c.checkout, locationMode: 'manual' } });
+      return json(route, { ...c, checkout: { ...c.checkout, locationMode: switching ? 'automatic' : 'manual' } });
     }
     return route.continue({ headers });
   });
-  return { quotes };
+  return { quotes, resume };
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -82,4 +93,17 @@ test('out of range: names the nearest store and offers pickup', async ({ page })
   await page.getByRole('button', { name: 'Pick up instead' }).click();
   await expect.poll(() => quotes.at(-1)?.deliveryOptionId).toBe('pickup');
   await expect(page.getByRole('button', { name: 'Pick up instead' })).toHaveCount(0);
+});
+
+test('changing the saved address hides the old branch while the new quote loads', async ({ page }) => {
+  const { quotes, resume } = await stub(page, { switching: true });
+  await page.goto('/checkout?nosplash=1');
+  const card = page.getByTestId('store-card');
+  await expect(card).toContainText('Room Of Jeans Sinza', { timeout: 30_000 });
+  await page.getByRole('button', { name: /Sinza/ }).first().click();
+  await page.getByText('16 Kijichi St', { exact: true }).click();
+  await expect.poll(() => quotes.at(-1)?.lng).toBe(39.2492308);
+  await expect(card).toHaveCount(0);
+  resume();
+  await expect(card).toContainText('Room of Jeans Makumbusho');
 });

@@ -26,7 +26,7 @@ from delivery.models import DeliveryJob, Rider, RiderLocationPing
 from delivery.services import batching, dispatch, trips
 from delivery.tests.test_dispatch_m3 import _assigned, _en_route
 from inventory.models import InventoryLevel, Store
-from inventory.services import by_travel_time, store_choice
+from inventory.services import by_travel_time, nearest_store_with_stock, store_choice
 
 FIX = Path(__file__).parent / "fixtures" / "google"
 FAKE_KEY = "AIzaFAKE-contract-test-key-0000000000000"
@@ -175,7 +175,7 @@ def _second_store(world):  # noqa: F811
 
 
 @respx.mock
-def test_the_faster_store_delivers_even_when_another_is_nearer_in_a_straight_line(world, google):  # noqa: F811
+def test_nearest_store_delivers_even_when_another_is_faster(world, google):  # noqa: F811
     s2 = _second_store(world)
     # Masaki is 2nd by straight line from this customer, but first by road with traffic.
     cust = (-6.7605, 39.2420)
@@ -184,16 +184,16 @@ def test_the_faster_store_delivers_even_when_another_is_nearer_in_a_straight_lin
         for i, wp in enumerate(json.loads(req.content)["origins"])
     ]))
     c = store_choice(cust[0], cust[1], [(world["variant"], 1)])
-    assert c["store"].code == "masaki" and c["coverage"] == "full" and c["travelSeconds"] == 600
-    assert s2.code == "mikocheni"
+    assert by_travel_time([s2, world["store"]], *cust)[0].code == "masaki"
+    assert c["store"] == s2 and c["coverage"] == "full"
+    assert nearest_store_with_stock(*cust, [(world["variant"], 1)])[0] == s2
 
 
 @respx.mock
-def test_store_choice_keeps_the_straight_line_order_when_routes_fails(world, google):  # noqa: F811
-    _second_store(world)
+def test_travel_time_keeps_the_straight_line_order_when_routes_fails(world, google):  # noqa: F811
+    near = _second_store(world)
     respx.post(google_maps.ROUTE_MATRIX).mock(return_value=httpx.Response(500, json={}))
-    c = store_choice(-6.7605, 39.2420, [(world["variant"], 1)])
-    assert c["store"].code == "mikocheni"  # nearest in a straight line
+    assert by_travel_time([near, world["store"]], -6.7605, 39.2420)[0] == near
 
 
 def test_by_travel_time_without_a_point_keeps_the_order(world):  # noqa: F811

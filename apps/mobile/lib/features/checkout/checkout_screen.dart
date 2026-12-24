@@ -185,7 +185,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Widget _buildManual(Json cfg) {
     final s = ref.s;
     final quote = ref.watch(quoteProvider);
-    final q = quote.value;
+    final q = quote.isLoading || quote.hasError ? null : quote.value;
     return Scaffold(
       appBar: AppBar(
         leading: SwIconButton(icon: Ic.arrowLeft, semanticLabel: s('common.back'), onPressed: () => context.canPop() ? context.pop() : context.go('/bag')),
@@ -230,7 +230,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       });
     }
     final quote = ref.watch(quoteProvider);
-    final q = quote.value;
+    final q = quote.isLoading || quote.hasError ? null : quote.value;
     final mapH = math.min(360.0, MediaQuery.sizeOf(context).height * 0.42);
     final dest = dps.point?.point;
     final store = LatLngD.fromJson(q?.obj('store')?['location']);

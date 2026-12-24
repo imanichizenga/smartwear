@@ -122,7 +122,7 @@ def _candidates(lat: float | None, lng: float | None, *, pickup: bool) -> list[S
         for s in stores:
             s.dist = None
         return stores
-    return list(qs.annotate(dist=Distance("location", Point(lng, lat, srid=4326))).order_by("dist"))
+    return list(qs.annotate(dist=Distance("location", Point(lng, lat, srid=4326))).order_by("dist", "sort_order", "name", "pk"))
 
 
 def _in_range(s: Store) -> bool:
@@ -171,18 +171,15 @@ def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[t
     full = [s for s in eligible if all(avail.get((s.id, v.id), 0) >= q for v, q in lines)]
     if not full:
         return None, None, stores
-    s = full[0] if pickup else by_travel_time(full, lat, lng)[0]
+    s = full[0]
     return s, (s.dist.m if s.dist is not None else None), stores
 
 
 def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
     """Which store delivers, and why — for checkout's "Delivering from …" line and its problems.
 
-    * `full`: of the in-range stores with every line in stock, the one with the shortest traffic-aware travel time
-      to the customer (Maps §4, `by_travel_time`; straight line when Routes fails);
-    * `partial`: none has everything, so the in-range store with stock for the most lines (ties: shortest travel
-      time), plus the lines
-      it lacks (`missing`: variant ids) — checkout says so and offers pickup;
+    * `full`: nearest in-range store with every line in stock. Road traffic affects ETA only.
+    * `partial`: most lines covered, breaking ties by distance. Report missing variant ids.
     * `out_of_range`: the customer is outside every delivering store's radius (`nearest` names the closest one);
     * `out_of_stock`: in range, but no store has any of the lines."""
     stores = _candidates(lat, lng, pickup=False)
@@ -195,11 +192,11 @@ def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> di
     covered = {s.id: sum(1 for v, q in lines if avail.get((s.id, v.id), 0) >= q) for s in eligible}
     full = [s for s in eligible if covered[s.id] == len(lines)]
     if full:
-        s = by_travel_time(full, lat, lng)[0]
-        return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full", "travelSeconds": s.travel_seconds}
+        s = full[0]
+        return base | {"store": s, "distanceMeters": s.dist.m if s.dist is not None else None, "coverage": "full"}
     best_n = max(covered.values(), default=0)
     tied = [s for s in eligible if covered[s.id] == best_n] if best_n else []
-    best = by_travel_time(tied, lat, lng)[0] if tied else None
+    best = tied[0] if tied else None
     if best is None:
         return base | {"reason": "out_of_stock"}
     missing = [str(v.id) for v, q in lines if avail.get((best.id, v.id), 0) < q]

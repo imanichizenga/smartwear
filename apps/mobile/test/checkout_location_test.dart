@@ -73,6 +73,7 @@ class _Api extends Api {
       final b = Map<String, dynamic>.from(body as Map? ?? {});
       quotes.add(b);
       final q = _fx('checkout_quote');
+      if (b['lng'] == 39.2251187) q['store'] = {...?q.obj('store'), 'name': 'Room Of Jeans Sinza'};
       if (outOfRange && b['deliveryOptionId'] != 'pickup') {
         q['options'] = [for (final o in q.list('options')) o.str('kind') == 'pickup' ? o : {...o, 'available': false, 'reason': 'out_of_range'}];
         q['selectedOptionId'] = 'pickup';
@@ -171,6 +172,20 @@ void main() {
     expect(find.text('Delivering from Room Of Jeans · Mlimani City'), findsOneWidget);
     expect(find.textContaining('2.7 km away'), findsOneWidget);
     expect(find.textContaining('arrives in 35–50 min'), findsOneWidget);
+    await _close(t);
+  });
+
+  testWidgets('a pin supersedes pending GPS and refreshes the delivering store', (t) async {
+    final api = await _open(t);
+    final container = ProviderScope.containerOf(t.element(find.byType(SmartWearApp)), listen: false);
+    final location = container.read(deliveryPointProvider.notifier);
+    final pending = location.locate();
+    location.set(const DeliveryPoint(LatLngD(-6.7733875, 39.2251187), label: 'Mori Road', source: PointSource.map));
+    await _settle(t);
+    await pending;
+    expect(api.quotes.last['lng'], 39.2251187);
+    expect(find.text('Delivering from Room Of Jeans Sinza'), findsOneWidget);
+    expect(find.text('Delivering from Room Of Jeans · Mlimani City'), findsNothing);
     await _close(t);
   });
 

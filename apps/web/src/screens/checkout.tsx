@@ -61,11 +61,12 @@ export function CheckoutScreen() {
   const point = dps.point;
   const quoteQ = useQuery({
     queryKey: ['quote', point?.point.lat, point?.point.lng, choice.optionId, isManual],
-    enabled: !!cfg && (!!point || isManual),
+    enabled: !!cfg && !dps.locating && (!!point || isManual),
     queryFn: () => api.post<Json>('/checkout/quote', { ...(point ? { lat: point.point.lat, lng: point.point.lng } : {}), ...(choice.optionId ? { deliveryOptionId: choice.optionId } : {}) }),
-    placeholderData: (prev) => prev,
+    staleTime: 0,
   });
-  const q = quoteQ.data;
+  const refreshing = dps.locating || quoteQ.isFetching;
+  const q = refreshing || quoteQ.isError ? undefined : quoteQ.data;
 
   const setChoice = (c: Partial<typeof choice>) => {
     choice = { ...choice, ...c };
@@ -130,7 +131,7 @@ export function CheckoutScreen() {
 
   const sections = (
     <QuoteSections
-      loading={quoteQ.isPending && !q}
+      loading={refreshing || quoteQ.isPending}
       error={quoteQ.isError && !q ? quoteQ.error : null}
       retry={() => void quoteQ.refetch()}
       q={q}
