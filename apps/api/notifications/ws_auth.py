@@ -5,6 +5,9 @@ from urllib.parse import parse_qs
 
 from channels.db import database_sync_to_async
 from channels.middleware import BaseMiddleware
+from channels.security.websocket import AllowedHostsOriginValidator, WebsocketDenier
+from django.conf import settings
+from django.http.request import split_domain_port, validate_host
 
 
 @database_sync_to_async
@@ -48,3 +51,24 @@ class TokenAuthMiddleware(BaseMiddleware):
                         cookies[a] = b
         scope["principal"] = await _principal((qs.get("token") or [None])[0], (qs.get("admin") or [None])[0] or cookies.get("sw_admin"))
         return await super().__call__(scope, receive, send)
+
+
+def authenticated_websocket(inner):
+    auth = TokenAuthMiddleware(inner)
+    browser = AllowedHostsOriginValidator(auth)
+
+    async def connect(scope, receive, send):
+        headers = dict(scope.get("headers", []))
+        if b"origin" in headers:
+            return await browser(scope, receive, send)
+
+        # Native Dart sockets omit Origin. Only accept an explicit app access token
+        # on a trusted host, never browser cookies or an admin session.
+        domain, _ = split_domain_port(headers.get(b"host", b"").decode("latin1"))
+        query = parse_qs(scope.get("query_string", b"").decode("latin1"), keep_blank_values=True)
+        if (domain and validate_host(domain, settings.ALLOWED_HOSTS) and b"cookie" not in headers
+                and set(query) == {"token"} and len(query["token"]) == 1 and query["token"][0]):
+            return await auth(scope, receive, send)
+        return await WebsocketDenier.as_asgi()(scope, receive, send)
+
+    return connect
