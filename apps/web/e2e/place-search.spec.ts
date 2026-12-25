@@ -71,8 +71,8 @@ for (const theme of ['light', 'dark'] as const) {
     const { quotes, searches } = await stub(page);
     const box = await openSearch(page);
     await box.pressSequentially('Mliman', { delay: 30 });
-    const first = page.getByRole('option').filter({ hasText: 'Mlimani City Mall' });
-    await expect(first).toBeVisible();
+    const first = page.getByRole('option').first();
+    await expect(first).toContainText(/Mlimani/i);
     await expect(page.getByRole('option').filter({ hasText: 'Search for “Mliman”' })).toBeVisible();
     // Typing fast is one search, not one per key (150 ms debounce).
     expect(searches.length).toBeLessThanOrEqual(2);

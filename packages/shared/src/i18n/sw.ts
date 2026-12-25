@@ -77,6 +77,7 @@ export const sw: Partial<Record<keyof typeof en, string>> = {
   'rapp.plan.pickup': 'Chukua {{number}}',
   'rapp.plan.dropoff': 'Peleka {{number}}',
   'checkout.search.for': 'Tafuta “{{q}}”',
+  'checkout.search.refineArea': '{{area}} ni eneo kubwa. Chagua mtaa au sehemu maarufu iliyo karibu ili tupate duka lililo karibu nawe.',
   'checkout.search.forHint': 'Alama maarufu na maelezo pia yanafanya kazi',
   'checkout.search.handover': 'Mahali msafirishaji alipokukuta',
   'checkout.search.outside': 'Nje ya Tanzania — hatuwezi kuleta huko',

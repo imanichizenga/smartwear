@@ -30,6 +30,7 @@ async function stub(page: Page, { outOfRange = false, switching = false } = {}) 
     const req = route.request();
     const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
     if (switching && path === '/maps/search') return json(route, { items: [
+      { kind: 'place', primary: 'District', secondary: 'Tanzania', types: ['administrative_area_level_2'], location: { lat: -6.7053, lng: 39.1127 } },
       { kind: 'place', primary: 'Sinza Mori Road', secondary: 'Dar es Salaam', placeId: 'mori' },
     ] });
     if (switching && path === '/maps/places/mori') return json(route, {
@@ -112,6 +113,10 @@ test('changing the saved address hides the old branch while the new quote loads'
 
   await page.getByRole('button', { name: /Makumbusho/ }).first().click();
   await page.getByRole('combobox').fill('sinza mori');
+  const before = quotes.length;
+  await page.getByText('District', { exact: true }).click();
+  await expect(page.getByText(/District covers a large area/)).toBeVisible();
+  expect(quotes).toHaveLength(before);
   await page.getByText('Sinza Mori Road', { exact: true }).first().click();
   await expect.poll(() => quotes.at(-1)).toMatchObject({ lat: -6.7769402, lng: 39.228349, preferNearestStore: true });
   await expect(card).toContainText('Room Of Jeans Sinza');

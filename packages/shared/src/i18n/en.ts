@@ -392,6 +392,7 @@ export const en = {
   'rapp.plan.pickup': 'Pick up {{number}}',
   'rapp.plan.dropoff': 'Deliver {{number}}',
   'checkout.search.for': 'Search for “{{q}}”',
+  'checkout.search.refineArea': '{{area}} covers a large area. Choose a street or nearby landmark so we can find the closest store.',
   'checkout.search.forHint': 'Landmarks and descriptions work too',
   'checkout.search.handover': 'Where your rider met you',
   'checkout.search.outside': 'Outside Tanzania — we can\'t deliver there',

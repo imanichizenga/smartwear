@@ -48,6 +48,13 @@ export function GoogleAttribution({ text }: { text: string }) {
 const DIRECT = new Set(['coordinates', 'link', 'plus_code']);
 const OWN = new Set(['saved', 'handover', 'recent']);
 
+// Administrative areas represent entire regions. Their centre is not a delivery address.
+function isRegion(place: Json) {
+  const types = Array.isArray(place.types) ? place.types : [];
+  return [place.primaryType, ...types].some(type =>
+    typeof type === 'string' && (type === 'country' || type.startsWith('administrative_area_level_')));
+}
+
 function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
   const t = useT();
   const places = usePlaces().data;
@@ -60,6 +67,8 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
   const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
+  const [refine, setRefine] = useState('');
+  const selection = useRef(0);
   const tok = useRef(session());
   const seq = useRef(0);
   const inflight = useRef<AbortController | null>(null);
@@ -90,6 +99,8 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
   };
 
   useEffect(() => {
+    selection.current++;
+    setRefine('');
     const text = q.trim();
     inflight.current?.abort();
     seq.current++;
@@ -112,7 +123,7 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
-  useEffect(() => () => inflight.current?.abort(), []);
+  useEffect(() => () => { selection.current++; inflight.current?.abort(); }, []);
 
   const detailsOf = (placeId: string) => {
     let d = details.current.get(placeId);
@@ -124,7 +135,7 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
     return d;
   };
   const prefetch = (r: Json | undefined) => {
-    if (r && str(r, 'kind') === 'place' && !r.location) void detailsOf(str(r, 'placeId')).catch(() => undefined);
+    if (r && !isRegion(r) && str(r, 'kind') === 'place' && !r.location) void detailsOf(str(r, 'placeId')).catch(() => undefined);
   };
 
   const done = (p: Parameters<typeof setPoint>[0]) => {
@@ -147,6 +158,10 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
   const pick = async (item: Json) => {
     const kind = str(item, 'kind');
     if (item.outsideTanzania === true) return;
+    const attempt = ++selection.current;
+    const refineArea = () => setRefine(str(item, 'primary') || q);
+    if (!OWN.has(kind) && !DIRECT.has(kind) && kind !== 'query' && isRegion(item)) return refineArea();
+    setRefine('');
     if (kind !== 'query') reportPick(item);
     if (kind === 'query') {
       const at = here();
@@ -163,6 +178,8 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
     }
     try {
       const d = await detailsOf(str(item, 'placeId'));
+      if (attempt !== selection.current) return;
+      if (isRegion(d)) return refineArea();
       const entrance = list(d, 'entrances')[0];
       // A big place (a mall, a hospital): the preferred entrance is where the rider should stop, not the centre.
       const at = entrance ? { lat: num(entrance, 'lat'), lng: num(entrance, 'lng') } : toLatLng(d.location) ?? { lat: num(d, 'lat'), lng: num(d, 'lng') };
@@ -178,6 +195,7 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
     close(true);
   };
   const setOnMap = async () => {
+    selection.current++;
     const ok = await openSetOnMap();
     if (ok) close(true);
   };
@@ -257,6 +275,12 @@ function PlaceSearch({ close }: { close: (v?: boolean) => void }) {
           aria-activedescendant={active >= 0 ? `place-opt-${active}` : undefined}
           trailing={loading ? <span className="mr-3"><ALoader size="sm" /></span> : null}
         />
+        {refine && (
+          <div role="status" className="t-body-s mt-3 rounded-md bg-surface p-3">
+            {t('checkout.search.refineArea', { area: refine })}
+            {live && <button type="button" className="mt-2 block font-semibold underline" onClick={setOnMap}>{t('checkout.setOnMap')}</button>}
+          </div>
+        )}
       </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto pb-10">
         {!searching ? (
