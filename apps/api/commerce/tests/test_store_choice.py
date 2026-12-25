@@ -78,6 +78,32 @@ def test_same_cart_follows_the_delivery_point(two_stores):
         assert q["store"]["name"] == branch.name
 
 
+def test_web_checkout_consolidates_at_the_new_destination_even_if_another_store_has_everything(two_stores):
+    w = two_stores
+    near, far = w["mlimani"], w["masaki"]
+    set_stock(near, w["zuri"], 1)
+    set_stock(far, w["zuri"], 2)
+    client = user_client(w["customer"])
+    client.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 2}, format="json")
+    assert _quote(client, MIKOCHENI)["store"]["id"] == str(far.pk)
+    data = {"preferNearestStore": True, "deliveryOptionId": "standard"}
+    for branch in (far, near):
+        data.update(lat=branch.location.y + 0.0002, lng=branch.location.x)
+        q = client.post("/v1/checkout/quote", data, format="json").json()
+        assert q["canPlace"] and q["store"]["id"] == str(branch.pk)
+        assert next(o for o in q["options"] if o["kind"] == "pickup")["store"]["id"] == str(far.pk)
+    data.update(paymentMethod="CASH_ON_DELIVERY", expectedTotal=q["cart"]["total"])
+    result = client.post("/v1/orders", data, format="json")
+    assert result.status_code == 201, result.json()
+    assert Order.objects.get(pk=result.json()["id"]).store_id == near.pk
+    assert set(InventoryLevel.objects.filter(variant=w["zuri"]).values_list("store_id", "reserved")) == {(near.pk, 1), (far.pk, 1)}
+
+
+def test_nearest_dispatch_still_requires_stock(two_stores):
+    line = [(two_stores["zuri"], 999)]
+    assert store_choice(*MIKOCHENI, line, prefer_nearest=True)["reason"] == "out_of_stock"
+
+
 def test_long_distance_delivery_with_pickup_still_optional(two_stores):
     c = user_client(two_stores["customer"])
     c.post("/v1/cart/items", {"variantId": str(two_stores["zuri"].id), "qty": 1}, format="json")

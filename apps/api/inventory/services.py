@@ -195,8 +195,13 @@ def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[t
     return None, None, stores
 
 
-def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
+def store_choice(lat: float | None, lng: float | None, lines: list[tuple], *, prefer_nearest: bool = False) -> dict:
     store, distance, stores = nearest_store_with_stock(lat, lng, lines)
+    # Only after checking network stock can the closest branch consolidate the
+    # delivery. reserve_for_order takes its local stock first and records the other sources.
+    if prefer_nearest and store is not None and stores[0].dist is not None:
+        store = stores[0]
+        distance = store.dist.m
     return {
         "store": store,
         "distanceMeters": distance,

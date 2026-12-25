@@ -29,6 +29,13 @@ async function stub(page: Page, { outOfRange = false, switching = false } = {}) 
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
+    if (switching && path === '/maps/search') return json(route, { items: [
+      { kind: 'place', primary: 'Sinza Mori Road', secondary: 'Dar es Salaam', placeId: 'mori' },
+    ] });
+    if (switching && path === '/maps/places/mori') return json(route, {
+      name: 'Mori Road', address: 'Mori Road, Dar es Salaam', lat: -6.7769402, lng: 39.228349, entrances: [],
+    });
+    if (switching && path === '/maps/search/select') return json(route, {});
     if (path === '/cart') return json(route, fx('cart'));
     if (switching && path === '/me/places') return json(route, { saved: [
       { id: '1', label: 'Home', address: 'Mori Road', area: 'Sinza', isDefault: true, location: { lat: -6.7733875, lng: 39.2251187 } },
@@ -102,4 +109,10 @@ test('changing the saved address hides the old branch while the new quote loads'
   await expect(card).toHaveCount(0);
   resume();
   await expect(card).toContainText('Room of Jeans Makumbusho');
+
+  await page.getByRole('button', { name: /Makumbusho/ }).first().click();
+  await page.getByRole('combobox').fill('sinza mori');
+  await page.getByText('Sinza Mori Road', { exact: true }).first().click();
+  await expect.poll(() => quotes.at(-1)).toMatchObject({ lat: -6.7769402, lng: 39.228349, preferNearestStore: true });
+  await expect(card).toContainText('Room Of Jeans Sinza');
 });

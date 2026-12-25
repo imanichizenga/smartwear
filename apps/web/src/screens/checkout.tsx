@@ -59,10 +59,12 @@ export function CheckoutScreen() {
   const cfg = cfgQ.data;
   const isManual = str(cfg, 'locationMode', 'automatic') === 'manual';
   const point = dps.point;
+  // Quote and order must use the same destination and consolidation policy.
+  const destination = point ? { lat: point.point.lat, lng: point.point.lng, preferNearestStore: true } : {};
   const quoteQ = useQuery({
-    queryKey: ['quote', point?.point.lat, point?.point.lng, choice.optionId, isManual],
+    queryKey: ['quote', destination, choice.optionId, isManual],
     enabled: !!cfg && !dps.locating && (!!point || isManual),
-    queryFn: () => api.post<Json>('/checkout/quote', { ...(point ? { lat: point.point.lat, lng: point.point.lng } : {}), ...(choice.optionId ? { deliveryOptionId: choice.optionId } : {}) }),
+    queryFn: () => api.post<Json>('/checkout/quote', { ...destination, ...(choice.optionId ? { deliveryOptionId: choice.optionId } : {}) }),
     staleTime: 0,
   });
   const refreshing = dps.locating || quoteQ.isFetching;
@@ -95,7 +97,7 @@ export function CheckoutScreen() {
       const o = await api.post<Json>(
         '/orders',
         {
-          ...(point ? { lat: point.point.lat, lng: point.point.lng } : {}),
+          ...destination,
           ...(point?.accuracy != null ? { accuracy: point.accuracy } : {}),
           deliveryOptionId: strN(q, 'selectedOptionId'),
           expectedTotal: int(obj(q, 'cart'), 'total'),
