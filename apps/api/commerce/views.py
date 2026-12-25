@@ -723,7 +723,7 @@ class CheckoutQuoteView(APIView):
 
     def post(self, request):
         d = request.data or {}
-        return Response(checkout_svc.quote(_user(request), lat=d.get("lat"), lng=d.get("lng"), prefer_nearest=d.get("preferNearestStore") is True, option_id=d.get("deliveryOptionId"), promo_code=d.get("promoCode"), locale=locale_of(request)))
+        return Response(checkout_svc.quote(_user(request), lat=d.get("lat"), lng=d.get("lng"), option_id=d.get("deliveryOptionId"), promo_code=d.get("promoCode"), locale=locale_of(request)))
 
 
 class PlaceOrderView(APIView):

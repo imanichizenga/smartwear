@@ -161,7 +161,7 @@ def _manual_fee(pricing_cfg, checkout_cfg, *, option, subtotal: int, at, tz: str
     return fee
 
 
-def quote(user, *, lat=None, lng=None, prefer_nearest: bool = False, option_id: str | None = None, promo_code: str | None = None, locale: str = "en") -> dict[str, Any]:
+def quote(user, *, lat=None, lng=None, option_id: str | None = None, promo_code: str | None = None, locale: str = "en") -> dict[str, Any]:
     checkout_cfg = settings_service.get("checkout")
     manual = checkout_cfg.locationMode == "manual"
     point = _optional_point(lat, lng)
@@ -174,7 +174,7 @@ def quote(user, *, lat=None, lng=None, prefer_nearest: bool = False, option_id: 
     tz = settings_service.get("localization").timezone
     now = timezone.now()
     lat, lng = point if point else (None, None)
-    choice = store_choice(lat, lng, lines, prefer_nearest=prefer_nearest)
+    choice = store_choice(lat, lng, lines)
     store, straight_m = choice["store"], choice["distanceMeters"]
     deliverable = choice["coverage"] == "full"
     pickup_store, _, _ = nearest_store_with_stock(lat, lng, lines, pickup=True)
@@ -252,7 +252,7 @@ def place(user, data: dict[str, Any], *, request=None, locale: str = "en") -> Or
         accuracy = None
     option_id = data.get("deliveryOptionId")
     method = data.get("paymentMethod")
-    q = quote(user, lat=lat, lng=lng, prefer_nearest=data.get("preferNearestStore") is True, option_id=option_id, promo_code=data.get("promoCode"), locale=locale)
+    q = quote(user, lat=lat, lng=lng, option_id=option_id, promo_code=data.get("promoCode"), locale=locale)
     if q["requiresPhone"]:
         raise ApiError("Verify your phone number so your rider can reach you", status_code=400, code="phone_required")
     if any(x.get("blocking", True) for x in q["problems"]):

@@ -184,24 +184,28 @@ def nearest_store_with_stock(lat: float | None, lng: float | None, lines: list[t
     """Pickup needs a single branch. Delivery can consolidate stock from several."""
     stores = _candidates(lat, lng, pickup=pickup)
     avail = _availability(stores, lines) if lines else {}
+    # With a destination, dispatch from the closest branch. Stock determines
+    # whether delivery is possible, never which branch is closest.
+    if not pickup and stores and stores[0].dist is not None:
+        if all(sum(max(0, avail.get((s.id, v.id), 0)) for s in stores) >= q for v, q in lines):
+            return stores[0], stores[0].dist.m, stores
+        return None, None, stores
+
+    # Pickup needs one fully stocked store. Without coordinates, retain the
+    # configured branch order and prefer a store that can fill the cart.
     for store in stores:
         if all(avail.get((store.id, v.id), 0) >= q for v, q in lines):
             return store, store.dist.m if store.dist is not None else None, stores
     if not pickup and stores and all(sum(avail.get((s.id, v.id), 0) for s in stores) >= q for v, q in lines):
-        # Dispatch from the nearest contributor when no single branch has the entire order.
+        # Use the first contributor for manual delivery with split stock.
         for store in stores:
             if any(avail.get((store.id, v.id), 0) > 0 for v, _ in lines):
                 return store, store.dist.m if store.dist is not None else None, stores
     return None, None, stores
 
 
-def store_choice(lat: float | None, lng: float | None, lines: list[tuple], *, prefer_nearest: bool = False) -> dict:
+def store_choice(lat: float | None, lng: float | None, lines: list[tuple]) -> dict:
     store, distance, stores = nearest_store_with_stock(lat, lng, lines)
-    # Only after checking network stock can the closest branch consolidate the
-    # delivery. reserve_for_order takes its local stock first and records the other sources.
-    if prefer_nearest and store is not None and stores[0].dist is not None:
-        store = stores[0]
-        distance = store.dist.m
     return {
         "store": store,
         "distanceMeters": distance,

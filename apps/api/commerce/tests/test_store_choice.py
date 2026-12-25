@@ -34,14 +34,14 @@ def two_stores(admin_user, customer):
     return {"masaki": masaki, "mlimani": mlimani, "zuri": zuri, "kit": kit, "customer": customer}
 
 
-def test_full_stock_in_range_picks_the_nearest_store_that_has_everything(two_stores):
+def test_nearest_delivery_branch_stays_the_same_when_local_stock_runs_out(two_stores):
     w = two_stores
     set_stock(w["mlimani"], w["zuri"], 3)
     c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
     assert c["coverage"] == "full" and c["store"] == w["mlimani"]  # Mlimani is closer to Mikocheni
     InventoryLevel.objects.filter(store=w["mlimani"]).update(on_hand=0)
     c = store_choice(*MIKOCHENI, [(w["zuri"], 1)])
-    assert c["store"] == w["masaki"] and 4000 < c["distanceMeters"] < 5500
+    assert c["store"] == w["mlimani"] and 2200 < c["distanceMeters"] < 2500
 
 
 def test_one_delivery_store_serves_distant_addresses(two_stores):
@@ -63,8 +63,8 @@ def test_quote_names_the_store_with_distance_and_eta(two_stores):
     q = _quote(c, MIKOCHENI)
     assert q["canPlace"], q["problems"]
     st = q["store"]
-    assert st["name"] == "Room Of Jeans · Masaki" and st["coverage"] == "full"
-    assert st["distanceMeters"] > 4000 and st["etaMinMinutes"] and st["etaMaxMinutes"] >= st["etaMinMinutes"]
+    assert st["name"] == two_stores["mlimani"].name and st["coverage"] == "full"
+    assert st["distanceMeters"] > 0 and st["etaMinMinutes"] and st["etaMaxMinutes"] >= st["etaMinMinutes"]
 
 
 def test_same_cart_follows_the_delivery_point(two_stores):
@@ -78,15 +78,16 @@ def test_same_cart_follows_the_delivery_point(two_stores):
         assert q["store"]["name"] == branch.name
 
 
-def test_web_checkout_consolidates_at_the_new_destination_even_if_another_store_has_everything(two_stores):
+@pytest.mark.parametrize("client_fields", [{}, {"preferNearestStore": True}], ids=["mobile", "web"])
+def test_checkout_consolidates_at_the_nearest_branch(two_stores, client_fields):
     w = two_stores
     near, far = w["mlimani"], w["masaki"]
     set_stock(near, w["zuri"], 1)
     set_stock(far, w["zuri"], 2)
     client = user_client(w["customer"])
     client.post("/v1/cart/items", {"variantId": str(w["zuri"].id), "qty": 2}, format="json")
-    assert _quote(client, MIKOCHENI)["store"]["id"] == str(far.pk)
-    data = {"preferNearestStore": True, "deliveryOptionId": "standard"}
+    assert _quote(client, MIKOCHENI)["store"]["id"] == str(near.pk)
+    data = {**client_fields, "deliveryOptionId": "standard"}
     for branch in (far, near):
         data.update(lat=branch.location.y + 0.0002, lng=branch.location.x)
         q = client.post("/v1/checkout/quote", data, format="json").json()
@@ -101,7 +102,7 @@ def test_web_checkout_consolidates_at_the_new_destination_even_if_another_store_
 
 def test_nearest_dispatch_still_requires_stock(two_stores):
     line = [(two_stores["zuri"], 999)]
-    assert store_choice(*MIKOCHENI, line, prefer_nearest=True)["reason"] == "out_of_stock"
+    assert store_choice(*MIKOCHENI, line)["reason"] == "out_of_stock"
 
 
 def test_long_distance_delivery_with_pickup_still_optional(two_stores):
